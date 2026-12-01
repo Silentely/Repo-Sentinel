@@ -311,7 +311,8 @@ func (p *StarredReleasePoller) syncStarsLocked(ctx context.Context) error {
 }
 
 // registerIfNew 新 star 仓注册追踪并做首次 release 基线探测；
-// 已 inactive 的仓触发复查探测：到复查时间，或带 release 游标（多为 304 误判，立即自愈）。
+// 已 inactive / unavailable 的仓触发复查探测：到复查时间，或带 release 游标（多为 304 误判或
+// 删仓/转私有后恢复，立即自愈）。inactive 无游标的真无 release 仓仍按复查周期。
 // trackerMap 为 syncStarsLocked 预加载的全量 full_name→tracker 映射（消除逐仓单查）；
 // 注册成功后同步写入该映射，保证同一轮内重复出现的 full_name 幂等。
 // trackerBase/token 均为全轮预取：上限判定不再逐仓查 CountByState，
@@ -324,6 +325,14 @@ func (p *StarredReleasePoller) registerIfNew(ctx context.Context, fullName strin
 			// 有 release 游标却 inactive：多为条件请求 304 误判（release 未变化被当成无 release），
 			// 或 release 被整体删除；同步时立即重新探测自愈，不必等 7 天复查。
 			// 无游标的真无 release 仓仍按复查周期。
+			return p.probeRelease(ctx, token, tracker.ID, fullName)
+		}
+		if tracker.State == store.TrackerStateUnavailable {
+			// 删仓/转私有后被标记 unavailable：仓库可能已恢复（重新公开/解封）并发新 release，
+			// 但进不了 ListPollCandidates（只轮询 tracking），会永久停在不可用。此处对该仓重新
+			// 探测一次：恢复成功即转回 tracking 纳入正常轮询、跟上新版本；仍 404 则再次标
+			// unavailable，无副作用。能走到这里说明该仓仍在公开 star 枚举中（当前可访问），
+			// 故无需再判断游标或复查时间，直接重探；探测远比 release 轮询便宜，star sync 低频。
 			return p.probeRelease(ctx, token, tracker.ID, fullName)
 		}
 		return nil

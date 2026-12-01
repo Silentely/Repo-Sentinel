@@ -776,6 +776,47 @@ func TestStarredPollReleases_404不可用(t *testing.T) {
 	}
 }
 
+// TestStarredSyncStars_unavailable恢复 验证被标记 unavailable 的仓在恢复可访问后，
+// 下次 star 同步会重新探测并转回 tracking、跟上最新 release（此前 unavailable 为终态，
+// 不再进入轮询，导致仓库解封/重新公开后永久停在不可用）。
+func TestStarredSyncStars_unavailable恢复(t *testing.T) {
+	env := newStarredTestEnv(t, func(env *starredTestEnv) {
+		env.starred[1] = []map[string]any{{"full_name": "octocat/Hello-World", "fork": false, "archived": false}}
+		env.releases["octocat/Hello-World"] = []map[string]any{releaseMap(42, "v1.0", false)}
+	})
+	ctx := t.Context()
+	if err := env.poller.SyncStars(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟删仓/转私有：轮询命中 404 标记 unavailable。
+	env.mu.Lock()
+	delete(env.releases, "octocat/Hello-World")
+	env.mu.Unlock()
+	env.poller.lastReleasePoll = time.Time{}
+	if err := env.poller.PollReleases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tk, err := env.data.StarredTrackers().GetByFullName(ctx, "octocat/Hello-World")
+	if err != nil || tk.State != store.TrackerStateUnavailable {
+		t.Fatalf("404 应标记 unavailable: %+v %v", tk, err)
+	}
+	// 仓库恢复公开并发布新 release；star 同步应立即重探并恢复 tracking。
+	env.mu.Lock()
+	env.releases["octocat/Hello-World"] = []map[string]any{releaseMap(77, "v2.0", false)}
+	env.mu.Unlock()
+	env.poller.lastStarSync = time.Time{}
+	if err := env.poller.SyncStars(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tk, err = env.data.StarredTrackers().GetByFullName(ctx, "octocat/Hello-World")
+	if err != nil || tk.State != store.TrackerStateTracking {
+		t.Fatalf("恢复可访问后应重新探测回 tracking: %+v %v", tk, err)
+	}
+	if tk.LastReleaseID != 77 || tk.LastReleaseTag != "v2.0" {
+		t.Fatalf("恢复后应跟上最新 release: %+v", tk)
+	}
+}
+
 // TestStarredPollReleases_功能开关关闭 验证全局开关关闭时不轮询不建事件。
 func TestStarredPollReleases_功能开关关闭(t *testing.T) {
 	env := newStarredTestEnv(t, func(env *starredTestEnv) {
