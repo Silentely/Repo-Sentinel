@@ -410,10 +410,10 @@ func (c *PublicClient) effectivePAT() string {
 	if c == nil {
 		return ""
 	}
+	// 配置了热更新回调时完全以运行时值为准：运行时显式清空即按匿名请求处理，
+	// 不再回退到启动时的静态 PAT，否则管理台移除 PAT 后旧凭据仍会被继续发送。
 	if c.PATProvider != nil {
-		if pat := strings.TrimSpace(c.PATProvider()); pat != "" {
-			return pat
-		}
+		return strings.TrimSpace(c.PATProvider())
 	}
 	return c.PAT
 }
