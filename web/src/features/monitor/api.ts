@@ -750,6 +750,14 @@ export async function setStarredTrackerState(id: string, state: "disabled" | "tr
   });
 }
 
+// deleteStarredTracker 删除单条追踪记录（仅不可用/停用终态）。删除后若仓库仍被 star，
+// 下次 star 同步会重新注册——即「删掉，直到下次同步再拉回来」。
+export async function deleteStarredTracker(id: string): Promise<{ ok: boolean; cancelled_outbox?: number }> {
+  return apiRequest<{ ok: boolean; cancelled_outbox?: number }>(`/api/v1/starred-releases/trackers/${id}`, {
+    method: "DELETE",
+  });
+}
+
 export interface AIConnectivityTestResult {
   ok: boolean;
   message: string;

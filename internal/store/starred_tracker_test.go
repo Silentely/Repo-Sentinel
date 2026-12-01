@@ -58,6 +58,33 @@ func TestStarredTrackerCRUD(t *testing.T) {
 	}
 }
 
+func TestStarredTrackerDelete(t *testing.T) {
+	data := openTestStore(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+	tk := store.StarredRepoTracker{
+		ID: "tk-del", FullName: "octocat/gone", State: store.TrackerStateUnavailable,
+		FirstSeenAt: now, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := data.StarredTrackers().Upsert(ctx, tk); err != nil {
+		t.Fatal(err)
+	}
+	got, err := data.StarredTrackers().GetByID(ctx, "tk-del")
+	if err != nil || got.FullName != "octocat/gone" {
+		t.Fatalf("GetByID: %+v %v", got, err)
+	}
+	if err := data.StarredTrackers().Delete(ctx, "tk-del"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.StarredTrackers().GetByID(ctx, "tk-del"); err != store.ErrNotFound {
+		t.Fatalf("删除后应返回 ErrNotFound, got %v", err)
+	}
+	// 再次删除已不存在的记录：应返回 ErrNotFound，而非静默成功。
+	if err := data.StarredTrackers().Delete(ctx, "tk-del"); err != store.ErrNotFound {
+		t.Fatalf("重复删除应返回 ErrNotFound, got %v", err)
+	}
+}
+
 func TestStarredTrackerUpsertIdempotent(t *testing.T) {
 	data := openTestStore(t)
 	ctx := t.Context()

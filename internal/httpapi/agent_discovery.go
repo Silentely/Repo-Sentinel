@@ -1232,6 +1232,13 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 				"responses": map[string]any{"200": jsonResponse("更新结果", map[string]any{"type": "object"})},
 			},
 		},
+		"/api/v1/starred-releases/trackers/{id}": map[string]any{
+			"delete": map[string]any{
+				"summary":   "删除 Star 追踪记录（仅限不可用/已停用终态）",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("删除结果", map[string]any{"type": "object"})},
+			},
+		},
 		"/api/v1/webhook-deliveries": map[string]any{
 			"get": map[string]any{
 				"summary":   "分页查询 Webhook 投递审计记录",

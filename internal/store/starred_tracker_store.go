@@ -79,6 +79,22 @@ func (s *starredTrackerStore) GetByFullName(ctx context.Context, fullName string
 	return starredRepoTrackerFromEntity(entity), nil
 }
 
+// GetByID 按记录 ID 读取单条追踪记录。
+func (s *starredTrackerStore) GetByID(ctx context.Context, id string) (StarredRepoTracker, error) {
+	entity, err := s.client.StarredRepoTracker.Get(ctx, id)
+	if err != nil {
+		return StarredRepoTracker{}, mapStoreError(err)
+	}
+	return starredRepoTrackerFromEntity(entity), nil
+}
+
+// Delete 删除指定追踪记录。脱管语义：仅用于清理终态记录，
+// 用户重新 star 且触发同步后会经 registerIfNew 重新注册。
+func (s *starredTrackerStore) Delete(ctx context.Context, id string) error {
+	err := s.client.StarredRepoTracker.DeleteOneID(id).Exec(ctx)
+	return mapStoreError(err)
+}
+
 // ListPollCandidates 返回 state=tracking 的轮询候选，按 last_poll_at 升序（未轮询过优先）。
 func (s *starredTrackerStore) ListPollCandidates(ctx context.Context, limit int) ([]StarredRepoTracker, error) {
 	entities, err := s.effectiveReadClient().StarredRepoTracker.Query().

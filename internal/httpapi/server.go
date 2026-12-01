@@ -520,6 +520,7 @@ func New(dependencies Dependencies) http.Handler {
 					mutating.Put("/starred-releases/config", s.handlePutStarredReleasesConfig)
 					mutating.Post("/starred-releases/sync", s.handleSyncStarredReleases)
 					mutating.Post("/starred-releases/trackers/{id}/state", s.handleSetStarredTrackerState)
+					mutating.Delete("/starred-releases/trackers/{id}", s.handleDeleteStarredTracker)
 					mutating.Post("/github/sync-repositories", s.handleSyncInstallationRepositories)
 					mutating.Post("/github/manifest/exchange", s.handleExchangeGitHubManifest)
 					mutating.Post("/chatops/web-action", s.handleChatOpsWebAction)

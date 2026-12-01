@@ -225,3 +225,51 @@ func TestStarredReleasesTrackers(t *testing.T) {
 		t.Fatalf("状态应变为 disabled: %+v %v", got, err)
 	}
 }
+
+// TestStarredReleasesDeleteTracker 覆盖单条追踪记录删除：仅限不可用/停用终态，
+// tracking 拒删，删除后记录彻底移除（重新 star 触发同步才会再次注册）。
+func TestStarredReleasesDeleteTracker(t *testing.T) {
+	fixture := newHTTPTestFixture(t, httpTestOptions{})
+	fixture.bootstrapAdmin(t)
+	cookies := fixture.login(t, httpTestPassword)
+	csrf := cookieByName(t, cookies, CSRFCookieName)
+	ctx := t.Context()
+	now := time.Now().UTC()
+
+	up := func(id, fullName, state string) store.StarredRepoTracker {
+		tk := store.StarredRepoTracker{
+			ID: id, FullName: fullName, State: state,
+			FirstSeenAt: now, CreatedAt: now, UpdatedAt: now,
+		}
+		if err := fixture.store.StarredTrackers().Upsert(ctx, tk); err != nil {
+			t.Fatal(err)
+		}
+		return tk
+	}
+
+	tkOk := up("tk-ok", "octocat/unavailable", store.TrackerStateUnavailable)
+	tkTracking := up("tk-tracking", "octocat/live", store.TrackerStateTracking)
+
+	// 删除 unavailable 终态记录成功。
+	delOK := fixture.request(t, http.MethodDelete, "/api/v1/starred-releases/trackers/"+tkOk.ID,
+		"", "127.0.0.1:45020", cookies, map[string]string{CSRFHeaderName: csrf.Value})
+	if delOK.Code != http.StatusOK {
+		t.Fatalf("DELETE status=%d body=%s", delOK.Code, delOK.Body.String())
+	}
+	if _, err := fixture.store.StarredTrackers().GetByFullName(ctx, "octocat/unavailable"); err != store.ErrNotFound {
+		t.Fatalf("不可用记录应已删除, got %v", err)
+	}
+
+	// tracking（正常轮询）记录拒绝删除，防止误删仍在值守的仓库。
+	delTracking := fixture.request(t, http.MethodDelete, "/api/v1/starred-releases/trackers/"+tkTracking.ID,
+		"", "127.0.0.1:45021", cookies, map[string]string{CSRFHeaderName: csrf.Value})
+	assertAPIError(t, delTracking, http.StatusBadRequest, "validation_failed")
+	if _, err := fixture.store.StarredTrackers().GetByFullName(ctx, "octocat/live"); err != nil {
+		t.Fatalf("tracking 记录不应被删: %v", err)
+	}
+
+	// 删除不存在的记录 → 404。
+	delMissing := fixture.request(t, http.MethodDelete, "/api/v1/starred-releases/trackers/nope",
+		"", "127.0.0.1:45022", cookies, map[string]string{CSRFHeaderName: csrf.Value})
+	assertAPIError(t, delMissing, http.StatusNotFound, "not_found")
+}
