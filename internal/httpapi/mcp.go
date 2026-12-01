@@ -508,7 +508,7 @@ func mcpJSONResult(requestID any, result any) map[string]any {
 // 认证复用管理 API：Session Cookie 或 OAuth Bearer 均可。
 func (s *server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	mediaType := strings.TrimSpace(strings.SplitN(r.Header.Get("Content-Type"), ";", 2)[0])
-	if mediaType != "application/json" && mediaType != "text/plain" {
+	if mediaType != "application/json" {
 		s.writeAPIError(w, r, http.StatusUnsupportedMediaType, errorCodeValidationFailed, nil)
 		return
 	}

@@ -50,28 +50,43 @@ func (a *App) Run(ctx context.Context) error {
 	notifyDone := make(chan struct{})
 	go func() {
 		defer close(notifyDone)
-		failoverRouter := notify.NewFailoverRouter(a.data, notify.FailoverConfig{
-			Enabled:     true,
-			MaxFailures: 3,
-			RouteMap: map[string]string{
-				store.ChannelTelegram:    store.ChannelFeishu,
-				store.ChannelWeCom:       store.ChannelFeishu,
-				store.ChannelDingTalk:    store.ChannelFeishu,
-				store.ChannelDiscord:     store.ChannelSlack,
-				store.ChannelHTTPWebhook: store.ChannelFeishu,
-			},
-		}, notify.DefaultHealthTracker, a.logger)
+		var failoverRouter *notify.FailoverRouter
+		if a.config.Notify.Failover.Enabled {
+			routeMap := make(map[string]string, len(a.config.Notify.Failover.RouteMap))
+			for k, v := range a.config.Notify.Failover.RouteMap {
+				routeMap[k] = v
+			}
+			if len(routeMap) == 0 {
+				routeMap = map[string]string{
+					store.ChannelTelegram:    store.ChannelFeishu,
+					store.ChannelWeCom:       store.ChannelFeishu,
+					store.ChannelDingTalk:    store.ChannelFeishu,
+					store.ChannelDiscord:     store.ChannelSlack,
+					store.ChannelHTTPWebhook: store.ChannelFeishu,
+				}
+			}
+			maxFailures := a.config.Notify.Failover.MaxFailures
+			if maxFailures <= 0 {
+				maxFailures = 3
+			}
+			failoverRouter = notify.NewFailoverRouter(a.data, notify.FailoverConfig{
+				Enabled:     true,
+				MaxFailures: maxFailures,
+				RouteMap:    routeMap,
+			}, notify.DefaultHealthTracker, a.logger)
+		}
 
 		(&notify.Worker{
-			Store:          a.data,
-			KeyRing:        a.keyRing,
-			Logger:         a.logger,
-			FailoverRouter: failoverRouter,
-			PublicBaseURL:  a.config.HTTP.PublicBaseURL,
-			TMAEnabled:     a.config.HTTP.TMA.Enabled,
-			Config:         a.config,
-			OnSent:         httpapi.MetricsIncOutboxSent,
-			OnDead:         httpapi.MetricsIncOutboxDead,
+			Store:                 a.data,
+			KeyRing:               a.keyRing,
+			Logger:                a.logger,
+			FailoverRouter:        failoverRouter,
+			PublicBaseURL:         a.effectivePublicBaseURL(),
+			PublicBaseURLProvider: a.effectivePublicBaseURL,
+			TMAEnabled:            a.config.HTTP.TMA.Enabled,
+			Config:                a.config,
+			OnSent:                httpapi.MetricsIncOutboxSent,
+			OnDead:                httpapi.MetricsIncOutboxDead,
 			OnStateChange: func(id, status string) {
 				if a.sseHub != nil {
 					a.sseHub.Broadcast(httpapi.SSEEvent{
@@ -153,17 +168,17 @@ func (a *App) Run(ctx context.Context) error {
 		"build_time", info.BuildTime,
 		"build_channel", info.BuildChannel,
 		"database_driver", a.databaseDriver,
-		"schema_version", SupportedSchemaVersion,
+		"schema_version", SupportedSchemaVersionFor(a.config.Database.Driver),
 		"http_addr", a.httpAddr,
 	)
-	if a.config.HTTP.TMA.Enabled && strings.HasPrefix(strings.ToLower(strings.TrimSpace(a.config.HTTP.PublicBaseURL)), "https://") {
+	if base := a.effectivePublicBaseURL(); a.config.HTTP.TMA.Enabled && strings.HasPrefix(strings.ToLower(base), "https://") {
 		go func() {
 			defer func() {
 				if r := recover(); r != nil && a.logger != nil {
 					a.logger.Warn("tma: setChatMenuButton failed", "error", fmt.Sprintf("panic: %v", r))
 				}
 			}()
-			baseURL := strings.TrimRight(strings.TrimSpace(a.config.HTTP.PublicBaseURL), "/")
+			baseURL := strings.TrimRight(base, "/")
 			menuURL := baseURL + "/tma/dashboard"
 			var kr cryptox.KeyRing
 			if a.keyRing != nil {
@@ -217,13 +232,15 @@ func (a *App) Run(ctx context.Context) error {
 		a.workerCancel()
 	}
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), gracefulShutdownTimeout)
+	defer cancelShutdown()
 	shutdownErr := a.httpServer.Shutdown(shutdownCtx)
-	cancelShutdown()
+	a.drainHTTPAndStopReviews(shutdownCtx)
 	<-workerDone
 	<-retentionDone
 	<-notifyDone
 	<-schedDone
 	<-maintDone
+	a.drainBeforeClose(shutdownCtx)
 	closeErr := a.Close()
 
 	if runErr != nil {

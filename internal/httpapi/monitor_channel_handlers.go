@@ -274,7 +274,7 @@ func (s *server) handleUpsertChannel(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if channelType == store.ChannelTelegram {
-		InvalidateResolvedBotTokenCache()
+		s.invalidateBotTokenCache()
 	}
 	if session, ok := sessionFromContext(r.Context()); ok && s.dependencies.Store != nil {
 		s.appendAudit(r.Context(), store.AuditLog{
@@ -444,7 +444,7 @@ func (s *server) handleDeleteChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if channelType == store.ChannelTelegram {
-		InvalidateResolvedBotTokenCache()
+		s.invalidateBotTokenCache()
 	}
 	if session, ok := sessionFromContext(r.Context()); ok && s.dependencies.Store != nil {
 		s.appendAudit(r.Context(), store.AuditLog{
@@ -484,7 +484,7 @@ func (s *server) handleToggleChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if channelType == store.ChannelTelegram {
-		InvalidateResolvedBotTokenCache()
+		s.invalidateBotTokenCache()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":       "ok",

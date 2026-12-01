@@ -39,7 +39,7 @@ func TestReviewLegacyTimeoutRetainsToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := NewService(Dependencies{Store: st, TokenStore: ts, Executor: reviewLegacyExecutor{}})
+	s := NewService(Dependencies{Store: st, TokenStore: ts, Executor: reviewLegacyExecutor{}, AllowEmptyOperatorWhitelist: true})
 	o, _ := s.HandleSlack(t.Context(), SlackCallbackRequest{TokenID: id, UserID: "u"})
 	if _, err := ts.Consume(t.Context(), id); err == nil {
 		t.Fatalf("legacy timeout token reconsumed, status=%s", o.Status)

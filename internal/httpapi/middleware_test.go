@@ -194,6 +194,7 @@ type httpTestOptions struct {
 	chatOpsExecutor ChatOpsActionExecutor
 	pluginManager   *plugin.Manager
 	tmaEnabled      bool
+	chatOpsConfig   config.ChatOpsConfig
 }
 
 type httpTestFixture struct {
@@ -255,6 +256,7 @@ func newHTTPTestFixture(t *testing.T, options httpTestOptions) *httpTestFixture 
 		UpdateCheck: config.UpdateCheckConfig{Enabled: false}, // 单测默认不联网
 		AI:          options.aiConfig,
 		Jev:         options.jevConfig,
+		ChatOps:     options.chatOpsConfig,
 
 		OAuth: config.OAuthConfig{
 			ClientID:     options.oauthClientID,

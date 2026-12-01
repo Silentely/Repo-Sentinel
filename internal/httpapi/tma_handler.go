@@ -23,9 +23,12 @@ import (
 )
 
 // tmaRateLimiter 按 (telegram_user_id + IP) 提供内存滑动窗口限流。
+const maxTMALimiterKeys = 4096
+
 type tmaRateLimiter struct {
 	mu      sync.Mutex
 	history map[string][]time.Time
+	calls   uint64
 }
 
 func newTMARateLimiter() *tmaRateLimiter {
@@ -34,16 +37,64 @@ func newTMARateLimiter() *tmaRateLimiter {
 	}
 }
 
+func (l *tmaRateLimiter) sweepLocked(cutoff time.Time) {
+	for k, ts := range l.history {
+		valid := ts[:0]
+		for _, t := range ts {
+			if t.After(cutoff) {
+				valid = append(valid, t)
+			}
+		}
+		if len(valid) == 0 {
+			delete(l.history, k)
+		} else {
+			l.history[k] = valid
+		}
+	}
+}
+
+func (l *tmaRateLimiter) evictOldestLocked() {
+	var oldestKey string
+	var oldestTime time.Time
+	first := true
+	for k, ts := range l.history {
+		if len(ts) == 0 {
+			delete(l.history, k)
+			return
+		}
+		last := ts[len(ts)-1]
+		if first || last.Before(oldestTime) {
+			oldestKey = k
+			oldestTime = last
+			first = false
+		}
+	}
+	if !first {
+		delete(l.history, oldestKey)
+	}
+}
+
 func (l *tmaRateLimiter) Allow(key string, limit int, window time.Duration, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	cutoff := now.Add(-window)
-	timestamps := l.history[key]
+	l.calls++
+	if l.calls%256 == 0 || len(l.history) > maxTMALimiterKeys/2 {
+		l.sweepLocked(cutoff)
+	}
+
+	timestamps, exists := l.history[key]
 	valid := timestamps[:0]
 	for _, t := range timestamps {
 		if t.After(cutoff) {
 			valid = append(valid, t)
+		}
+	}
+	if !exists && len(l.history) >= maxTMALimiterKeys {
+		l.sweepLocked(cutoff)
+		if len(l.history) >= maxTMALimiterKeys {
+			l.evictOldestLocked()
 		}
 	}
 	if len(valid) >= limit {
@@ -66,7 +117,7 @@ func (s *server) tmaFeatureFlagMiddleware(next http.Handler) http.Handler {
 
 func (s *server) tmaOriginMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		expectedURL, err := url.Parse(strings.TrimSpace(s.dependencies.Config.HTTP.PublicBaseURL))
+		expectedURL, err := url.Parse(s.effectivePublicBaseURL())
 		if err != nil || expectedURL.Host == "" {
 			expectedURL, _ = url.Parse(s.siteOrigin(r))
 		}

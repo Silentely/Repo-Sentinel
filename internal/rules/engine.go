@@ -421,7 +421,8 @@ func (e *Engine) evaluatePrepared(ctx context.Context, prep preparedEvent, repoF
 				bodyJSON["mute_reason"] = muteReason
 			}
 			bodyJSON["mute_reason_code"] = "emergency_mute"
-			if _, err := e.Store.Outbox().Create(ctx, store.NotificationOutbox{
+			writeCtx, writeCancel := outboxPersistContext(ctx)
+			_, createErr := e.Store.Outbox().Create(writeCtx, store.NotificationOutbox{
 				ID:               ulid.Make().String(),
 				ChannelID:        ch.ID,
 				EventID:          &ev.ID,
@@ -434,8 +435,10 @@ func (e *Engine) evaluatePrepared(ctx context.Context, prep preparedEvent, repoF
 				HTMLURL:          htmlURL,
 				BodyJSON:         bodyJSON,
 				ParseMode:        "HTML",
-			}); err != nil && !errors.Is(err, store.ErrConflict) {
-				return err
+			})
+			writeCancel()
+			if createErr != nil && !errors.Is(createErr, store.ErrConflict) {
+				return createErr
 			}
 			continue
 		}
@@ -456,13 +459,16 @@ func (e *Engine) evaluatePrepared(ctx context.Context, prep preparedEvent, repoF
 		if len(chatOpsActions) > 0 {
 			bodyJSON["chatops_actions"] = chatOpsActions
 		}
-		if _, err := e.Store.Outbox().Create(ctx, store.NotificationOutbox{
+		writeCtx, writeCancel := outboxPersistContext(ctx)
+		_, createErr := e.Store.Outbox().Create(writeCtx, store.NotificationOutbox{
 			ID: ulid.Make().String(), ChannelID: ch.ID, EventID: &ev.ID,
 			IdempotencyKey: idem, Status: store.OutboxPending, NextAttemptAt: nextAttempt,
 			Title: title, BodyText: channelBody, HTMLURL: htmlURL, BodyJSON: bodyJSON,
 			ParseMode: "HTML",
-		}); err != nil && !errors.Is(err, store.ErrConflict) {
-			return err
+		})
+		writeCancel()
+		if createErr != nil && !errors.Is(createErr, store.ErrConflict) {
+			return createErr
 		}
 	}
 	return nil

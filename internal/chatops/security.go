@@ -47,14 +47,20 @@ func ReadSecureConfig(ctx context.Context, st store.SettingsStore, key string) (
 }
 
 // VerifyOperatorWhitelist 检查操作人员是否属于已授权的单兵白名单。
-// 白名单未配置时放行；配置非空时，operatorIDs 中任一 ID 匹配即放行。
+// 默认 Fail-Closed：白名单未配置或仅为空白时拒绝。
 func VerifyOperatorWhitelist(ctx context.Context, st store.SettingsStore, platformKey string, operatorIDs ...string) (bool, error) {
+	return VerifyOperatorWhitelistWithPolicy(ctx, st, platformKey, false, operatorIDs...)
+}
+
+// VerifyOperatorWhitelistWithPolicy 按显式策略检查操作员白名单。
+// 仅当 allowEmpty=true（如显式开启 REPOSENTINEL_CHATOPS_ALLOW_EMPTY_WHITELIST）时，空名单放行。
+func VerifyOperatorWhitelistWithPolicy(ctx context.Context, st store.SettingsStore, platformKey string, allowEmpty bool, operatorIDs ...string) (bool, error) {
 	allowedStr, err := ReadSecureConfig(ctx, st, platformKey)
 	if err != nil {
 		return false, err
 	}
 	if allowedStr == "" {
-		return true, nil
+		return allowEmpty, nil
 	}
 
 	allowedMap := make(map[string]bool)
@@ -63,6 +69,9 @@ func VerifyOperatorWhitelist(ctx context.Context, st store.SettingsStore, platfo
 		if clean != "" {
 			allowedMap[clean] = true
 		}
+	}
+	if len(allowedMap) == 0 {
+		return allowEmpty, nil
 	}
 
 	for _, op := range operatorIDs {

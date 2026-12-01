@@ -129,6 +129,11 @@ type server struct {
 	ghProbeAt       time.Time
 	ghProbeSF       singleflight.Group
 	tmaLimiter      *tmaRateLimiter
+	tmaBotCacheMu   sync.RWMutex
+	tmaBotCache     *botTokenCacheEntry
+	bgMu            sync.Mutex
+	bgWG            sync.WaitGroup
+	draining        bool
 }
 
 func (s *server) getWorkerID() string {
@@ -144,7 +149,16 @@ func (s *server) getWorkerID() string {
 // safeGo 以后台 goroutine 执行 fn；panic 只记录日志，不拖垮整个进程。
 // recoveryMiddleware 只能护住同步请求路径，后台任务必须单独设防。
 func (s *server) safeGo(name string, fn func()) {
+	s.bgMu.Lock()
+	if s.draining {
+		s.bgMu.Unlock()
+		return
+	}
+	s.bgWG.Add(1)
+	s.bgMu.Unlock()
+
 	go func() {
+		defer s.bgWG.Done()
 		defer func() {
 			if rec := recover(); rec != nil {
 				if s.dependencies.Logger != nil {
@@ -159,6 +173,30 @@ func (s *server) safeGo(name string, fn func()) {
 		}()
 		fn()
 	}()
+}
+
+// Drain 拒绝新的后台异步任务并等待既有 safeGo 任务在 ctx 期限内退出。
+func (s *server) Drain(ctx context.Context) error {
+	s.bgMu.Lock()
+	s.draining = true
+	s.bgMu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		s.bgWG.Wait()
+		close(done)
+	}()
+
+	if ctx == nil {
+		<-done
+		return nil
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (s *server) getTOTPTickets() *auth.TOTPTicketManager {
@@ -322,11 +360,12 @@ func New(dependencies Dependencies) http.Handler {
 	s.pluginManager = dependencies.PluginManager
 	if s.chatOpsService == nil {
 		s.chatOpsService = chatops.NewService(chatops.Dependencies{
-			Store:      dependencies.Store,
-			Executor:   s.chatOpsExecutor,
-			Logger:     dependencies.Logger,
-			SafeGo:     s.safeGo,
-			JevRuntime: dependencies.JevRuntime,
+			Store:                       dependencies.Store,
+			Executor:                    s.chatOpsExecutor,
+			Logger:                      dependencies.Logger,
+			SafeGo:                      s.safeGo,
+			JevRuntime:                  dependencies.JevRuntime,
+			AllowEmptyOperatorWhitelist: dependencies.Config.ChatOps.AllowEmptyOperatorWhitelist,
 		})
 	}
 	// 若运行时 Public Base URL 来自管理台，启动后仍以当前快照为准（见 cookiesSecure）。
@@ -368,7 +407,7 @@ func New(dependencies Dependencies) http.Handler {
 	router.Get("/oauth/authorize", s.handleOAuthAuthorize)
 	router.Post("/oauth/authorize", s.handleOAuthAuthorize)
 	router.Post("/oauth/token", s.handleOAuthToken)
-	router.Post("/mcp", s.authenticationMiddleware(s.storeGuardMiddleware(http.HandlerFunc(s.handleMCP))).ServeHTTP)
+	router.Post("/mcp", s.authenticationMiddleware(s.csrfMiddleware(s.storeGuardMiddleware(http.HandlerFunc(s.handleMCP)))).ServeHTTP)
 
 	router.Route("/api/v1/tma", func(tma chi.Router) {
 		tma.Use(s.tmaFeatureFlagMiddleware)
@@ -386,102 +425,107 @@ func New(dependencies Dependencies) http.Handler {
 	})
 
 	router.Route("/api/v1", func(api chi.Router) {
-		api.Use(chimiddleware.Compress(5))
-		api.Get("/setup/status", s.handleSetupStatus)
-		api.Post("/setup", s.handleSetup)
-		api.Post("/auth/login", s.handleLogin)
-		api.Post("/auth/login/2fa", s.handleLogin2FA)
-		// 公开极简构建信息：登录页页脚展示真实版本（不暴露配置细节）。
-		api.Get("/system/build-info", s.handleBuildInfo)
+		// SSE 实时流不得经过 gzip 压缩缓冲，否则 Flush/WriteDeadline 行为与流式推送退化。
+		api.With(s.authenticationMiddleware, s.storeGuardMiddleware).
+			Get("/events/stream", s.handleEventStream)
 
-		api.Group(func(protected chi.Router) {
-			protected.Use(s.authenticationMiddleware)
-			// Store 统一守卫：未装配时受保护路由一律 503，避免各 handler 遗漏 nil 检查。
-			protected.Use(s.storeGuardMiddleware)
-			protected.Get("/auth/session", s.handleSession)
-			protected.Get("/events/stream", s.handleEventStream)
-			protected.Get("/system/version", s.handleVersion)
-			protected.Get("/system/health", s.handleSystemHealth)
-			protected.Get("/system/capabilities", http.HandlerFunc(s.handleCapabilities))
-			protected.Get("/dashboard", s.handleDashboard)
-			protected.Get("/stats/star-trend", s.handleStarTrend)
-			protected.Get("/repositories", s.handleListRepositories)
-			protected.Get("/work-items", s.handleListWorkItems)
-			protected.Get("/work-items/{id}/ai-review", s.handleGetWorkItemAIReview)
-			protected.Get("/work-items/{id}/ai-triage", s.handleGetWorkItemAITriage)
-			protected.Get("/workflow-runs", s.handleListWorkflowRuns)
-			protected.Get("/security-alerts", s.handleListSecurityAlerts)
-			protected.Get("/events", s.handleListEvents)
-			protected.Get("/notifications/outbox", s.handleListOutbox)
-			protected.Get("/notifications/channels", s.handleListChannels)
-			protected.Get("/notifications/metrics", s.handleNotificationMetrics)
-			protected.Get("/notifications/backup", s.handleExportNotificationBackup)
-			protected.Get("/notifications/sla", s.handleNotificationSLA)
-			protected.Get("/digest/history", s.handleListDigestHistory)
-			protected.Get("/widget/status", s.handleWidgetStatus)
-			protected.Get("/github/installations", s.handleListInstallations)
-			protected.Get("/github/config", s.handleGetGitHubConfig)
-			protected.Get("/github/manifest", s.handleGetGitHubManifest)
-			protected.Get("/ai/config", s.handleGetAIConfig)
-			protected.Get("/jev/config", s.handleGetJevConfig)
-			protected.Get("/system/jev", s.handleGetJevConfig)
-			protected.Get("/starred-releases/config", s.handleGetStarredReleasesConfig)
-			protected.Get("/starred-releases/trackers", s.handleListStarredTrackers)
-			protected.Get("/system/settings", s.handleGetSettings)
-			protected.Get("/admin/2fa", s.handleGet2FA)
-			protected.Get("/webhook-deliveries", s.handleListWebhookDeliveries)
-			protected.Get("/webhook-deliveries/{id}", s.handleGetWebhookDelivery)
-			protected.Get("/stats/actions-insights", s.handleActionsInsights)
-			protected.Get("/stats/health", s.handleRepositoryHealth)
-			protected.Get("/system/plugins", s.handleListPlugins)
-			protected.Group(func(mutating chi.Router) {
-				mutating.Use(s.csrfMiddleware)
-				// Agent 令牌的能力边界在作用域层收口：read 令牌即使通过认证也不能进入写路由。
-				mutating.Use(s.agentWriteScopeMiddleware)
-				mutating.Post("/auth/logout", s.handleLogout)
-				mutating.Post("/auth/password", s.handleChangePassword)
-				mutating.Post("/admin/2fa/setup", s.handleSetup2FA)
-				mutating.Post("/admin/2fa/enable", s.handleEnable2FA)
-				mutating.Post("/admin/2fa/disable", s.handleDisable2FA)
-				mutating.Put("/notifications/channels/{type}", s.handleUpsertChannel)
-				mutating.Post("/notifications/channels/test-all", s.handleTestAllChannels)
-				mutating.Post("/notifications/channels/{type}/test", s.handleTestChannel)
-				mutating.Post("/rules/dry-run", s.handleRulesDryRun)
-				mutating.Delete("/notifications/channels/{type}", s.handleDeleteChannel)
-				mutating.Patch("/notifications/channels/{type}/toggle", s.handleToggleChannel)
-				mutating.Post("/notifications/outbox/{id}/retry", s.handleRetryOutbox)
-				// 批量重试失败投递（固定段优先于 {id} 参数段匹配）。
-				mutating.Post("/notifications/outbox/retry-dead", s.handleRetryAllOutboxDead)
-				mutating.Post("/repositories/{id}/activate", s.handleActivateRepository)
-				// 创建外部仓库同为状态变更，纳入 CSRF 与写作用域组。
-				mutating.Post("/repositories/external", s.handleAddExternalRepository)
-				mutating.Post("/repositories/{id}/reconcile", s.handleReconcileRepository)
-				mutating.Patch("/repositories/{id}/settings", s.handleUpdateRepositorySettings)
-				mutating.Delete("/repositories/{id}", s.handleDeleteRepository)
-				mutating.Post("/work-items/{id}/ai-review", s.handleTriggerWorkItemAIReview)
-				mutating.Post("/work-items/{id}/ai-triage", s.handleTriggerWorkItemAITriage)
-				mutating.Patch("/work-items/{id}/ignored", s.handleSetWorkItemIgnored)
-				mutating.Delete("/work-items/{id}", s.handleDeleteWorkItem)
-				mutating.Post("/work-items/batch-ignore", s.handleBatchSetWorkItemIgnored)
-				mutating.Patch("/workflow-runs/{id}/ignored", s.handleSetWorkflowRunIgnored)
-				mutating.Patch("/security-alerts/{id}/ignored", s.handleSetSecurityAlertIgnored)
-				mutating.Post("/sync/reconcile", s.handleReconcileAll)
-				mutating.Put("/system/settings", s.handlePutSettings)
-				mutating.Put("/github/config", s.handlePutGitHubConfig)
-				mutating.Put("/ai/config", s.handlePutAIConfig)
-				mutating.Put("/jev/config", s.handlePutJevConfig)
-				mutating.Put("/system/jev", s.handlePutJevConfig)
-				mutating.Post("/jev/test", s.handlePostJevTest)
-				mutating.Post("/system/jev/test", s.handlePostJevTest)
-				mutating.Post("/ai/test", s.handleTestAIConfig)
-				mutating.Put("/starred-releases/config", s.handlePutStarredReleasesConfig)
-				mutating.Post("/starred-releases/sync", s.handleSyncStarredReleases)
-				mutating.Post("/starred-releases/trackers/{id}/state", s.handleSetStarredTrackerState)
-				mutating.Post("/github/sync-repositories", s.handleSyncInstallationRepositories)
-				mutating.Post("/github/manifest/exchange", s.handleExchangeGitHubManifest)
-				mutating.Post("/chatops/web-action", s.handleChatOpsWebAction)
-				mutating.Post("/system/version/check", s.handleVersionCheck)
-				mutating.Post("/webhook-deliveries/{id}/replay", s.handleReplayWebhookDelivery)
+		api.Group(func(compressed chi.Router) {
+			compressed.Use(chimiddleware.Compress(5))
+			compressed.Get("/setup/status", s.handleSetupStatus)
+			compressed.Post("/setup", s.handleSetup)
+			compressed.Post("/auth/login", s.handleLogin)
+			compressed.Post("/auth/login/2fa", s.handleLogin2FA)
+			// 公开极简构建信息：登录页页脚展示真实版本（不暴露配置细节）。
+			compressed.Get("/system/build-info", s.handleBuildInfo)
+
+			compressed.Group(func(protected chi.Router) {
+				protected.Use(s.authenticationMiddleware)
+				// Store 统一守卫：未装配时受保护路由一律 503，避免各 handler 遗漏 nil 检查。
+				protected.Use(s.storeGuardMiddleware)
+				protected.Get("/auth/session", s.handleSession)
+				protected.Get("/system/version", s.handleVersion)
+				protected.Get("/system/health", s.handleSystemHealth)
+				protected.Get("/system/capabilities", http.HandlerFunc(s.handleCapabilities))
+				protected.Get("/dashboard", s.handleDashboard)
+				protected.Get("/stats/star-trend", s.handleStarTrend)
+				protected.Get("/repositories", s.handleListRepositories)
+				protected.Get("/work-items", s.handleListWorkItems)
+				protected.Get("/work-items/{id}/ai-review", s.handleGetWorkItemAIReview)
+				protected.Get("/work-items/{id}/ai-triage", s.handleGetWorkItemAITriage)
+				protected.Get("/workflow-runs", s.handleListWorkflowRuns)
+				protected.Get("/security-alerts", s.handleListSecurityAlerts)
+				protected.Get("/events", s.handleListEvents)
+				protected.Get("/notifications/outbox", s.handleListOutbox)
+				protected.Get("/notifications/channels", s.handleListChannels)
+				protected.Get("/notifications/metrics", s.handleNotificationMetrics)
+				protected.Get("/notifications/backup", s.handleExportNotificationBackup)
+				protected.Get("/notifications/sla", s.handleNotificationSLA)
+				protected.Get("/digest/history", s.handleListDigestHistory)
+				protected.Get("/widget/status", s.handleWidgetStatus)
+				protected.Get("/github/installations", s.handleListInstallations)
+				protected.Get("/github/config", s.handleGetGitHubConfig)
+				protected.Get("/github/manifest", s.handleGetGitHubManifest)
+				protected.Get("/ai/config", s.handleGetAIConfig)
+				protected.Get("/jev/config", s.handleGetJevConfig)
+				protected.Get("/system/jev", s.handleGetJevConfig)
+				protected.Get("/starred-releases/config", s.handleGetStarredReleasesConfig)
+				protected.Get("/starred-releases/trackers", s.handleListStarredTrackers)
+				protected.Get("/system/settings", s.handleGetSettings)
+				protected.Get("/admin/2fa", s.handleGet2FA)
+				protected.Get("/webhook-deliveries", s.handleListWebhookDeliveries)
+				protected.Get("/webhook-deliveries/{id}", s.handleGetWebhookDelivery)
+				protected.Get("/stats/actions-insights", s.handleActionsInsights)
+				protected.Get("/stats/health", s.handleRepositoryHealth)
+				protected.Get("/system/plugins", s.handleListPlugins)
+				protected.Group(func(mutating chi.Router) {
+					mutating.Use(s.csrfMiddleware)
+					// Agent 令牌的能力边界在作用域层收口：read 令牌即使通过认证也不能进入写路由。
+					mutating.Use(s.agentWriteScopeMiddleware)
+					mutating.Post("/auth/logout", s.handleLogout)
+					mutating.Post("/auth/password", s.handleChangePassword)
+					mutating.Post("/admin/2fa/setup", s.handleSetup2FA)
+					mutating.Post("/admin/2fa/enable", s.handleEnable2FA)
+					mutating.Post("/admin/2fa/disable", s.handleDisable2FA)
+					mutating.Put("/notifications/channels/{type}", s.handleUpsertChannel)
+					mutating.Post("/notifications/channels/test-all", s.handleTestAllChannels)
+					mutating.Post("/notifications/channels/{type}/test", s.handleTestChannel)
+					mutating.Post("/rules/dry-run", s.handleRulesDryRun)
+					mutating.Delete("/notifications/channels/{type}", s.handleDeleteChannel)
+					mutating.Patch("/notifications/channels/{type}/toggle", s.handleToggleChannel)
+					mutating.Post("/notifications/outbox/{id}/retry", s.handleRetryOutbox)
+					// 批量重试失败投递（固定段优先于 {id} 参数段匹配）。
+					mutating.Post("/notifications/outbox/retry-dead", s.handleRetryAllOutboxDead)
+					mutating.Post("/repositories/{id}/activate", s.handleActivateRepository)
+					// 创建外部仓库同为状态变更，纳入 CSRF 与写作用域组。
+					mutating.Post("/repositories/external", s.handleAddExternalRepository)
+					mutating.Post("/repositories/{id}/reconcile", s.handleReconcileRepository)
+					mutating.Patch("/repositories/{id}/settings", s.handleUpdateRepositorySettings)
+					mutating.Delete("/repositories/{id}", s.handleDeleteRepository)
+					mutating.Post("/work-items/{id}/ai-review", s.handleTriggerWorkItemAIReview)
+					mutating.Post("/work-items/{id}/ai-triage", s.handleTriggerWorkItemAITriage)
+					mutating.Patch("/work-items/{id}/ignored", s.handleSetWorkItemIgnored)
+					mutating.Delete("/work-items/{id}", s.handleDeleteWorkItem)
+					mutating.Post("/work-items/batch-ignore", s.handleBatchSetWorkItemIgnored)
+					mutating.Patch("/workflow-runs/{id}/ignored", s.handleSetWorkflowRunIgnored)
+					mutating.Patch("/security-alerts/{id}/ignored", s.handleSetSecurityAlertIgnored)
+					mutating.Post("/sync/reconcile", s.handleReconcileAll)
+					mutating.Put("/system/settings", s.handlePutSettings)
+					mutating.Put("/github/config", s.handlePutGitHubConfig)
+					mutating.Put("/ai/config", s.handlePutAIConfig)
+					mutating.Put("/jev/config", s.handlePutJevConfig)
+					mutating.Put("/system/jev", s.handlePutJevConfig)
+					mutating.Post("/jev/test", s.handlePostJevTest)
+					mutating.Post("/system/jev/test", s.handlePostJevTest)
+					mutating.Post("/ai/test", s.handleTestAIConfig)
+					mutating.Put("/starred-releases/config", s.handlePutStarredReleasesConfig)
+					mutating.Post("/starred-releases/sync", s.handleSyncStarredReleases)
+					mutating.Post("/starred-releases/trackers/{id}/state", s.handleSetStarredTrackerState)
+					mutating.Post("/github/sync-repositories", s.handleSyncInstallationRepositories)
+					mutating.Post("/github/manifest/exchange", s.handleExchangeGitHubManifest)
+					mutating.Post("/chatops/web-action", s.handleChatOpsWebAction)
+					mutating.Post("/system/version/check", s.handleVersionCheck)
+					mutating.Post("/webhook-deliveries/{id}/replay", s.handleReplayWebhookDelivery)
+				})
 			})
 		})
 	})
@@ -499,7 +543,19 @@ func New(dependencies Dependencies) http.Handler {
 		}
 		s.writeAPIError(w, r, http.StatusMethodNotAllowed, errorCodeMethodNotAllowed, nil)
 	}).ServeHTTP)
-	return router
+	return &routerWithDrainer{Handler: router, srv: s}
+}
+
+type routerWithDrainer struct {
+	http.Handler
+	srv *server
+}
+
+func (r *routerWithDrainer) Drain(ctx context.Context) error {
+	if r == nil || r.srv == nil {
+		return nil
+	}
+	return r.srv.Drain(ctx)
 }
 
 func usesSecureCookies(publicBaseURL string) bool {

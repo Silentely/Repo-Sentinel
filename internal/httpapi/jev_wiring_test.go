@@ -173,6 +173,11 @@ func TestJevWiring_AllEntrypointsIntegration(t *testing.T) {
 	// 1. 验证 ChatOps 路由到 chatops 面
 	_, _ = fixture.store.Settings().Upsert(ctx, store.SystemSetting{
 		ID:        ulid.Make().String(),
+		Key:       "chatops.feishu.verification_token",
+		ValueJSON: []byte(`"fs-wiring-sec"`),
+	})
+	_, _ = fixture.store.Settings().Upsert(ctx, store.SystemSetting{
+		ID:        ulid.Make().String(),
 		Key:       "chatops.feishu.allowed_user_ids",
 		ValueJSON: []byte(`"user-1"`),
 	})
@@ -186,6 +191,7 @@ func TestJevWiring_AllEntrypointsIntegration(t *testing.T) {
 	}
 
 	fsBody := map[string]any{
+		"token":   "fs-wiring-sec",
 		"open_id": "user-1",
 		"action": map[string]any{
 			"value": map[string]any{

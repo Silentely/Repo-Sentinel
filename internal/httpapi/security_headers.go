@@ -11,9 +11,9 @@ import (
 // 当 TMA 启用且请求路径为 /tma 或 /tma/* 时，CSP 允许 https://web.telegram.org 作为 frame-ancestors，
 // 且不设置 X-Frame-Options: DENY，以支持 Telegram Web/桌面端以 iframe 形式嵌入 Mini App。
 func (s *server) securityHeadersMiddleware(next http.Handler) http.Handler {
-	secure := usesSecureCookies(s.dependencies.Config.HTTP.PublicBaseURL)
-	tmaEnabled := s.dependencies.Config.HTTP.TMA.Enabled
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		secure := usesSecureCookies(s.effectivePublicBaseURL())
+		tmaEnabled := s.dependencies.Config.HTTP.TMA.Enabled
 		isTMAPath := tmaEnabled && (r.URL.Path == "/tma" || strings.HasPrefix(r.URL.Path, "/tma/"))
 
 		var csp string

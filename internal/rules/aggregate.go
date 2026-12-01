@@ -143,9 +143,13 @@ func (a *Aggregator) markVariantFlushed(variant string, bucket int64) (alreadyFl
 }
 
 // FlushAll 立即清空并提交所有暂存中的聚合桶（如优雅停机或即时刷新）。
-func (a *Aggregator) FlushAll() {
+// 共享调用方传入的预算上下文；外部汇总受阻时会回退为普通 Outbox 入队，避免停机丢通知。
+func (a *Aggregator) FlushAll(ctx context.Context) error {
 	if a == nil {
-		return
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	a.mu.Lock()
 	keys := make([]string, 0, len(a.buckets))
@@ -156,9 +160,13 @@ func (a *Aggregator) FlushAll() {
 		keys = append(keys, k)
 	}
 	a.mu.Unlock()
+	var firstErr error
 	for _, k := range keys {
-		a.flush(k, nil)
+		if err := a.flushWithContext(ctx, k, nil); err != nil && firstErr == nil {
+			firstErr = err
+		}
 	}
+	return firstErr
 }
 
 // ReloadFrom 从 system_settings 热加载聚合参数；未设置或非法的键保留当前值。
@@ -369,17 +377,24 @@ func (a *Aggregator) flushBudget() time.Duration {
 }
 
 func (a *Aggregator) flush(key string, expect *aggBucket) {
+	_ = a.flushWithContext(context.Background(), key, expect)
+}
+
+func (a *Aggregator) flushWithContext(parentCtx context.Context, key string, expect *aggBucket) error {
 	a.mu.Lock()
 	b, ok := a.buckets[key]
 	if !ok || (expect != nil && b != expect) {
 		a.mu.Unlock()
-		return
+		return nil
 	}
 	delete(a.buckets, key)
 	a.mu.Unlock()
 
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
 	items := b.preparedItems()
-	ctx, cancel := context.WithTimeout(context.Background(), a.flushBudget())
+	ctx, cancel := context.WithTimeout(parentCtx, a.flushBudget())
 	defer cancel()
 	if len(items) == 1 {
 		eng := &Engine{
@@ -391,20 +406,38 @@ func (a *Aggregator) flush(key string, expect *aggBucket) {
 			JevConfig:  a.JevConfig,
 			JevRuntime: a.JevRuntime,
 		}
-		if err := eng.evaluatePrepared(ctx, items[0], b.repoName); err != nil && a.Logger != nil {
-			a.Logger.Warn("aggregate flush evaluate failed",
-				"repo", b.repoName, "category", b.category, "events", len(items), "error_code", "aggregate_flush_failed", "error", err.Error())
+		if err := eng.evaluatePrepared(ctx, items[0], b.repoName); err != nil {
+			if a.Logger != nil {
+				a.Logger.Warn("aggregate flush evaluate failed",
+					"repo", b.repoName, "category", b.category, "events", len(items), "error_code", "aggregate_flush_failed", "error", err.Error())
+			}
+			return err
 		}
-		return
+		return nil
 	}
 	if a.Logger != nil {
 		a.Logger.Debug("aggregate flushed",
 			"repo", b.repoName, "category", b.category, "events", len(items))
 	}
-	if err := a.enqueueMerged(ctx, b); err != nil && a.Logger != nil {
-		a.Logger.Warn("aggregate flush enqueue failed",
-			"repo", b.repoName, "category", b.category, "events", len(items), "error_code", "aggregate_flush_failed", "error", err.Error())
+	if err := a.enqueueMerged(ctx, b); err != nil {
+		if a.Logger != nil {
+			a.Logger.Warn("aggregate flush enqueue failed",
+				"repo", b.repoName, "category", b.category, "events", len(items), "error_code", "aggregate_flush_failed", "error", err.Error())
+		}
+		return err
 	}
+	return nil
+}
+
+func outboxPersistContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx != nil && ctx.Err() == nil {
+		return ctx, func() {}
+	}
+	base := context.Background()
+	if ctx != nil {
+		base = context.WithoutCancel(ctx)
+	}
+	return context.WithTimeout(base, 5*time.Second)
 }
 
 // enqueueMerged 按渠道订阅过滤桶内事件子集，逐渠道构建合并消息。
@@ -498,7 +531,8 @@ func (a *Aggregator) enqueueMerged(ctx context.Context, b *aggBucket) error {
 				aggURL += "/security"
 			}
 		}
-		_, err := a.Store.Outbox().Create(ctx, store.NotificationOutbox{
+		writeCtx, writeCancel := outboxPersistContext(ctx)
+		_, err := a.Store.Outbox().Create(writeCtx, store.NotificationOutbox{
 			ID: ulid.Make().String(), ChannelID: ch.ID, EventID: &eventID,
 			AggregateKey: idScope + "|" + b.category, IdempotencyKey: idem,
 			Status: store.OutboxPending, NextAttemptAt: nextAttempt,
@@ -506,6 +540,7 @@ func (a *Aggregator) enqueueMerged(ctx context.Context, b *aggBucket) error {
 			HTMLURL:  aggURL,
 			BodyJSON: map[string]any{"aggregate": true, "count": len(sub), "category": b.category, "bucket": bucket},
 		})
+		writeCancel()
 		if err != nil {
 			if errors.Is(err, store.ErrConflict) {
 				if a.Logger != nil {
@@ -680,13 +715,15 @@ func (a *Aggregator) enqueueBurstSummary(
 		if action == ActionDeferQuietHours {
 			nextAttempt = resumeAt
 		}
-		_, err := a.Store.Outbox().Create(ctx, store.NotificationOutbox{
+		writeCtx, writeCancel := outboxPersistContext(ctx)
+		_, err := a.Store.Outbox().Create(writeCtx, store.NotificationOutbox{
 			ID: ulid.Make().String(), ChannelID: ch.ID, EventID: &eid,
 			AggregateKey: idScope + "|burst", IdempotencyKey: idem,
 			Status: store.OutboxPending, NextAttemptAt: nextAttempt,
 			Title: title, BodyText: body, ParseMode: "HTML",
 			HTMLURL: burstURL,
 		})
+		writeCancel()
 		if err != nil {
 			if errors.Is(err, store.ErrConflict) {
 				duplicate = true

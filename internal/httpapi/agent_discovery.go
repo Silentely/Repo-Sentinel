@@ -51,15 +51,27 @@ var spaCanonicalPaths = []string{
 	"/about",
 	"/settings",
 	"/starred-releases",
+	"/webhooks",
 	"/tma",
 	"/tma/dashboard",
 }
 
+func (s *server) effectivePublicBaseURL() string {
+	if s != nil && s.dependencies.GitHubRuntime != nil {
+		if base := strings.TrimRight(strings.TrimSpace(s.dependencies.GitHubRuntime.Snapshot().PublicBaseURL), "/"); base != "" {
+			return base
+		}
+	}
+	if s != nil {
+		return strings.TrimRight(strings.TrimSpace(s.dependencies.Config.HTTP.PublicBaseURL), "/")
+	}
+	return ""
+}
+
 // siteOrigin 返回站点的规范外部 Origin（无尾斜杠）。
-// 优先使用配置的 PublicBaseURL；未配置时从请求推导（反代场景尊重 X-Forwarded-Proto）。
+// 优先使用运行时或配置的 PublicBaseURL；未配置时从请求推导（反代场景尊重 X-Forwarded-Proto）。
 func (s *server) siteOrigin(r *http.Request) string {
-	base := strings.TrimRight(strings.TrimSpace(s.dependencies.Config.HTTP.PublicBaseURL), "/")
-	if base != "" {
+	if base := s.effectivePublicBaseURL(); base != "" {
 		return base
 	}
 	scheme := "http"
@@ -875,11 +887,23 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 				"security":    []any{authed},
 				"responses":   map[string]any{"200": jsonResponse("配置", map[string]any{"type": "object"})},
 			},
+			"put": map[string]any{
+				"summary":     "保存 GitHub 配置",
+				"operationId": "putGitHubConfig",
+				"security":    []any{authed},
+				"responses":   map[string]any{"200": jsonResponse("配置", map[string]any{"type": "object"})},
+			},
 		},
 		"/api/v1/ai/config": map[string]any{
 			"get": map[string]any{
 				"summary":     "AI 配置（掩码）",
 				"operationId": "getAIConfig",
+				"security":    []any{authed},
+				"responses":   map[string]any{"200": jsonResponse("配置", map[string]any{"type": "object"})},
+			},
+			"put": map[string]any{
+				"summary":     "保存 AI 配置",
+				"operationId": "putAIConfig",
 				"security":    []any{authed},
 				"responses":   map[string]any{"200": jsonResponse("配置", map[string]any{"type": "object"})},
 			},
@@ -914,6 +938,12 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 			"get": map[string]any{
 				"summary":     "系统设置",
 				"operationId": "getSystemSettings",
+				"security":    []any{authed},
+				"responses":   map[string]any{"200": jsonResponse("设置", map[string]any{"type": "object"})},
+			},
+			"put": map[string]any{
+				"summary":     "更新系统设置",
+				"operationId": "putSystemSettings",
 				"security":    []any{authed},
 				"responses":   map[string]any{"200": jsonResponse("设置", map[string]any{"type": "object"})},
 			},
@@ -976,6 +1006,357 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 				"operationId": "manualReconcile",
 				"security":    []any{authed},
 				"responses":   map[string]any{"200": jsonResponse("对账触发结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/auth/login/2fa": map[string]any{
+			"post": map[string]any{
+				"summary":   "二次验证登录",
+				"responses": map[string]any{"200": jsonResponse("登录成功", map[string]any{"$ref": "#/components/schemas/AuthResponse"})},
+			},
+		},
+		"/api/v1/auth/logout": map[string]any{
+			"post": map[string]any{
+				"summary":   "登出当前会话",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("登出成功", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/auth/password": map[string]any{
+			"post": map[string]any{
+				"summary":   "修改管理员密码",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("密码修改结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/admin/2fa": map[string]any{
+			"get": map[string]any{
+				"summary":   "获取管理员 2FA 状态",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("2FA 状态", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/admin/2fa/setup": map[string]any{
+			"post": map[string]any{
+				"summary":   "生成 2FA 密钥与二维码",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("2FA 初始化数据", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/admin/2fa/enable": map[string]any{
+			"post": map[string]any{
+				"summary":   "启用 2FA",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("启用结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/admin/2fa/disable": map[string]any{
+			"post": map[string]any{
+				"summary":   "关闭 2FA",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("关闭结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/events/stream": map[string]any{
+			"get": map[string]any{
+				"summary":   "实时事件 SSE 流",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": map[string]any{"description": "Server-Sent Events"}},
+			},
+		},
+		"/api/v1/system/health": map[string]any{
+			"get": map[string]any{
+				"summary":   "系统运行健康摘要",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("系统健康状态", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/system/version/check": map[string]any{
+			"post": map[string]any{
+				"summary":   "手动检查新版本",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("版本检查结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/system/plugins": map[string]any{
+			"get": map[string]any{
+				"summary":   "列出已注册通知/能力扩展",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("扩展列表", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/system/jev": map[string]any{
+			"get": map[string]any{
+				"summary":   "获取 Jev 运行配置",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("Jev 配置", map[string]any{"type": "object"})},
+			},
+			"put": map[string]any{
+				"summary":   "更新 Jev 运行配置",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("更新后的 Jev 配置", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/system/jev/test": map[string]any{
+			"post": map[string]any{
+				"summary":   "测试 Jev 连通性",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("Jev 测试结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/jev/config": map[string]any{
+			"get": map[string]any{
+				"summary":   "获取 Jev 运行配置",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("Jev 配置", map[string]any{"type": "object"})},
+			},
+			"put": map[string]any{
+				"summary":   "更新 Jev 运行配置",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("更新后的 Jev 配置", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/jev/test": map[string]any{
+			"post": map[string]any{
+				"summary":   "测试 Jev 连通性",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("Jev 测试结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/ai/test": map[string]any{
+			"post": map[string]any{
+				"summary":   "测试 AI 推理连通性",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("AI 测试结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/notifications/channels/{type}": map[string]any{
+			"put": map[string]any{
+				"summary":   "创建或更新指定类型通知渠道",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("渠道详情", map[string]any{"type": "object"})},
+			},
+			"delete": map[string]any{
+				"summary":   "删除指定类型通知渠道",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("删除结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/notifications/channels/{type}/test": map[string]any{
+			"post": map[string]any{
+				"summary":   "发送单渠道测试通知",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("测试结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/notifications/channels/{type}/toggle": map[string]any{
+			"patch": map[string]any{
+				"summary":   "切换渠道启用或免打扰状态",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("切换结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/notifications/channels/test-all": map[string]any{
+			"post": map[string]any{
+				"summary":   "测试全部已启用通知渠道",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("测试汇总", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/notifications/metrics": map[string]any{
+			"get": map[string]any{
+				"summary":   "获取通知投递指标与熔断状态",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("通知指标", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/notifications/backup": map[string]any{
+			"get": map[string]any{
+				"summary":   "导出通知配置脱敏备份",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("配置备份", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/notifications/sla": map[string]any{
+			"get": map[string]any{
+				"summary":   "获取通知 SLA 与延迟分位",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("通知 SLA", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/digest/history": map[string]any{
+			"get": map[string]any{
+				"summary":   "获取定期摘要发送历史",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("摘要历史", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/widget/status": map[string]any{
+			"get": map[string]any{
+				"summary":   "获取紧凑状态微件数据",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("状态微件", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/github/manifest": map[string]any{
+			"get": map[string]any{
+				"summary":   "获取 GitHub App Manifest",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("App Manifest", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/github/manifest/exchange": map[string]any{
+			"post": map[string]any{
+				"summary":   "用临时 code 兑换 GitHub App 凭据",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("兑换结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/github/sync-repositories": map[string]any{
+			"post": map[string]any{
+				"summary":   "从 GitHub Installation 同步仓库目录",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("同步结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/starred-releases/sync": map[string]any{
+			"post": map[string]any{
+				"summary":   "手动触发 Starred Releases 同步与轮询",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("同步结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/starred-releases/trackers/{id}/state": map[string]any{
+			"post": map[string]any{
+				"summary":   "更新 Star 追踪器状态",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("更新结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/webhook-deliveries": map[string]any{
+			"get": map[string]any{
+				"summary":   "分页查询 Webhook 投递审计记录",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("Webhook 投递列表", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/webhook-deliveries/{id}": map[string]any{
+			"get": map[string]any{
+				"summary":   "获取单条 Webhook 投递详情",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("Webhook 投递详情", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/webhook-deliveries/{id}/replay": map[string]any{
+			"post": map[string]any{
+				"summary":   "重放单条 Webhook 投递",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("重放结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/stats/actions-insights": map[string]any{
+			"get": map[string]any{
+				"summary":   "获取 Actions 构建洞察统计",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("Actions 洞察", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/stats/health": map[string]any{
+			"get": map[string]any{
+				"summary":   "获取仓库健康度统计",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("仓库健康统计", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/rules/dry-run": map[string]any{
+			"post": map[string]any{
+				"summary":   "通知规则演练（不写库不外发）",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("演练结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/repositories/{id}/settings": map[string]any{
+			"patch": map[string]any{
+				"summary":   "更新单仓库监控能力开关",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("仓库配置", map[string]any{"$ref": "#/components/schemas/Repository"})},
+			},
+		},
+		"/api/v1/work-items/{id}": map[string]any{
+			"delete": map[string]any{
+				"summary":   "删除工作项记录",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("删除结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/work-items/{id}/ignored": map[string]any{
+			"patch": map[string]any{
+				"summary":   "切换工作项忽略状态",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("更新结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/work-items/batch-ignore": map[string]any{
+			"post": map[string]any{
+				"summary":   "批量忽略或取消忽略工作项",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("批量结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/workflow-runs/{id}/ignored": map[string]any{
+			"patch": map[string]any{
+				"summary":   "切换 Workflow Run 忽略状态",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("更新结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/security-alerts/{id}/ignored": map[string]any{
+			"patch": map[string]any{
+				"summary":   "切换安全告警忽略状态",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("更新结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/chatops/web-action": map[string]any{
+			"post": map[string]any{
+				"summary":   "从管理台执行交互式维护动作",
+				"security":  []any{authed},
+				"responses": map[string]any{"200": jsonResponse("执行结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/tma/dashboard": map[string]any{
+			"get": map[string]any{
+				"summary":   "Telegram Mini App 仪表盘摘要",
+				"responses": map[string]any{"200": jsonResponse("TMA 摘要", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/tma/events/{id}": map[string]any{
+			"get": map[string]any{
+				"summary":   "Telegram Mini App 事件详情",
+				"responses": map[string]any{"200": jsonResponse("事件详情", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/tma/events/{id}/diff": map[string]any{
+			"get": map[string]any{
+				"summary":   "Telegram Mini App PR Diff 视图",
+				"responses": map[string]any{"200": jsonResponse("Diff 视图", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/tma/events/{id}/logs": map[string]any{
+			"get": map[string]any{
+				"summary":   "Telegram Mini App 构建日志片段",
+				"responses": map[string]any{"200": jsonResponse("日志片段", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/tma/actions": map[string]any{
+			"post": map[string]any{
+				"summary":   "Telegram Mini App 交互动作执行",
+				"responses": map[string]any{"200": jsonResponse("动作结果", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/tma/quiet-hours": map[string]any{
+			"post": map[string]any{
+				"summary":   "Telegram Mini App 免打扰开关",
+				"responses": map[string]any{"200": jsonResponse("更新结果", map[string]any{"type": "object"})},
 			},
 		},
 	}

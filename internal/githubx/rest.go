@@ -398,11 +398,24 @@ func (c *AppClient) ListInstallationRepositories(ctx context.Context, token stri
 	return payload.Repositories, remaining, err
 }
 
-// PublicClient 用于外部公开仓轮询（可选 PAT）。
+// PublicClient 用于外部公开仓轮询（可选 PAT，支持热更新回调）。
 type PublicClient struct {
-	PAT     string
-	HTTP    *http.Client
-	BaseURL string
+	PAT         string
+	PATProvider func() string
+	HTTP        *http.Client
+	BaseURL     string
+}
+
+func (c *PublicClient) effectivePAT() string {
+	if c == nil {
+		return ""
+	}
+	if c.PATProvider != nil {
+		if pat := strings.TrimSpace(c.PATProvider()); pat != "" {
+			return pat
+		}
+	}
+	return c.PAT
 }
 
 // StarredRepoItem 用户 star 列表条目（匿名公开枚举用）。
@@ -459,18 +472,18 @@ func (c *PublicClient) ListUserStarred(ctx context.Context, username string, pag
 	// 路径漏校验时把 "/"、空格拼进路径造成路径注入或请求构造失败。
 	path := fmt.Sprintf("/users/%s/starred?per_page=100&page=%d", url.PathEscape(username), page)
 	var items []StarredRepoItem
-	remaining, link, err := c.appClient().DoJSONPage(ctx, "GET", path, c.PAT, &items)
+	remaining, link, err := c.appClient().DoJSONPage(ctx, "GET", path, c.effectivePAT(), &items)
 	return items, link, remaining, err
 }
 
 // ListPublicIssues 列出公开仓 issues。
 func (c *PublicClient) ListPublicIssues(ctx context.Context, owner, repo string, since *time.Time, page int) ([]IssueItem, int, error) {
-	return c.appClient().ListIssues(ctx, c.PAT, owner, repo, since, page)
+	return c.appClient().ListIssues(ctx, c.effectivePAT(), owner, repo, since, page)
 }
 
 // GetRepository 拉取公开仓元数据（可选 PAT）。
 func (c *PublicClient) GetRepository(ctx context.Context, owner, repo string) (RepositoryMeta, int, error) {
-	return c.appClient().GetRepository(ctx, c.PAT, owner, repo)
+	return c.appClient().GetRepository(ctx, c.effectivePAT(), owner, repo)
 }
 
 // MaxPRDiffBytes PR Diff 读取上限（50KB），防止大 PR 耗尽内存或超出 LLM 上下文。

@@ -21,6 +21,13 @@ type Config struct {
 	AI          AIConfig             `yaml:"ai"`
 	OAuth       OAuthConfig          `yaml:"oauth"`
 	Jev         JevConfig            `yaml:"jev"`
+	ChatOps     ChatOpsConfig        `yaml:"chatops"`
+}
+
+// ChatOpsConfig 控制各 IM 平台回调鉴权与操作员白名单的兼容开关（默认全部 Fail-Closed）。
+type ChatOpsConfig struct {
+	AllowUnverifiedCallbacks    bool `yaml:"allow_unverified_callbacks"`
+	AllowEmptyOperatorWhitelist bool `yaml:"allow_empty_operator_whitelist"`
 }
 
 // OAuthConfig 描述面向 Agent 的 OAuth 2.0 client-credentials 客户端凭据。
@@ -152,8 +159,16 @@ type GitHubConfig struct {
 
 // NotifyConfig 描述 Telegram 和通用 HTTP Webhook 通知目标。
 type NotifyConfig struct {
-	Telegram    TelegramConfig    `yaml:"telegram"`
-	HTTPWebhook HTTPWebhookConfig `yaml:"http_webhook"`
+	Telegram    TelegramConfig       `yaml:"telegram"`
+	HTTPWebhook HTTPWebhookConfig    `yaml:"http_webhook"`
+	Failover    NotifyFailoverConfig `yaml:"failover"`
+}
+
+// NotifyFailoverConfig 描述跨渠道自动故障转移策略（默认关闭）。
+type NotifyFailoverConfig struct {
+	Enabled     bool              `yaml:"enabled"`
+	MaxFailures int               `yaml:"max_failures"`
+	RouteMap    map[string]string `yaml:"route_map"`
 }
 
 // TelegramConfig 描述 Telegram 机器人通知目标。
