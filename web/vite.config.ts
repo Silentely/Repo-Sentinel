@@ -16,7 +16,17 @@ export default defineConfig({
             if (id.includes("lucide-react")) {
               return "vendor-icons";
             }
-            if (id.includes("react") || id.includes("react-dom") || id.includes("scheduler")) {
+            if (
+              id.includes("recharts") ||
+              id.includes("victory-vendor") ||
+              id.includes("d3-") ||
+              id.includes("@reduxjs") ||
+              id.includes("react-redux") ||
+              id.includes("react-is")
+            ) {
+              return "vendor-charts";
+            }
+            if (/[\\/](react|react-dom|scheduler)[\\/]/.test(id)) {
               return "vendor-react";
             }
           }

@@ -213,6 +213,7 @@ func TestChatOps_IssueActions_CallbackDispatch(t *testing.T) {
 	exec := &recordingChatOpsExecutor{}
 	fixture := newHTTPTestFixture(t, httpTestOptions{
 		chatOpsExecutor: exec,
+		chatOpsConfig:   config.ChatOpsConfig{AllowUnverifiedCallbacks: true, AllowEmptyOperatorWhitelist: true},
 	})
 
 	tests := []struct {
@@ -333,6 +334,7 @@ func TestChatOps_Telegram_EditMessageReplyMarkup(t *testing.T) {
 	exec := &recordingChatOpsExecutor{}
 	fixture := newHTTPTestFixture(t, httpTestOptions{
 		chatOpsExecutor: exec,
+		chatOpsConfig:   config.ChatOpsConfig{AllowUnverifiedCallbacks: true, AllowEmptyOperatorWhitelist: true},
 	})
 
 	// 配置 bot token 为 mock server URL
@@ -415,6 +417,7 @@ func TestChatOps_Telegram_AllowedUserIDsGuard(t *testing.T) {
 	exec := &recordingChatOpsExecutor{}
 	fixture := newHTTPTestFixture(t, httpTestOptions{
 		chatOpsExecutor: exec,
+		chatOpsConfig:   config.ChatOpsConfig{AllowUnverifiedCallbacks: true},
 	})
 
 	// 设置仅允许维护者 88888 操作
@@ -610,6 +613,7 @@ func TestChatOps_Feishu_AllowedUserIDsGuard(t *testing.T) {
 	exec := &recordingChatOpsExecutor{}
 	fixture := newHTTPTestFixture(t, httpTestOptions{
 		chatOpsExecutor: exec,
+		chatOpsConfig:   config.ChatOpsConfig{AllowUnverifiedCallbacks: true},
 	})
 
 	// 配置飞书白名单
@@ -707,6 +711,7 @@ func TestChatOps_Telegram_EditMessageReplyMarkup_SpamCollapse(t *testing.T) {
 	exec := &recordingChatOpsExecutor{}
 	fixture := newHTTPTestFixture(t, httpTestOptions{
 		chatOpsExecutor: exec,
+		chatOpsConfig:   config.ChatOpsConfig{AllowUnverifiedCallbacks: true, AllowEmptyOperatorWhitelist: true},
 	})
 
 	_, err := fixture.store.Settings().Upsert(t.Context(), store.SystemSetting{
@@ -788,6 +793,7 @@ func TestChatOps_Feishu_ActorIDGuard(t *testing.T) {
 	exec := &recordingChatOpsExecutor{}
 	fixture := newHTTPTestFixture(t, httpTestOptions{
 		chatOpsExecutor: exec,
+		chatOpsConfig:   config.ChatOpsConfig{AllowUnverifiedCallbacks: true, AllowEmptyOperatorWhitelist: true},
 	})
 
 	// 创建绑定了特定 ActorID (ou_bound_user) 的操作令牌
@@ -845,6 +851,7 @@ func TestChatOps_FailClosed_CorruptedConfig(t *testing.T) {
 	exec := &recordingChatOpsExecutor{}
 	fixture := newHTTPTestFixture(t, httpTestOptions{
 		chatOpsExecutor: exec,
+		chatOpsConfig:   config.ChatOpsConfig{AllowUnverifiedCallbacks: true},
 	})
 
 	// 1. Telegram secret token 损坏时必须 500 失败关闭，绝不放行
@@ -912,6 +919,7 @@ func TestChatOps_Slack_Callback(t *testing.T) {
 	exec := &recordingChatOpsExecutor{}
 	fixture := newHTTPTestFixture(t, httpTestOptions{
 		chatOpsExecutor: exec,
+		chatOpsConfig:   config.ChatOpsConfig{AllowUnverifiedCallbacks: true, AllowEmptyOperatorWhitelist: true},
 	})
 
 	signingSecret := "slack_secret_123456"
@@ -1075,6 +1083,7 @@ func TestChatOps_FailClosed_NullAndDBError(t *testing.T) {
 	exec := &recordingChatOpsExecutor{}
 	fixture := newHTTPTestFixture(t, httpTestOptions{
 		chatOpsExecutor: exec,
+		chatOpsConfig:   config.ChatOpsConfig{AllowUnverifiedCallbacks: true},
 	})
 
 	// 1. 测试 null 输入：Telegram secret_token 为 null 必须 500
@@ -1160,6 +1169,7 @@ func TestChatOps_ExecutorErrorSanitization(t *testing.T) {
 	}
 	fixture := newHTTPTestFixture(t, httpTestOptions{
 		chatOpsExecutor: exec,
+		chatOpsConfig:   config.ChatOpsConfig{AllowUnverifiedCallbacks: true, AllowEmptyOperatorWhitelist: true},
 	})
 
 	// 1. Telegram 回调报错脱敏
@@ -1288,6 +1298,7 @@ func TestChatOps_HTTP_GuardrailFeedback(t *testing.T) {
 			fixture := newHTTPTestFixture(t, httpTestOptions{
 				chatOpsExecutor: exec,
 				jevRuntime:      rt,
+				chatOpsConfig:   config.ChatOpsConfig{AllowUnverifiedCallbacks: true, AllowEmptyOperatorWhitelist: true},
 			})
 
 			// 1. Telegram

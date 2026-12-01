@@ -135,10 +135,11 @@ func setupChatOpsTestService(
 	}
 
 	return chatops.NewService(chatops.Dependencies{
-		Store:      st,
-		TokenStore: chatops.NewTokenStore(st),
-		Executor:   exec,
-		JevRuntime: rt,
+		Store:                       st,
+		TokenStore:                  chatops.NewTokenStore(st),
+		Executor:                    exec,
+		JevRuntime:                  rt,
+		AllowEmptyOperatorWhitelist: true,
 	})
 }
 
@@ -501,10 +502,11 @@ func TestChatOps_ReleaseFailedCannotReportRetryable(t *testing.T) {
 	rt.SetClientForTest("chatops", mockJev)
 
 	svc := chatops.NewService(chatops.Dependencies{
-		Store:      st,
-		TokenStore: failingTS,
-		Executor:   &recordingExecutor{},
-		JevRuntime: rt,
+		Store:                       st,
+		TokenStore:                  failingTS,
+		Executor:                    &recordingExecutor{},
+		JevRuntime:                  rt,
+		AllowEmptyOperatorWhitelist: true,
 	})
 
 	ctx := t.Context()

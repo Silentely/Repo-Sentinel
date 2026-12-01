@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -154,28 +155,80 @@ var (
 	botTokenCache = make(map[string]botTokenCacheEntry)
 )
 
-const (
-	botTokenCacheKey = "tma:resolved_bot_token"
-	botTokenCacheTTL = 5 * time.Minute
-)
+const botTokenCacheTTL = 5 * time.Minute
+
+func botTokenStoreCacheKey(st store.Store) string {
+	if st == nil {
+		return "nil"
+	}
+	v := reflect.ValueOf(st)
+	switch v.Kind() {
+	case reflect.Pointer, reflect.UnsafePointer, reflect.Map, reflect.Chan:
+		return fmt.Sprintf("ptr:%T:%x", st, v.Pointer())
+	default:
+		return fmt.Sprintf("val:%T", st)
+	}
+}
 
 // InvalidateResolvedBotTokenCache 清理解析出的 Bot Token 缓存。
 func InvalidateResolvedBotTokenCache() {
 	botTokenMu.Lock()
-	delete(botTokenCache, botTokenCacheKey)
+	clear(botTokenCache)
 	botTokenMu.Unlock()
 }
 
-func cacheResolvedBotToken(token string) {
+func invalidateResolvedBotTokenForStore(st store.Store) {
+	key := botTokenStoreCacheKey(st)
+	botTokenMu.Lock()
+	delete(botTokenCache, key)
+	botTokenMu.Unlock()
+}
+
+func cacheResolvedBotToken(key, token string) {
 	if token == "" {
 		return
 	}
 	botTokenMu.Lock()
-	botTokenCache[botTokenCacheKey] = botTokenCacheEntry{
+	botTokenCache[key] = botTokenCacheEntry{
 		token:     token,
 		expiresAt: time.Now().Add(botTokenCacheTTL),
 	}
 	botTokenMu.Unlock()
+}
+
+func (s *server) invalidateBotTokenCache() {
+	if s == nil {
+		return
+	}
+	s.tmaBotCacheMu.Lock()
+	s.tmaBotCache = nil
+	s.tmaBotCacheMu.Unlock()
+	invalidateResolvedBotTokenForStore(s.dependencies.Store)
+}
+
+func (s *server) resolveBotToken(ctx context.Context, kr cryptox.KeyRing, cfgToken string) (string, error) {
+	if s == nil {
+		return ResolveBotToken(ctx, nil, kr, cfgToken)
+	}
+	s.tmaBotCacheMu.RLock()
+	entry := s.tmaBotCache
+	s.tmaBotCacheMu.RUnlock()
+	if entry != nil && time.Now().Before(entry.expiresAt) {
+		return entry.token, nil
+	}
+	token, err := resolveBotTokenUncached(ctx, s.dependencies.Store, kr, cfgToken)
+	if err != nil {
+		return "", err
+	}
+	if token != "" {
+		s.tmaBotCacheMu.Lock()
+		s.tmaBotCache = &botTokenCacheEntry{
+			token:     token,
+			expiresAt: time.Now().Add(botTokenCacheTTL),
+		}
+		s.tmaBotCacheMu.Unlock()
+	}
+	return token, nil
 }
 
 // ResolveBotToken 按三级优先级解析 Bot Token：
@@ -186,15 +239,25 @@ func cacheResolvedBotToken(token string) {
 //  2. 若渠道未找到 (store.ErrNotFound)，调用 chatops.ResolveTelegramBotToken(ctx, st)；
 //  3. 静态配置 Token (cfgToken)；
 //
-// 解析成功后带 5 分钟读写锁内存缓存。
+// 解析成功后按 Store 实例隔离并带 5 分钟读写锁内存缓存。
 func ResolveBotToken(ctx context.Context, st store.Store, kr cryptox.KeyRing, cfgToken string) (string, error) {
+	cacheKey := botTokenStoreCacheKey(st)
 	botTokenMu.RLock()
-	if entry, ok := botTokenCache[botTokenCacheKey]; ok && time.Now().Before(entry.expiresAt) {
+	if entry, ok := botTokenCache[cacheKey]; ok && time.Now().Before(entry.expiresAt) {
 		botTokenMu.RUnlock()
 		return entry.token, nil
 	}
 	botTokenMu.RUnlock()
 
+	token, err := resolveBotTokenUncached(ctx, st, kr, cfgToken)
+	if err != nil {
+		return "", err
+	}
+	cacheResolvedBotToken(cacheKey, token)
+	return token, nil
+}
+
+func resolveBotTokenUncached(ctx context.Context, st store.Store, kr cryptox.KeyRing, cfgToken string) (string, error) {
 	// 1st tier: check st.Channels().GetEnabledByType
 	if st != nil && st.Channels() != nil {
 		ch, err := st.Channels().GetEnabledByType(ctx, store.ChannelTelegram)
@@ -226,7 +289,6 @@ func ResolveBotToken(ctx context.Context, st store.Store, kr cryptox.KeyRing, cf
 				)
 				return "", ErrTMABotTokenUnavailable
 			}
-			cacheResolvedBotToken(token)
 			return token, nil
 		} else if !errors.Is(err, store.ErrNotFound) {
 			slog.Default().Error(
@@ -239,15 +301,12 @@ func ResolveBotToken(ctx context.Context, st store.Store, kr cryptox.KeyRing, cf
 
 	// 2nd tier: chatops.ResolveTelegramBotToken
 	if resolved := chatops.ResolveTelegramBotToken(ctx, st); resolved != "" {
-		cacheResolvedBotToken(resolved)
 		return resolved, nil
 	}
 
 	// 3rd tier: cfgToken
 	if strings.TrimSpace(cfgToken) != "" {
-		token := strings.TrimSpace(cfgToken)
-		cacheResolvedBotToken(token)
-		return token, nil
+		return strings.TrimSpace(cfgToken), nil
 	}
 
 	return "", nil
@@ -318,6 +377,16 @@ func TMAAuthMiddleware(
 	cfgToken string,
 	logger *slog.Logger,
 ) func(http.Handler) http.Handler {
+	return tmaAuthMiddlewareWithResolver(st, logger, func(ctx context.Context) (string, error) {
+		return ResolveBotToken(ctx, st, kr, cfgToken)
+	})
+}
+
+func tmaAuthMiddlewareWithResolver(
+	st store.Store,
+	logger *slog.Logger,
+	resolveFn func(context.Context) (string, error),
+) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			reqID := tmaRequestID(r)
@@ -339,7 +408,7 @@ func TMAAuthMiddleware(
 				return
 			}
 
-			token, err := ResolveBotToken(r.Context(), st, kr, cfgToken)
+			token, err := resolveFn(r.Context())
 			if err != nil {
 				if logger != nil {
 					logger.Error("resolve bot token failed during tma auth", "error_code", "tma_bot_token_unavailable")
@@ -421,10 +490,12 @@ func (s *server) tmaAuthMiddleware(next http.Handler) http.Handler {
 	if s.dependencies.KeyRing != nil {
 		kr = *s.dependencies.KeyRing
 	}
-	return TMAAuthMiddleware(
+	cfgToken := s.dependencies.Config.Notify.Telegram.Token.Reveal()
+	return tmaAuthMiddlewareWithResolver(
 		s.dependencies.Store,
-		kr,
-		s.dependencies.Config.Notify.Telegram.Token.Reveal(),
 		s.dependencies.Logger,
+		func(ctx context.Context) (string, error) {
+			return s.resolveBotToken(ctx, kr, cfgToken)
+		},
 	)(next)
 }

@@ -105,6 +105,15 @@ func buildWithDependencies(ctx context.Context, cfg config.Config, dependencies 
 		return nil, newPublicError("frontend_unavailable", "无法加载管理控制台资源。", err)
 	}
 
+	if cfg.ChatOps.AllowUnverifiedCallbacks || cfg.ChatOps.AllowEmptyOperatorWhitelist {
+		if logger != nil {
+			logger.Warn(
+				"chatops fail-closed guard explicitly relaxed by configuration",
+				"allow_unverified_callbacks", cfg.ChatOps.AllowUnverifiedCallbacks,
+				"allow_empty_operator_whitelist", cfg.ChatOps.AllowEmptyOperatorWhitelist,
+			)
+		}
+	}
 	adminService := auth.NewAdminService(data, auth.NewPasswordHasher())
 	if err := bootstrapConfiguredAdmin(ctx, data, adminService, cfg); err != nil {
 		return nil, err
@@ -130,8 +139,11 @@ func buildWithDependencies(ctx context.Context, cfg config.Config, dependencies 
 		OnRun: httpapi.MetricsIncReconcileRuns,
 	}
 	external := &syncx.ExternalPoller{
-		Store:  data,
-		Client: &githubx.PublicClient{PAT: cfg.GitHub.ExternalPAT.Reveal()},
+		Store: data,
+		Client: &githubx.PublicClient{
+			PAT:         cfg.GitHub.ExternalPAT.Reveal(),
+			PATProvider: func() string { return ghRuntime.Snapshot().ExternalPAT },
+		},
 		Logger: logger,
 	}
 	aggWindow := cfg.Aggregation.Window
@@ -180,21 +192,28 @@ func buildWithDependencies(ctx context.Context, cfg config.Config, dependencies 
 	starred := &syncx.StarredReleasePoller{
 		Store:  data,
 		GitHub: ghClient,
-		// star 枚举复用 external_pat：配置了 PAT 时按 5000 次/小时配额拉取，匿名仅 60 次/小时易限流。
-		Public: &githubx.PublicClient{PAT: cfg.GitHub.ExternalPAT.Reveal()},
+		// star 枚举复用 external_pat：配置了 PAT 时按 5000 次/小时配额拉取，匿名仅 60 次/小时易限流；PAT 支持管理台热更新。
+		Public: &githubx.PublicClient{
+			PAT:         cfg.GitHub.ExternalPAT.Reveal(),
+			PATProvider: func() string { return ghRuntime.Snapshot().ExternalPAT },
+		},
 		// Engine 直连实时通知决策（不聚合：release 低频单条，立即投递）。
 		Engine: &rules.Engine{Store: data, AI: aiClient, Logger: logger, GitHub: ghClient, JevRuntime: jevRuntime},
 		Logger: logger,
 		DependenciesProvider: func(ctx context.Context) map[string][]syncx.Dependency {
 			res := make(map[string][]syncx.Dependency)
-			repos, _, err := data.Repositories().List(ctx, store.ListFilter{PerPage: 100})
-			if err == nil {
+			for page := 1; ; page++ {
+				repos, pageRes, err := data.Repositories().List(ctx, store.ListFilter{Page: page, PerPage: 100})
+				if err != nil || len(repos) == 0 {
+					break
+				}
 				for _, r := range repos {
-					if r.FullName != "" {
-						res[r.FullName] = []syncx.Dependency{
-							{Name: r.FullName, Ecosystem: "go"},
-						}
+					if r.FullName != "" && r.MonitorEnabled && !r.IsArchived {
+						res[r.FullName] = []syncx.Dependency{{Name: r.FullName}}
 					}
+				}
+				if page*pageRes.PerPage >= pageRes.Total {
+					break
 				}
 			}
 			return res
@@ -265,7 +284,7 @@ func buildWithDependencies(ctx context.Context, cfg config.Config, dependencies 
 		BuildInfo:      build,
 		Ready:          readiness,
 		Logger:         logger,
-		SchemaVersion:  SupportedSchemaVersion,
+		SchemaVersion:  SupportedSchemaVersionFor(cfg.Database.Driver),
 		Frontend:       frontend,
 		KeyRing:        keyRing,
 		Aggregator:     aggregator,
@@ -283,6 +302,10 @@ func buildWithDependencies(ctx context.Context, cfg config.Config, dependencies 
 	if err := bootstrapNotifyChannels(ctx, logger, data, keyRing, cfg); err != nil {
 		return nil, err
 	}
+	var httpDrainer interface{ Drain(context.Context) error }
+	if d, ok := handler.(interface{ Drain(context.Context) error }); ok {
+		httpDrainer = d
+	}
 	built := &App{
 		config:          cfg,
 		data:            data,
@@ -298,6 +321,9 @@ func buildWithDependencies(ctx context.Context, cfg config.Config, dependencies 
 		cleanupInterval: defaultCleanupInterval,
 		scheduler:       scheduler,
 		webhookService:  webhookService,
+		aggregator:      aggregator,
+		httpDrainer:     httpDrainer,
+		githubRuntime:   ghRuntime,
 		sseHub:          sseHub,
 		httpAddr:        cfg.HTTP.Addr,
 		databaseDriver:  cfg.Database.Driver,

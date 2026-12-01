@@ -29,11 +29,13 @@ func mcpRequest(t *testing.T, fixture *httpTestFixture, token, body string) (int
 	return response.Code, payload
 }
 
-// mcpRequestWithCookies 以浏览器会话（Cookie）调用 MCP，用于覆盖写工具的会话路径。
+// mcpRequestWithCookies 以浏览器会话（Cookie + CSRF 头）调用 MCP，用于覆盖写工具的会话路径。
 func mcpRequestWithCookies(t *testing.T, fixture *httpTestFixture, cookies []*http.Cookie, body string) (int, map[string]any) {
 	t.Helper()
+	csrfCookie := cookieByName(t, cookies, CSRFCookieName)
 	response := fixture.requestWithContentType(
-		t, http.MethodPost, "/mcp", body, "application/json", "127.0.0.1:43002", cookies, nil,
+		t, http.MethodPost, "/mcp", body, "application/json", "127.0.0.1:43002", cookies,
+		map[string]string{CSRFHeaderName: csrfCookie.Value},
 	)
 	var payload map[string]any
 	if response.Body.Len() > 0 {
@@ -256,15 +258,16 @@ func TestMCP未认证返回401(t *testing.T) {
 	}
 }
 
-// TestMCP会话Cookie亦可访问 管理台登录态应同样可用。
+// TestMCP会话Cookie亦可访问 管理台登录态应同样可用（携带 CSRF 头）。
 func TestMCP会话Cookie亦可访问(t *testing.T) {
 	fixture := oauthFixture(t)
 	fixture.bootstrapAdmin(t)
 	cookies := fixture.login(t, httpTestPassword)
+	csrfCookie := cookieByName(t, cookies, CSRFCookieName)
 
 	response := fixture.requestWithContentType(
 		t, http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":8,"method":"ping","params":{}}`,
-		"application/json", "127.0.0.1:43003", cookies, nil,
+		"application/json", "127.0.0.1:43003", cookies, map[string]string{CSRFHeaderName: csrfCookie.Value},
 	)
 	if response.Code != http.StatusOK {
 		t.Fatalf("状态=%d 响应=%s", response.Code, response.Body.String())
@@ -490,5 +493,49 @@ func TestMCPWriteToolsAllowedForBrowserSession(t *testing.T) {
 	}
 	if replayText := mcpResultText(t, replayResp); !strings.Contains(replayText, "\"status\":\"replayed\"") {
 		t.Fatalf("unexpected replay result: %s", replayText)
+	}
+}
+
+func TestMCP_RequiresCSRFForBrowserCookieAndContentTypeGate(t *testing.T) {
+	fixture := oauthFixture(t)
+	fixture.bootstrapAdmin(t)
+	cookies := fixture.login(t, httpTestPassword)
+
+	// Cookie auth without X-CSRF-Token must fail closed with 403
+	respNoCSRF := fixture.requestWithContentType(
+		t, http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":99,"method":"ping","params":{}}`,
+		"application/json", "127.0.0.1:43010", cookies, nil,
+	)
+	if respNoCSRF.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when browser session omits X-CSRF-Token, got %d (%s)", respNoCSRF.Code, respNoCSRF.Body.String())
+	}
+
+	// OAuth Bearer must bypass CSRF without X-CSRF-Token
+	token := mcpAccessToken(t, fixture)
+	respBearer := fixture.requestWithContentType(
+		t, http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":100,"method":"ping","params":{}}`,
+		"application/json", "127.0.0.1:43010", nil, map[string]string{"Authorization": "Bearer " + token},
+	)
+	if respBearer.Code != http.StatusOK {
+		t.Fatalf("expected 200 for OAuth Bearer without CSRF header, got %d (%s)", respBearer.Code, respBearer.Body.String())
+	}
+
+	// Content-Type: text/plain 仍被接受（兼容既有 MCP Streamable HTTP 客户端）
+	csrfCookie := cookieByName(t, cookies, CSRFCookieName)
+	respText := fixture.requestWithContentType(
+		t, http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":101,"method":"ping","params":{}}`,
+		"text/plain", "127.0.0.1:43010", cookies, map[string]string{CSRFHeaderName: csrfCookie.Value},
+	)
+	if respText.Code != http.StatusOK {
+		t.Fatalf("expected 200 for text/plain on /mcp, got %d (%s)", respText.Code, respText.Body.String())
+	}
+
+	// 其它不支持的 Content-Type 仍返回 415
+	respUnsupported := fixture.requestWithContentType(
+		t, http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":102,"method":"ping","params":{}}`,
+		"application/xml", "127.0.0.1:43010", cookies, map[string]string{CSRFHeaderName: csrfCookie.Value},
+	)
+	if respUnsupported.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("expected 415 Unsupported Media Type for application/xml on /mcp, got %d (%s)", respUnsupported.Code, respUnsupported.Body.String())
 	}
 }

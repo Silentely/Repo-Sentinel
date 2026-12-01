@@ -11,7 +11,15 @@ import (
 )
 
 type auditStore struct {
-	client *entclient.Client
+	client     *entclient.Client
+	readClient *entclient.Client
+}
+
+func (s *auditStore) effectiveReadClient() *entclient.Client {
+	if s.readClient != nil {
+		return s.readClient
+	}
+	return s.client
 }
 
 func (s *auditStore) Append(ctx context.Context, input AuditLog) (AuditLog, error) {
@@ -43,7 +51,7 @@ func (s *auditStore) List(ctx context.Context, limit, offset int) ([]AuditLog, e
 	if offset < 0 {
 		offset = 0
 	}
-	entities, err := s.client.AuditLog.Query().
+	entities, err := s.effectiveReadClient().AuditLog.Query().
 		Order(entclient.Desc(auditlog.FieldCreatedAt)).
 		Limit(limit).
 		Offset(offset).
@@ -62,7 +70,7 @@ func (s *auditStore) ListCursor(ctx context.Context, cursorTime time.Time, curso
 	if limit <= 0 {
 		return []AuditLog{}, nil
 	}
-	q := s.client.AuditLog.Query()
+	q := s.effectiveReadClient().AuditLog.Query()
 	if !cursorTime.IsZero() {
 		q = q.Where(
 			auditlog.Or(

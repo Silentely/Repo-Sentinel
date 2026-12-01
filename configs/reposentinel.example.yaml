@@ -60,6 +60,13 @@ notify:
     allow_private: false
     # 出站签名 Secret 通过 REPOSENTINEL_HTTP_WEBHOOK_SECRET 提供（可选）。
     # 与 REPOSENTINEL_GITHUB_WEBHOOK_SECRET 无关；管理台同名字段为同一用途的运行时配置。
+  failover:
+    # 是否启用主渠道连续失败时的跨渠道自动故障转移；默认 false（关闭隐式跨平台转投）。
+    enabled: false
+    # 触发故障转移的连续失败次数阈值（enabled=true 时默认 3）。
+    max_failures: 3
+    # 渠道类型降级映射，例如 telegram: feishu。
+    route_map: {}
 
 logging:
   # 日志格式可选 json 或 text。

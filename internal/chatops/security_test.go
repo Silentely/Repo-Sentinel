@@ -60,10 +60,15 @@ func TestSecurity_VerifyOperatorWhitelist(t *testing.T) {
 	st := newTestStore(t)
 	ctx := t.Context()
 
-	// 1. Empty/Missing whitelist -> allows everyone
+	// 1. Empty/Missing whitelist -> fail-closed (denies by default)
 	allowed, err := VerifyOperatorWhitelist(ctx, st.Settings(), "chatops.telegram.allowed_user_ids", "111")
+	if err != nil || allowed {
+		t.Fatalf("expected allowed=false on empty whitelist by default, got: %v, %v", allowed, err)
+	}
+	// Explicit compat flag allowEmpty=true allows unconfigured whitelist
+	allowed, err = VerifyOperatorWhitelistWithPolicy(ctx, st.Settings(), "chatops.telegram.allowed_user_ids", true, "111")
 	if err != nil || !allowed {
-		t.Fatalf("expected allowed=true on empty whitelist, got: %v, %v", allowed, err)
+		t.Fatalf("expected allowed=true with allowEmpty=true, got: %v, %v", allowed, err)
 	}
 
 	// 2. Configured whitelist

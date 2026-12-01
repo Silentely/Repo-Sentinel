@@ -84,17 +84,18 @@ func isAllowPrivate(ctx context.Context) bool {
 
 // Worker 投递 Outbox。
 type Worker struct {
-	Store           store.Store
-	KeyRing         *cryptox.KeyRing
-	Client          *http.Client
-	Logger          *slog.Logger
-	AAD             string
-	FailoverRouter  *FailoverRouter
-	PublicBaseURL   string
-	TMAEnabled      bool
-	TMAAppLink      string
-	Config          config.Config
-	TelegramAPIBase string
+	Store                 store.Store
+	KeyRing               *cryptox.KeyRing
+	Client                *http.Client
+	Logger                *slog.Logger
+	AAD                   string
+	FailoverRouter        *FailoverRouter
+	PublicBaseURL         string
+	PublicBaseURLProvider func() string
+	TMAEnabled            bool
+	TMAAppLink            string
+	Config                config.Config
+	TelegramAPIBase       string
 	// OnSent / OnDead 可选指标回调，避免 notify 包依赖 httpapi。
 	OnSent func()
 	OnDead func()
@@ -111,7 +112,13 @@ func (w *Worker) telegramAPIBaseURL() string {
 
 func (w *Worker) tmaConfig() (bool, string, string) {
 	enabled := w.TMAEnabled || w.Config.HTTP.TMA.Enabled
-	baseURL := strings.TrimSpace(w.PublicBaseURL)
+	var baseURL string
+	if w.PublicBaseURLProvider != nil {
+		baseURL = strings.TrimSpace(w.PublicBaseURLProvider())
+	}
+	if baseURL == "" {
+		baseURL = strings.TrimSpace(w.PublicBaseURL)
+	}
 	if baseURL == "" {
 		baseURL = strings.TrimSpace(w.Config.HTTP.PublicBaseURL)
 	}
@@ -1417,30 +1424,33 @@ func isPrivateTargetHost(host string) bool {
 	return false
 }
 
-func isBlockedIP(ip net.IP) bool {
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
-		return true
-	}
-	// 额外拦截部分云元数据常见前缀（IPv4）。
+func isCloudMetadataIP(ip net.IP) bool {
 	if v4 := ip.To4(); v4 != nil {
+		// AWS/GCP/Azure link-local metadata (169.254.0.0/16) 与阿里云 metadata (100.100.100.200)。
 		if v4[0] == 169 && v4[1] == 254 {
 			return true
 		}
+		if v4[0] == 100 && v4[1] == 100 && v4[2] == 100 && v4[3] == 200 {
+			return true
+		}
+		return false
 	}
-	return false
+	return ip.Equal(net.ParseIP("fd00:ec2::254"))
+}
+
+func isBlockedIP(ip net.IP) bool {
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	return isCloudMetadataIP(ip)
 }
 
 func isBlockedIPWithPrivate(ip net.IP, allowPrivate bool) bool {
 	if allowPrivate {
-		if ip.IsUnspecified() {
+		if ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
 			return true
 		}
-		if v4 := ip.To4(); v4 != nil {
-			if v4[0] == 169 && v4[1] == 254 {
-				return true
-			}
-		}
-		return false
+		return isCloudMetadataIP(ip)
 	}
 	return isBlockedIP(ip)
 }

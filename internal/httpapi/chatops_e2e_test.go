@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Silentely/Repo-Sentinel/internal/config"
 	"github.com/Silentely/Repo-Sentinel/internal/githubx"
 	"github.com/Silentely/Repo-Sentinel/internal/normalizer"
 	"github.com/Silentely/Repo-Sentinel/internal/rules"
@@ -41,7 +42,8 @@ func TestChatOpsE2E(t *testing.T) {
 	ghClient.HTTP = mockGitHubServer.Client()
 
 	fixture := newHTTPTestFixture(t, httpTestOptions{
-		githubClient: ghClient,
+		githubClient:  ghClient,
+		chatOpsConfig: config.ChatOpsConfig{AllowUnverifiedCallbacks: true, AllowEmptyOperatorWhitelist: true},
 	})
 
 	// 1. 注册仓库与通知渠道
@@ -317,7 +319,8 @@ func TestChatOps_IssueActions_E2E(t *testing.T) {
 	ghClient.HTTP = mockGitHubServer.Client()
 
 	fixture := newHTTPTestFixture(t, httpTestOptions{
-		githubClient: ghClient,
+		githubClient:  ghClient,
+		chatOpsConfig: config.ChatOpsConfig{AllowUnverifiedCallbacks: true, AllowEmptyOperatorWhitelist: true},
 	})
 
 	repo, err := fixture.store.Repositories().Upsert(t.Context(), store.Repository{

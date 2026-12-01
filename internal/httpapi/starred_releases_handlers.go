@@ -263,3 +263,46 @@ func (s *server) handleSetStarredTrackerState(w http.ResponseWriter, r *http.Req
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
+
+// handleDeleteStarredTracker 删除单条追踪记录（脱管语义）。
+// 仅允许删除 disabled / unavailable 这类终态记录：tracking（正常轮询）与 inactive
+// （无 release 待复查）不允许直接删除，避免误删仍在值守的仓库。删除同时取消该仓
+// 尚未投递的 Release 通知；若用户重新 star 且触发同步，仓库会被重新注册。
+func (s *server) handleDeleteStarredTracker(w http.ResponseWriter, r *http.Request) {
+	if s.dependencies.Store == nil {
+		s.writeAPIError(w, r, http.StatusServiceUnavailable, errorCodeServiceUnavailable, nil)
+		return
+	}
+	id := strings.TrimSpace(chi.URLParam(r, "id"))
+	if id == "" {
+		s.writeAPIError(w, r, http.StatusBadRequest, errorCodeValidationFailed, map[string]any{"field": "id"})
+		return
+	}
+	ctx := r.Context()
+	tracker, err := s.dependencies.Store.StarredTrackers().GetByID(ctx, id)
+	if err != nil {
+		s.writeMappedError(w, r, err)
+		return
+	}
+	if tracker.State != store.TrackerStateDisabled && tracker.State != store.TrackerStateUnavailable {
+		s.writeAPIError(w, r, http.StatusBadRequest, errorCodeValidationFailed, map[string]any{
+			"field": "state", "state": tracker.State,
+		})
+		return
+	}
+	if err := s.dependencies.Store.StarredTrackers().Delete(ctx, id); err != nil {
+		s.writeMappedError(w, r, err)
+		return
+	}
+	// 取消该仓尚未投递的 Release 通知（best-effort：失败不影响删除结果，留痕。
+	// 记录已删，残留 pending 通知无从关联追踪，故必须一并清理）。
+	cancelled := 0
+	if n, cerr := s.dependencies.Store.Outbox().CancelPendingByRepository(ctx, tracker.FullName); cerr != nil {
+		if s.dependencies.Logger != nil {
+			s.dependencies.Logger.Warn("starred tracker delete outbox cancel failed", "repo", tracker.FullName, "error_code", "outbox_cancel_failed", "error", cerr.Error())
+		}
+	} else {
+		cancelled = n
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled_outbox": cancelled})
+}

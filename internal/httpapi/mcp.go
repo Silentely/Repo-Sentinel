@@ -507,6 +507,9 @@ func mcpJSONResult(requestID any, result any) map[string]any {
 // handleMCP 实现 MCP Streamable HTTP（POST 单请求 JSON-RPC，无状态）。
 // 认证复用管理 API：Session Cookie 或 OAuth Bearer 均可。
 func (s *server) handleMCP(w http.ResponseWriter, r *http.Request) {
+	// MCP Streamable HTTP 规定 JSON-RPC 体为 application/json；部分既有客户端仍发送
+	// text/plain，保留其兼容性。安全检查（认证 / CSRF）在后续中间件与处理路径中照常执行，
+	// 接收 text/plain 不削弱边界。
 	mediaType := strings.TrimSpace(strings.SplitN(r.Header.Get("Content-Type"), ";", 2)[0])
 	if mediaType != "application/json" && mediaType != "text/plain" {
 		s.writeAPIError(w, r, http.StatusUnsupportedMediaType, errorCodeValidationFailed, nil)

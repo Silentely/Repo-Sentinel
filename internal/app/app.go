@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -13,21 +14,32 @@ import (
 	"github.com/Silentely/Repo-Sentinel/internal/auth"
 	"github.com/Silentely/Repo-Sentinel/internal/config"
 	"github.com/Silentely/Repo-Sentinel/internal/cryptox"
+	"github.com/Silentely/Repo-Sentinel/internal/githubx"
 	"github.com/Silentely/Repo-Sentinel/internal/httpapi"
 	"github.com/Silentely/Repo-Sentinel/internal/plugin"
+	"github.com/Silentely/Repo-Sentinel/internal/rules"
 	"github.com/Silentely/Repo-Sentinel/internal/store"
 	"github.com/Silentely/Repo-Sentinel/internal/syncx"
 	"github.com/Silentely/Repo-Sentinel/internal/webhooksvc"
 )
 
 const (
-	// SupportedSchemaVersion 是当前二进制支持的最新 Atlas migration 版本。
-	SupportedSchemaVersion  = "20260728000100"
 	gracefulShutdownTimeout = 30 * time.Second
 	defaultCleanupInterval  = 15 * time.Minute
 	// defaultRetentionCleanupInterval 历史数据清理周期，默认每日一次。
 	defaultRetentionCleanupInterval = 24 * time.Hour
 )
+
+// SupportedSchemaVersion 是当前二进制声明的最新 Atlas migration 版本（与嵌入迁移同源）。
+var SupportedSchemaVersion = store.LatestMigrationVersion("sqlite")
+
+// SupportedSchemaVersionFor 返回指定数据库方言的最新迁移版本号。
+func SupportedSchemaVersionFor(driver string) string {
+	if ver := store.LatestMigrationVersion(driver); ver != "" {
+		return ver
+	}
+	return SupportedSchemaVersion
+}
 
 // 系统设置中的保留天数键。
 const (
@@ -63,17 +75,72 @@ type App struct {
 	workerCancel    context.CancelFunc
 	scheduler       *syncx.Scheduler
 	webhookService  *webhooksvc.Service
+	aggregator      *rules.Aggregator
+	httpDrainer     interface{ Drain(context.Context) error }
+	githubRuntime   *githubx.RuntimeConfig
 	sseHub          *httpapi.SSEHub
 	pluginManager   *plugin.Manager
 	// 就绪日志与监听地址/驱动：Build 记录，Run 在监听成功后才输出 ready。
 	httpAddr       string
 	databaseDriver string
 	databaseURL    string
+	drainOnce      sync.Once
 	closeOnce      sync.Once
 	closeErr       error
 }
 
 // Close 幂等关闭 App 持有的资源。
+func (a *App) drainHTTPAndStopReviews(ctx context.Context) {
+	if a == nil {
+		return
+	}
+	if a.httpDrainer != nil {
+		if err := a.httpDrainer.Drain(ctx); err != nil && a.logger != nil {
+			a.logger.Warn("httpapi background drain incomplete", "error_code", "httpapi_drain_timeout", "error", err.Error())
+		}
+	}
+	if a.webhookService != nil {
+		// 先拒绝登记新审查任务，再由 WaitReviews 等待在途任务排空。
+		a.webhookService.StopReviews()
+	}
+}
+
+func (a *App) drainBeforeClose(ctx context.Context) {
+	if a == nil {
+		return
+	}
+	a.drainOnce.Do(func() {
+		a.drainHTTPAndStopReviews(ctx)
+		if a.aggregator != nil {
+			if err := a.aggregator.FlushAll(ctx); err != nil && a.logger != nil {
+				a.logger.Warn("aggregator flush on shutdown incomplete", "error_code", "aggregator_flush_timeout", "error", err.Error())
+			}
+		}
+		if a.webhookService != nil {
+			if err := a.webhookService.WaitReviews(ctx); err != nil && a.logger != nil {
+				a.logger.Warn("ai code review drain incomplete", "error_code", "ai_review_shutdown_timeout", "error", err.Error())
+			}
+		}
+		if a.pluginManager != nil {
+			pluginCtx, pluginCancel := context.WithTimeout(ctx, 3*time.Second)
+			_ = a.pluginManager.Shutdown(pluginCtx)
+			pluginCancel()
+		}
+	})
+}
+
+func (a *App) effectivePublicBaseURL() string {
+	if a == nil {
+		return ""
+	}
+	if a.githubRuntime != nil {
+		if base := strings.TrimSpace(a.githubRuntime.Snapshot().PublicBaseURL); base != "" {
+			return base
+		}
+	}
+	return strings.TrimSpace(a.config.HTTP.PublicBaseURL)
+}
+
 func (a *App) Close() error {
 	if a == nil {
 		return nil
@@ -88,21 +155,9 @@ func (a *App) Close() error {
 		if a.sseHub != nil {
 			_ = a.sseHub.Close()
 		}
-		if a.webhookService != nil {
-			// 先拒绝登记新审查任务，再等待在途任务排空：排空期间启动的新任务
-			// 会在数据库关闭后写入（见 reviewTracker 的同锁互斥说明）。
-			a.webhookService.StopReviews()
-			waitCtx, cancel := context.WithTimeout(context.Background(), gracefulShutdownTimeout)
-			if err := a.webhookService.WaitReviews(waitCtx); err != nil && a.logger != nil {
-				a.logger.Warn("ai code review drain incomplete", "error_code", "ai_review_shutdown_timeout", "error", err.Error())
-			}
-			cancel()
-		}
-		if a.pluginManager != nil {
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			_ = a.pluginManager.Shutdown(shutdownCtx)
-			cancel()
-		}
+		waitCtx, cancel := context.WithTimeout(context.Background(), gracefulShutdownTimeout)
+		a.drainBeforeClose(waitCtx)
+		cancel()
 		if a.data != nil {
 			a.closeErr = a.data.Close()
 		}

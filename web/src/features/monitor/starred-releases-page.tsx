@@ -7,6 +7,7 @@ import { toApiError } from "../../lib/api/errors";
 import { useAutoDismiss } from "../../lib/use-auto-dismiss";
 import { useUrlState } from "../../lib/use-url-state";
 import {
+  deleteStarredTracker,
   listStarredTrackers,
   saveStarredReleasesConfig,
   setStarredTrackerState,
@@ -199,12 +200,31 @@ export function StarredReleasesPage() {
     },
     onError: (err) => setError(toApiError(err).message),
   });
+  const deleteMut = useMutation({
+    mutationFn: (id: string) => deleteStarredTracker(id),
+    onSuccess: async () => {
+      setError(undefined);
+      await invalidateAll();
+      setMsg("追踪记录已删除；若该仓仍被 star，下次同步会重新拉回。");
+    },
+    onError: (err) => setError(toApiError(err).message),
+  });
 
   const counts = config.data?.counts;
   const items = useMemo(() => trackers.data?.items ?? [], [trackers.data?.items]);
   const handleToggle = useCallback(
     (id: string, state: "disabled" | "tracking") => setStateMut.mutate({ id, state }),
     [setStateMut],
+  );
+  // 删除是破坏性操作：先确认，避免误点把记录清掉（仓库仍被 star 时下次同步会重拉）。
+  const handleDelete = useCallback(
+    (id: string, fullName: string) => {
+      if (typeof window !== "undefined" && !window.confirm(`确定删除追踪记录「${fullName}」？删除后若该仓仍被 star，下次同步会重新拉回。`)) {
+        return;
+      }
+      deleteMut.mutate(id);
+    },
+    [deleteMut],
   );
 
   return (
@@ -305,8 +325,9 @@ export function StarredReleasesPage() {
               <TrackerRowItem
                 key={it.id}
                 item={it}
-                busy={setStateMut.isPending && setStateMut.variables?.id === it.id}
+                busy={(setStateMut.isPending || deleteMut.isPending) && (setStateMut.variables?.id === it.id || deleteMut.variables === it.id)}
                 onToggle={handleToggle}
+                onDelete={handleDelete}
               />
             ))}
           </ul>
@@ -332,26 +353,31 @@ const TrackerRowItem = memo(function TrackerRowItem({
   item,
   busy,
   onToggle,
+  onDelete,
 }: {
   item: StarredTrackerItem;
   busy: boolean;
   onToggle: (id: string, state: "disabled" | "tracking") => void;
+  onDelete: (id: string, fullName: string) => void;
 }) {
   const handleToggle = useCallback(
     (state: "disabled" | "tracking") => onToggle(item.id, state),
     [item.id, onToggle],
   );
-  return <TrackerRow item={item} busy={busy} onToggle={handleToggle} />;
+  const handleDelete = useCallback(() => onDelete(item.id, item.full_name), [item.id, item.full_name, onDelete]);
+  return <TrackerRow item={item} busy={busy} onToggle={handleToggle} onDelete={handleDelete} />;
 });
 
 export const TrackerRow = memo(function TrackerRow({
   item,
   busy,
   onToggle,
+  onDelete,
 }: {
   item: StarredTrackerItem;
   busy: boolean;
   onToggle: (state: "disabled" | "tracking") => void;
+  onDelete: () => void;
 }) {
   // busy 由父级 mutation 的 variables.id 判定：请求结束自动恢复，不会残留行级忙碌态。
   let published = "—";
@@ -382,7 +408,9 @@ export const TrackerRow = memo(function TrackerRow({
         >
           <ExternalLink aria-hidden="true" size={13} />
         </a>
-        {item.state === "disabled" ? (
+        {item.state === "disabled" || item.state === "unavailable" || (item.state === "inactive" && item.last_release_tag) ? (
+          // 已停用、不可用（删仓/转私有后恢复）与「无 Release 但带已记录 release」（多为
+          // 条件请求 304 误判）都提供恢复入口：点击即置回 tracking，下轮轮询重新探测。
           <button
             className="quiet-button quiet-button--compact"
             type="button"
@@ -392,31 +420,31 @@ export const TrackerRow = memo(function TrackerRow({
           >
             恢复
           </button>
-        ) : (
-          <>
-            {item.state === "inactive" && item.last_release_tag ? (
-              // 无 Release 但带已记录 release：多为条件请求 304 误判，提供恢复入口。
-              <button
-                className="quiet-button quiet-button--compact"
-                type="button"
-                disabled={busy}
-                aria-busy={busy}
-                onClick={() => onToggle("tracking")}
-              >
-                恢复
-              </button>
-            ) : null}
-            <button
-              className="quiet-button quiet-button--compact"
-              type="button"
-              disabled={busy}
-              aria-busy={busy}
-              onClick={() => onToggle("disabled")}
-            >
-              停用
-            </button>
-          </>
-        )}
+        ) : null}
+        {item.state !== "disabled" ? (
+          <button
+            className="quiet-button quiet-button--compact"
+            type="button"
+            disabled={busy}
+            aria-busy={busy}
+            onClick={() => onToggle("disabled")}
+          >
+            停用
+          </button>
+        ) : null}
+        {item.state === "unavailable" || item.state === "disabled" ? (
+          // 终态记录（不可用/已停用）可删除：彻底移出列表。若该仓仍被 star，
+          // 下次同步会被重新注册——即「删掉，直到下次同步再拉回来」。
+          <button
+            className="quiet-button quiet-button--compact tracker-row__delete"
+            type="button"
+            disabled={busy}
+            aria-busy={busy}
+            onClick={onDelete}
+          >
+            删除
+          </button>
+        ) : null}
       </span>
     </li>
   );

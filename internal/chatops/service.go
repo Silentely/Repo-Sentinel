@@ -54,23 +54,25 @@ type Service interface {
 
 // Dependencies 注入 ChatOps 服务所需外部依赖。
 type Dependencies struct {
-	Store            store.Store
-	TokenStore       TokenStore
-	Executor         ActionExecutor
-	TelegramFeedback TelegramFeedback
-	Logger           *slog.Logger
-	SafeGo           func(name string, fn func())
-	JevRuntime       *jev.RuntimeConfig
+	Store                       store.Store
+	TokenStore                  TokenStore
+	Executor                    ActionExecutor
+	TelegramFeedback            TelegramFeedback
+	Logger                      *slog.Logger
+	SafeGo                      func(name string, fn func())
+	JevRuntime                  *jev.RuntimeConfig
+	AllowEmptyOperatorWhitelist bool
 }
 
 type service struct {
-	store      store.Store
-	tokens     TokenStore
-	executor   ActionExecutor
-	feedback   TelegramFeedback
-	logger     *slog.Logger
-	safeGo     func(name string, fn func())
-	jevRuntime *jev.RuntimeConfig
+	store                       store.Store
+	tokens                      TokenStore
+	executor                    ActionExecutor
+	feedback                    TelegramFeedback
+	logger                      *slog.Logger
+	safeGo                      func(name string, fn func())
+	jevRuntime                  *jev.RuntimeConfig
+	allowEmptyOperatorWhitelist bool
 }
 
 // NewService 实例化 ChatOps 领域服务。
@@ -90,13 +92,14 @@ func NewService(deps Dependencies) Service {
 		}
 	}
 	return &service{
-		store:      deps.Store,
-		tokens:     tokens,
-		executor:   deps.Executor,
-		feedback:   fb,
-		logger:     deps.Logger,
-		safeGo:     sg,
-		jevRuntime: deps.JevRuntime,
+		store:                       deps.Store,
+		tokens:                      tokens,
+		executor:                    deps.Executor,
+		feedback:                    fb,
+		logger:                      deps.Logger,
+		safeGo:                      sg,
+		jevRuntime:                  deps.JevRuntime,
+		allowEmptyOperatorWhitelist: deps.AllowEmptyOperatorWhitelist,
 	}
 }
 
@@ -208,7 +211,7 @@ func (s *service) HandleTelegram(ctx context.Context, in TelegramCallbackRequest
 	// 2. 运维白名单拦截
 	if s.store != nil {
 		userIDStr := strconv.FormatInt(in.FromID, 10)
-		allowed, err := VerifyOperatorWhitelist(ctx, s.store.Settings(), "chatops.telegram.allowed_user_ids", userIDStr)
+		allowed, err := VerifyOperatorWhitelistWithPolicy(ctx, s.store.Settings(), "chatops.telegram.allowed_user_ids", s.allowEmptyOperatorWhitelist, userIDStr)
 		if err != nil {
 			if s.logger != nil {
 				s.logger.Error("chatops telegram whitelist failed", "error", err)
@@ -359,7 +362,7 @@ func (s *service) HandleFeishu(ctx context.Context, in FeishuCallbackRequest) (*
 
 	// 1. 白名单检查
 	if s.store != nil {
-		allowed, err := VerifyOperatorWhitelist(ctx, s.store.Settings(), "chatops.feishu.allowed_user_ids", in.OperatorOpenID)
+		allowed, err := VerifyOperatorWhitelistWithPolicy(ctx, s.store.Settings(), "chatops.feishu.allowed_user_ids", s.allowEmptyOperatorWhitelist, in.OperatorOpenID)
 		if err != nil {
 			if s.logger != nil {
 				s.logger.Error("chatops feishu whitelist failed", "error", err)
@@ -443,7 +446,7 @@ func (s *service) HandleSlack(ctx context.Context, in SlackCallbackRequest) (*Ou
 
 	// 1. 白名单检查
 	if s.store != nil {
-		allowed, err := VerifyOperatorWhitelist(ctx, s.store.Settings(), "chatops.slack.allowed_user_ids", in.UserID)
+		allowed, err := VerifyOperatorWhitelistWithPolicy(ctx, s.store.Settings(), "chatops.slack.allowed_user_ids", s.allowEmptyOperatorWhitelist, in.UserID)
 		if err != nil {
 			if s.logger != nil {
 				s.logger.Error("chatops slack whitelist failed", "error", err)

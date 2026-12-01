@@ -311,6 +311,34 @@ func applyEnvironment(cfg *Config, lookup func(string) (string, bool)) (poolExpl
 		}
 		cfg.Notify.HTTPWebhook.AllowPrivate = parsed
 	}
+	if value, ok := lookup("REPOSENTINEL_CHATOPS_ALLOW_UNVERIFIED"); ok {
+		parsed, err := parseBoolEnvironment("REPOSENTINEL_CHATOPS_ALLOW_UNVERIFIED", value)
+		if err != nil {
+			return poolExplicitFlags{}, err
+		}
+		cfg.ChatOps.AllowUnverifiedCallbacks = parsed
+	}
+	if value, ok := lookup("REPOSENTINEL_CHATOPS_ALLOW_EMPTY_WHITELIST"); ok {
+		parsed, err := parseBoolEnvironment("REPOSENTINEL_CHATOPS_ALLOW_EMPTY_WHITELIST", value)
+		if err != nil {
+			return poolExplicitFlags{}, err
+		}
+		cfg.ChatOps.AllowEmptyOperatorWhitelist = parsed
+	}
+	if value, ok := lookup("REPOSENTINEL_NOTIFY_FAILOVER_ENABLED"); ok {
+		parsed, err := parseBoolEnvironment("REPOSENTINEL_NOTIFY_FAILOVER_ENABLED", value)
+		if err != nil {
+			return poolExplicitFlags{}, err
+		}
+		cfg.Notify.Failover.Enabled = parsed
+	}
+	if value, ok := lookup("REPOSENTINEL_NOTIFY_FAILOVER_MAX_FAILURES"); ok {
+		n, err := parseIntEnvironment("REPOSENTINEL_NOTIFY_FAILOVER_MAX_FAILURES", value)
+		if err != nil {
+			return poolExplicitFlags{}, err
+		}
+		cfg.Notify.Failover.MaxFailures = n
+	}
 	if value, ok := lookup("REPOSENTINEL_LOG_FORMAT"); ok {
 		cfg.Logging.Format = value
 	}

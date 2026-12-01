@@ -30,6 +30,7 @@ const {
   listStarredTrackersMock,
   saveStarredReleasesConfigMock,
   setStarredTrackerStateMock,
+  deleteStarredTrackerMock,
 } = vi.hoisted(() => ({
   syncStarredReleasesMock: vi.fn(async () => ({ started: true })),
   listStarredTrackersMock: vi.fn(async () => ({
@@ -50,6 +51,7 @@ const {
   })),
   saveStarredReleasesConfigMock: vi.fn(async (body: Record<string, unknown>) => body as never),
   setStarredTrackerStateMock: vi.fn(async () => ({ ok: true })),
+  deleteStarredTrackerMock: vi.fn(async () => ({ ok: true })),
 }));
 
 vi.mock("./api", async () => {
@@ -79,6 +81,7 @@ vi.mock("./api", async () => {
     listStarredTrackers: listStarredTrackersMock,
     saveStarredReleasesConfig: saveStarredReleasesConfigMock,
     setStarredTrackerState: setStarredTrackerStateMock,
+    deleteStarredTracker: deleteStarredTrackerMock,
   };
 });
 
@@ -97,31 +100,31 @@ function row(overrides: Partial<StarredTrackerItem>) {
 
 describe("TrackerRow 操作按钮", () => {
   it("tracking 仅显示停用", () => {
-    render(<TrackerRow item={row({ state: "tracking" })} busy={false} onToggle={vi.fn()} />);
+    render(<TrackerRow item={row({ state: "tracking" })} busy={false} onToggle={vi.fn()} onDelete={vi.fn()} />);
     expect(screen.getByRole("button", { name: "停用" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "恢复" })).not.toBeInTheDocument();
   });
 
   it("无 Release 但带已记录 release 时显示恢复与停用", () => {
-    render(<TrackerRow item={row({ state: "inactive", last_release_tag: "v1.0" })} busy={false} onToggle={vi.fn()} />);
+    render(<TrackerRow item={row({ state: "inactive", last_release_tag: "v1.0" })} busy={false} onToggle={vi.fn()} onDelete={vi.fn()} />);
     expect(screen.getByRole("button", { name: "恢复" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "停用" })).toBeInTheDocument();
   });
 
   it("无 Release 且从未发布 release 时仅显示停用", () => {
-    render(<TrackerRow item={row({ state: "inactive", last_release_tag: undefined })} busy={false} onToggle={vi.fn()} />);
+    render(<TrackerRow item={row({ state: "inactive", last_release_tag: undefined })} busy={false} onToggle={vi.fn()} onDelete={vi.fn()} />);
     expect(screen.getByRole("button", { name: "停用" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "恢复" })).not.toBeInTheDocument();
   });
 
-  it("不可用仅显示停用", () => {
-    render(<TrackerRow item={row({ state: "unavailable" })} busy={false} onToggle={vi.fn()} />);
+  it("不可用提供恢复与停用（删仓/转私有后仓库可能恢复公开）", () => {
+    render(<TrackerRow item={row({ state: "unavailable" })} busy={false} onToggle={vi.fn()} onDelete={vi.fn()} />);
     expect(screen.getByRole("button", { name: "停用" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "恢复" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "恢复" })).toBeInTheDocument();
   });
 
   it("已停用仅显示恢复", () => {
-    render(<TrackerRow item={row({ state: "disabled" })} busy={false} onToggle={vi.fn()} />);
+    render(<TrackerRow item={row({ state: "disabled" })} busy={false} onToggle={vi.fn()} onDelete={vi.fn()} />);
     expect(screen.getByRole("button", { name: "恢复" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "停用" })).not.toBeInTheDocument();
   });
@@ -129,15 +132,34 @@ describe("TrackerRow 操作按钮", () => {
   it("恢复与停用分别回调目标状态", async () => {
     const user = userEvent.setup();
     const onToggle = vi.fn();
-    render(<TrackerRow item={row({ state: "inactive", last_release_tag: "v1.0" })} busy={false} onToggle={onToggle} />);
+    render(<TrackerRow item={row({ state: "inactive", last_release_tag: "v1.0" })} busy={false} onToggle={onToggle} onDelete={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "恢复" }));
     await user.click(screen.getByRole("button", { name: "停用" }));
     expect(onToggle).toHaveBeenNthCalledWith(1, "tracking");
     expect(onToggle).toHaveBeenNthCalledWith(2, "disabled");
   });
 
+  it("不可用与已停用提供删除，其余状态不提供", () => {
+    const { rerender } = render(<TrackerRow item={row({ state: "unavailable" })} busy={false} onToggle={vi.fn()} onDelete={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "删除" })).toBeInTheDocument();
+    rerender(<TrackerRow item={row({ state: "disabled" })} busy={false} onToggle={vi.fn()} onDelete={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "删除" })).toBeInTheDocument();
+    rerender(<TrackerRow item={row({ state: "tracking" })} busy={false} onToggle={vi.fn()} onDelete={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "删除" })).not.toBeInTheDocument();
+    rerender(<TrackerRow item={row({ state: "inactive", last_release_tag: "v1.0" })} busy={false} onToggle={vi.fn()} onDelete={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "删除" })).not.toBeInTheDocument();
+  });
+
+  it("点击删除回调 onDelete", async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    render(<TrackerRow item={row({ state: "unavailable" })} busy={false} onToggle={vi.fn()} onDelete={onDelete} />);
+    await user.click(screen.getByRole("button", { name: "删除" }));
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
   it("非法发布日期安全回退横线且外部链接具有 noopener noreferrer", () => {
-    render(<TrackerRow item={row({ state: "tracking", last_release_published_at: "invalid-date-format" })} busy={false} onToggle={vi.fn()} />);
+    render(<TrackerRow item={row({ state: "tracking", last_release_published_at: "invalid-date-format" })} busy={false} onToggle={vi.fn()} onDelete={vi.fn()} />);
     expect(screen.getByText(/｜ —/)).toBeInTheDocument();
     const links = screen.getAllByRole("link");
     expect(links.length).toBeGreaterThan(0);

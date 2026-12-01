@@ -26,7 +26,7 @@ pnpm --dir web test -- --run
 pnpm --dir web build        # 产出 dist，供 production embed
 ```
 
-packageManager：`pnpm@10.34.5`；Node `>=24`。
+packageManager：`pnpm@10.34.9`；Node `>=24`。
 
 ## 对外接口
 

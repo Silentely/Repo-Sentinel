@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/go-chi/chi/v5"
 )
 
 // TestSitemapXML输出规范URL与全部SPA路由 验证 sitemap.xml 可解析且覆盖全部路由。
@@ -443,5 +445,52 @@ func TestTMARoutes_DiscoveryAndMarkdownNegotiation(t *testing.T) {
 		if !strings.Contains(response.Body.String(), "# RepoSentinel") {
 			t.Fatalf("TMA 路径 %s markdown 响应缺少站点说明", p)
 		}
+	}
+}
+
+func TestOpenAPIPathsMatchRegisteredAPIV1Routes(t *testing.T) {
+	fixture := newHTTPTestFixture(t, httpTestOptions{publicBaseURL: "https://reposentinel.example", tmaEnabled: true})
+
+	resp := fixture.request(t, http.MethodGet, "/openapi.json", "", "127.0.0.1:41017", nil, nil)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("GET /openapi.json status=%d", resp.Code)
+	}
+	var spec struct {
+		Paths map[string]map[string]any `json:"paths"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &spec); err != nil {
+		t.Fatalf("decode openapi.json: %v", err)
+	}
+
+	routesHolder, ok := fixture.handler.(*routerWithDrainer)
+	if !ok {
+		t.Fatalf("expected *routerWithDrainer, got %T", fixture.handler)
+	}
+	chiRoutes, ok := routesHolder.Handler.(chi.Routes)
+	if !ok {
+		t.Fatalf("expected chi.Routes, got %T", routesHolder.Handler)
+	}
+
+	var missing []string
+	err := chi.Walk(chiRoutes, func(method string, route string, handler http.Handler, middlewares ...func(http.Handler) http.Handler) error {
+		if !strings.HasPrefix(route, "/api/v1/") {
+			return nil
+		}
+		cleanRoute := strings.TrimSuffix(route, "/")
+		methods, exists := spec.Paths[cleanRoute]
+		if !exists {
+			missing = append(missing, method+" "+cleanRoute+" (missing path)")
+			return nil
+		}
+		if _, hasMethod := methods[strings.ToLower(method)]; !hasMethod {
+			missing = append(missing, method+" "+cleanRoute+" (missing method)")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("chi.Walk: %v", err)
+	}
+	if len(missing) > 0 {
+		t.Fatalf("OpenAPI paths out of sync with chi router: %v", missing)
 	}
 }

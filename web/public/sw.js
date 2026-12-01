@@ -1,5 +1,9 @@
 // RepoSentinel PWA Service Worker
-const CACHE_NAME = 'reposentinel-v3';
+const CACHE_NAME = 'reposentinel-v4';
+const ASSET_CACHE_NAME = 'reposentinel-assets-v4';
+// 上限需明显高于单次构建产出的 /assets/ 文件数（含 vendor-charts 等分包），
+// 否则仍在使用的入口 JS/CSS 会被逐出，离线打开退化为空 root。
+const MAX_ASSET_ENTRIES = 256;
 const PRECACHE_ASSETS = [
   '/',
   '/favicon.svg',
@@ -20,7 +24,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys.map((key) => {
-          if (key !== CACHE_NAME) {
+          if (key !== CACHE_NAME && key !== ASSET_CACHE_NAME) {
             return caches.delete(key);
           }
         })
@@ -77,16 +81,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Vite 产出的 hash 静态资源在首次在线访问时缓存；离线导航返回缓存的
-  // index.html 后，入口 JS/CSS 仍可加载，避免只显示空 root 节点。
+  // Vite 产出的 hash 静态资源在首次在线访问时缓存（有界 LRU 驱逐，避免跨版本累积）；
+  // 离线导航返回缓存的 index.html 后，入口 JS/CSS 仍可加载，避免只显示空 root 节点。
   if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
-      caches.match(event.request).then(async (cached) => {
-        if (cached) return cached;
+      caches.open(ASSET_CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(event.request);
+        if (cached) {
+          // 刷新命中条目的插入顺序以近似 LRU
+          await cache.delete(event.request);
+          await cache.put(event.request, cached.clone());
+          return cached;
+        }
         const response = await fetch(event.request);
         if (response.ok) {
-          const cache = await caches.open(CACHE_NAME);
           await cache.put(event.request, response.clone());
+          const keys = await cache.keys();
+          if (keys.length > MAX_ASSET_ENTRIES) {
+            const overflow = keys.length - MAX_ASSET_ENTRIES;
+            await Promise.all(keys.slice(0, overflow).map((k) => cache.delete(k)));
+          }
         }
         return response;
       }),

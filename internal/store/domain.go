@@ -749,6 +749,11 @@ type StarredTrackerStore interface {
 	// CountByState 按 state 统计数量，供管理台状态概览。
 	CountByState(context.Context) (map[string]int, error)
 	List(context.Context, ListFilter) ([]StarredRepoTracker, PageResult, error)
+	// GetByID 按记录 ID 读取单条追踪记录，供删除前校验状态与取 full_name。
+	GetByID(context.Context, string) (StarredRepoTracker, error)
+	// Delete 删除指定追踪记录。删除是脱管语义：仅用于清理不可用/停用等终态记录；
+	// 用户重新 star 且触发同步后会被重新注册。
+	Delete(context.Context, string) error
 }
 
 // ChannelStore 通知渠道。

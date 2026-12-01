@@ -147,9 +147,10 @@ func TestService_HandleFeishu_Lifecycle(t *testing.T) {
 
 	exec := &recordingExecutor{}
 	svc := NewService(Dependencies{
-		Store:      st,
-		TokenStore: ts,
-		Executor:   exec,
+		Store:                       st,
+		TokenStore:                  ts,
+		Executor:                    exec,
+		AllowEmptyOperatorWhitelist: true,
 	})
 
 	// Actor mismatch
@@ -194,9 +195,10 @@ func TestService_HandleSlack_Lifecycle(t *testing.T) {
 		},
 	}
 	svc := NewService(Dependencies{
-		Store:      st,
-		TokenStore: ts,
-		Executor:   exec,
+		Store:                       st,
+		TokenStore:                  ts,
+		Executor:                    exec,
+		AllowEmptyOperatorWhitelist: true,
 	})
 
 	// Execution fails with retryable failure -> token is released

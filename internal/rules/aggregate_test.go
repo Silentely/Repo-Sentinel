@@ -378,7 +378,9 @@ func TestAggregatorSuppressesBotWorkItemsPerChannel(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	agg.FlushAll()
+	if err := agg.FlushAll(context.Background()); err != nil {
+		t.Fatalf("FlushAll failed: %v", err)
+	}
 
 	items, _, err := data.Outbox().List(ctx, store.ListFilter{Page: 1, PerPage: 20})
 	if err != nil {
@@ -698,7 +700,9 @@ func TestAggregatorFlushAll(t *testing.T) {
 	_ = agg.Evaluate(ctx, normalizer.Result{Event: ev2}, "acme/demo")
 
 	// 桶内尚未触发定时器
-	agg.FlushAll()
+	if err := agg.FlushAll(context.Background()); err != nil {
+		t.Fatalf("FlushAll failed: %v", err)
+	}
 
 	items, _, err := data.Outbox().List(ctx, store.ListFilter{Page: 1, PerPage: 10})
 	if err != nil {

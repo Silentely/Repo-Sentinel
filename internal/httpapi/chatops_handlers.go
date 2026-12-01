@@ -61,7 +61,12 @@ func (s *server) handleTelegramChatOpsCallback(w http.ResponseWriter, r *http.Re
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "security_config_corrupted"})
 			return
 		}
-		if expectedToken != "" {
+		if expectedToken == "" {
+			if !s.dependencies.Config.ChatOps.AllowUnverifiedCallbacks {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "callback_secret_not_configured"})
+				return
+			}
+		} else {
 			headerToken := r.Header.Get("X-Telegram-Bot-Api-Secret-Token")
 			if subtle.ConstantTimeCompare([]byte(headerToken), []byte(expectedToken)) != 1 {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
@@ -200,7 +205,12 @@ func (s *server) handleFeishuChatOpsCallback(w http.ResponseWriter, r *http.Requ
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "security_config_corrupted"})
 			return
 		}
-		if expectedToken != "" {
+		if expectedToken == "" {
+			if !s.dependencies.Config.ChatOps.AllowUnverifiedCallbacks {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "callback_secret_not_configured"})
+				return
+			}
+		} else {
 			token, _ := body["token"].(string)
 			if subtle.ConstantTimeCompare([]byte(token), []byte(expectedToken)) != 1 {
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
@@ -382,7 +392,12 @@ func (s *server) handleSlackChatOpsCallback(w http.ResponseWriter, r *http.Reque
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "security_config_corrupted"})
 			return
 		}
-		if signingSecret != "" {
+		if signingSecret == "" {
+			if !s.dependencies.Config.ChatOps.AllowUnverifiedCallbacks {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "callback_secret_not_configured"})
+				return
+			}
+		} else {
 			tsStr := r.Header.Get("X-Slack-Request-Timestamp")
 			sigHeader := r.Header.Get("X-Slack-Signature")
 			ts, tsErr := strconv.ParseInt(tsStr, 10, 64)
