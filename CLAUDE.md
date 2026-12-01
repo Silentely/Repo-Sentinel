@@ -180,7 +180,7 @@ graph TD
 | 层 | 技术 |
 |---|------|
 | 后端 | Go 1.26+，Chi 路由，Ent ORM，Atlas 迁移 |
-| 前端 | React 19，TanStack Router/Query，Vite，pnpm 10.34.5，TypeScript |
+| 前端 | React 19，TanStack Router/Query，Vite，pnpm 10.34.9，TypeScript |
 | 数据库 | SQLite（默认）+ PostgreSQL（可选），双轨迁移 |
 | 部署 | Docker / GHCR，CI 由 Tag `v*` 或 main/dev 推送触发 |
 | 文档站 | VitePress（`docs/package.json`） |
