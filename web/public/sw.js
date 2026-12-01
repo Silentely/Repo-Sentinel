@@ -1,7 +1,9 @@
 // RepoSentinel PWA Service Worker
 const CACHE_NAME = 'reposentinel-v4';
 const ASSET_CACHE_NAME = 'reposentinel-assets-v4';
-const MAX_ASSET_ENTRIES = 64;
+// 上限需明显高于单次构建产出的 /assets/ 文件数（含 vendor-charts 等分包），
+// 否则仍在使用的入口 JS/CSS 会被逐出，离线打开退化为空 root。
+const MAX_ASSET_ENTRIES = 256;
 const PRECACHE_ASSETS = [
   '/',
   '/favicon.svg',
