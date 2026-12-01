@@ -338,7 +338,7 @@ func New(dependencies Dependencies) http.Handler {
 	}
 	s := &server{
 		dependencies:    dependencies,
-		secureCookies:   usesSecureCookies(dependencies.Config.HTTP.PublicBaseURL),
+		secureCookies:   usesSecureCookies(initialPublicBaseURL(dependencies)),
 		trustedProxies:  parseTrustedSubnets(dependencies.Config.HTTP.TrustedProxies),
 		webhookSem:      make(chan struct{}, webhookProcessConcurrency),
 		loginSem:        make(chan struct{}, 3),
@@ -561,4 +561,16 @@ func (r *routerWithDrainer) Drain(ctx context.Context) error {
 func usesSecureCookies(publicBaseURL string) bool {
 	parsed, err := url.Parse(strings.TrimSpace(publicBaseURL))
 	return err == nil && strings.EqualFold(parsed.Scheme, "https")
+}
+
+// initialPublicBaseURL 返回启动时的规范外部地址，口径与 effectivePublicBaseURL 一致：
+// 优先运行时快照（env 基线），其次静态配置。secureCookies 缓存字段据此初始化，
+// 避免只读静态配置而在运行时以 https 提供 PublicBaseURL 时失配。
+func initialPublicBaseURL(dependencies Dependencies) string {
+	if dependencies.GitHubRuntime != nil {
+		if base := strings.TrimSpace(dependencies.GitHubRuntime.Snapshot().PublicBaseURL); base != "" {
+			return base
+		}
+	}
+	return dependencies.Config.HTTP.PublicBaseURL
 }

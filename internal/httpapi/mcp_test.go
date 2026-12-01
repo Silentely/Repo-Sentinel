@@ -496,7 +496,7 @@ func TestMCPWriteToolsAllowedForBrowserSession(t *testing.T) {
 	}
 }
 
-func TestMCP_RequiresCSRFForBrowserCookieAndRejectsTextPlain(t *testing.T) {
+func TestMCP_RequiresCSRFForBrowserCookieAndContentTypeGate(t *testing.T) {
 	fixture := oauthFixture(t)
 	fixture.bootstrapAdmin(t)
 	cookies := fixture.login(t, httpTestPassword)
@@ -520,13 +520,22 @@ func TestMCP_RequiresCSRFForBrowserCookieAndRejectsTextPlain(t *testing.T) {
 		t.Fatalf("expected 200 for OAuth Bearer without CSRF header, got %d (%s)", respBearer.Code, respBearer.Body.String())
 	}
 
-	// Content-Type: text/plain must be rejected (415)
+	// Content-Type: text/plain 仍被接受（兼容既有 MCP Streamable HTTP 客户端）
 	csrfCookie := cookieByName(t, cookies, CSRFCookieName)
 	respText := fixture.requestWithContentType(
 		t, http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":101,"method":"ping","params":{}}`,
 		"text/plain", "127.0.0.1:43010", cookies, map[string]string{CSRFHeaderName: csrfCookie.Value},
 	)
-	if respText.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("expected 415 Unsupported Media Type for text/plain on /mcp, got %d (%s)", respText.Code, respText.Body.String())
+	if respText.Code != http.StatusOK {
+		t.Fatalf("expected 200 for text/plain on /mcp, got %d (%s)", respText.Code, respText.Body.String())
+	}
+
+	// 其它不支持的 Content-Type 仍返回 415
+	respUnsupported := fixture.requestWithContentType(
+		t, http.MethodPost, "/mcp", `{"jsonrpc":"2.0","id":102,"method":"ping","params":{}}`,
+		"application/xml", "127.0.0.1:43010", cookies, map[string]string{CSRFHeaderName: csrfCookie.Value},
+	)
+	if respUnsupported.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("expected 415 Unsupported Media Type for application/xml on /mcp, got %d (%s)", respUnsupported.Code, respUnsupported.Body.String())
 	}
 }

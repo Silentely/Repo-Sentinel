@@ -240,7 +240,12 @@ func (a *App) Run(ctx context.Context) error {
 	<-notifyDone
 	<-schedDone
 	<-maintDone
-	a.drainBeforeClose(shutdownCtx)
+	// 最终排空使用独立预算：httpServer.Shutdown 与后台 goroutine 等待可能已耗尽共享的
+	// shutdownCtx（存在长连接 SSE 时尤其明显），若继续复用它，聚合刷盘会在已取消的父
+	// ctx 下先删除 bucket 再失败，导致待发通知被静默丢弃。
+	drainCtx, cancelDrain := context.WithTimeout(context.Background(), gracefulShutdownTimeout)
+	a.drainBeforeClose(drainCtx)
+	cancelDrain()
 	closeErr := a.Close()
 
 	if runErr != nil {
