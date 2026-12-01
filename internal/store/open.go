@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -38,6 +39,17 @@ type storeImpl struct {
 	// 同表维度已按分组聚合合一），前端 30s 轮询，
 	// 秒级旧数据对统计语义无感；仅按 TTL 过期（变更不逐个失效，见 Dashboard 注释）。
 	dashboardCache *ttlValueCache[DashboardStats]
+	inTx           bool
+	txParent       *storeImpl
+	txHooks        *txCommitQueue
+	readClient     *entclient.Client
+}
+
+func (s *storeImpl) effectiveReadClient() *entclient.Client {
+	if s.inTx || s.readClient == nil {
+		return s.client
+	}
+	return s.readClient
 }
 
 // Open 打开数据库、完成安全连通性检查并应用版本化迁移。
@@ -60,7 +72,22 @@ func Open(ctx context.Context, cfg config.DatabaseConfig) (Store, error) {
 	}
 
 	driver := entsql.OpenDB(entDialect, db)
-	return newStore(entclient.NewClient(entclient.Driver(driver)), driver, cfg.Driver, cfg.URL, db.PingContext, db.Close), nil
+	closeFn := db.Close
+	var readClient *entclient.Client
+	if cfg.Driver == "sqlite" && !isInMemorySQLiteURL(cfg.URL) {
+		readDB, err := openSQLiteReadDB(ctx, cfg.URL)
+		if err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+		readClient = entclient.NewClient(entclient.Driver(entsql.OpenDB(entDialect, readDB)))
+		closeFn = func() error {
+			return errors.Join(readDB.Close(), db.Close())
+		}
+	}
+	st := newStore(entclient.NewClient(entclient.Driver(driver)), driver, cfg.Driver, cfg.URL, db.PingContext, closeFn)
+	st.readClient = readClient
+	return st, nil
 }
 
 func openDatabase(cfg config.DatabaseConfig) (*sql.DB, string, string, error) {
@@ -200,6 +227,46 @@ func sqliteDSN(rawURL string) string {
 	return rawURL + separator + strings.Join(params, "&")
 }
 
+func isInMemorySQLiteURL(rawURL string) bool {
+	trimmed := strings.TrimSpace(rawURL)
+	lower := strings.ToLower(trimmed)
+	return trimmed == "" ||
+		trimmed == ":memory:" ||
+		strings.HasPrefix(lower, "file::memory:") ||
+		strings.Contains(lower, "mode=memory")
+}
+
+func sqliteReadDSN(rawURL string) string {
+	separator := "?"
+	if strings.Contains(rawURL, "?") {
+		separator = "&"
+	}
+	params := []string{
+		"_pragma=foreign_keys(1)",
+		"_pragma=busy_timeout(10000)",
+		"_pragma=query_only(1)",
+	}
+	return rawURL + separator + strings.Join(params, "&")
+}
+
+func openSQLiteReadDB(ctx context.Context, rawURL string) (*sql.DB, error) {
+	readDB, err := sql.Open("sqlite", sqliteReadDSN(rawURL))
+	if err != nil {
+		return nil, newOpenError("dsn", "SQLite 只读连接 DSN 无效", err)
+	}
+	readDB.SetMaxOpenConns(4)
+	readDB.SetMaxIdleConns(2)
+	readDB.SetConnMaxIdleTime(5 * time.Minute)
+
+	pingCtx, cancel := context.WithTimeout(ctx, databasePingTimeout)
+	defer cancel()
+	if err := readDB.PingContext(pingCtx); err != nil {
+		_ = readDB.Close()
+		return nil, classifyConnectError("sqlite", err)
+	}
+	return readDB, nil
+}
+
 func newStore(client *entclient.Client, driver dialect.Driver, driverName, rawURL string, pingFn func(context.Context) error, closeFn func() error) *storeImpl {
 	return &storeImpl{
 		client:         client,
@@ -215,30 +282,77 @@ func newStore(client *entclient.Client, driver dialect.Driver, driverName, rawUR
 	}
 }
 
+func (s *storeImpl) invalidateSetting(key string) {
+	if s.txHooks != nil && s.txParent != nil {
+		parent := s.txParent
+		s.txHooks.Defer(func() {
+			parent.settingsCache.Invalidate(key)
+		})
+		return
+	}
+	s.settingsCache.Invalidate(key)
+}
+
+func (s *storeImpl) invalidateChannels() {
+	if s.txHooks != nil && s.txParent != nil {
+		parent := s.txParent
+		s.txHooks.Defer(func() {
+			parent.channelsCache.Invalidate()
+		})
+		return
+	}
+	s.channelsCache.Invalidate()
+}
+
+func (s *storeImpl) invalidateRepoIDs() {
+	if s.txHooks != nil && s.txParent != nil {
+		parent := s.txParent
+		s.txHooks.Defer(func() {
+			parent.repoIDsCache.Invalidate()
+		})
+		return
+	}
+	s.repoIDsCache.Invalidate()
+}
+
 func (s *storeImpl) Admins() AdminStore     { return &adminStore{client: s.client} }
 func (s *storeImpl) Sessions() SessionStore { return &sessionStore{client: s.client} }
 func (s *storeImpl) Settings() SettingsStore {
-	return &settingsStore{client: s.client, driver: s.driver, cache: s.settingsCache}
+	return &settingsStore{
+		client:       s.client,
+		driver:       s.driver,
+		inTx:         s.inTx,
+		cache:        s.settingsCache,
+		onInvalidate: s.invalidateSetting,
+	}
 }
-func (s *storeImpl) Audits() AuditStore               { return &auditStore{client: s.client} }
+func (s *storeImpl) Audits() AuditStore {
+	return &auditStore{client: s.client, readClient: s.effectiveReadClient()}
+}
 func (s *storeImpl) Installations() InstallationStore { return &installationStore{client: s.client} }
 func (s *storeImpl) Repositories() RepositoryStore {
-	return &repositoryStore{client: s.client, idsCache: s.repoIDsCache, settingsCache: s.settingsCache}
+	return &repositoryStore{
+		client:               s.client,
+		idsCache:             s.repoIDsCache,
+		settingsCache:        s.settingsCache,
+		onIDsInvalidate:      s.invalidateRepoIDs,
+		onSettingsInvalidate: s.invalidateSetting,
+	}
 }
 func (s *storeImpl) WebhookDeliveries() WebhookDeliveryStore {
-	return &webhookDeliveryStore{client: s.client, driver: s.driver}
+	return &webhookDeliveryStore{client: s.client, driver: s.driver, inTx: s.inTx}
 }
 func (s *storeImpl) WorkItems() WorkItemStore {
-	return &workItemStore{client: s.client, idsCache: s.repoIDsCache}
+	return &workItemStore{client: s.client, readClient: s.effectiveReadClient(), idsCache: s.repoIDsCache}
 }
 func (s *storeImpl) WorkflowRuns() WorkflowRunStore {
-	return &workflowRunStore{client: s.client, idsCache: s.repoIDsCache}
+	return &workflowRunStore{client: s.client, readClient: s.effectiveReadClient(), idsCache: s.repoIDsCache}
 }
 func (s *storeImpl) SecurityAlerts() SecurityAlertStore {
-	return &securityAlertStore{client: s.client, idsCache: s.repoIDsCache}
+	return &securityAlertStore{client: s.client, readClient: s.effectiveReadClient(), idsCache: s.repoIDsCache}
 }
 func (s *storeImpl) Events() EventStore {
-	return &eventStore{client: s.client, idsCache: s.repoIDsCache}
+	return &eventStore{client: s.client, readClient: s.effectiveReadClient(), idsCache: s.repoIDsCache}
 }
 
 // RepoStatSnapshots 返回仓库指标快照存储访问器。
@@ -248,18 +362,23 @@ func (s *storeImpl) RepoStatSnapshots() RepoStatSnapshotStore {
 
 // StarredTrackers 返回 star 仓库 release 追踪存储访问器。
 func (s *storeImpl) StarredTrackers() StarredTrackerStore {
-	return &starredTrackerStore{client: s.client}
+	return &starredTrackerStore{client: s.client, readClient: s.effectiveReadClient()}
 }
 func (s *storeImpl) Channels() ChannelStore {
-	return &channelStore{client: s.client, listCache: s.channelsCache}
+	return &channelStore{client: s.client, listCache: s.channelsCache, onListInvalidate: s.invalidateChannels}
 }
-func (s *storeImpl) Outbox() OutboxStore  { return &outboxStore{client: s.client, driver: s.driver} }
+func (s *storeImpl) Outbox() OutboxStore {
+	return &outboxStore{client: s.client, readClient: s.effectiveReadClient(), driver: s.driver, inTx: s.inTx}
+}
 func (s *storeImpl) Cursors() CursorStore { return &cursorStore{client: s.client} }
-func (s *storeImpl) Leases() LeaseStore   { return &leaseStore{client: s.client, driver: s.driver} }
+func (s *storeImpl) Leases() LeaseStore {
+	return &leaseStore{client: s.client, driver: s.driver, inTx: s.inTx}
+}
 func (s *storeImpl) Diagnostics() DiagnosticStore {
 	return &diagnosticStore{
 		client:     s.client,
 		driver:     s.driver,
+		inTx:       s.inTx,
 		driverName: s.driverName,
 		rawURL:     s.rawURL,
 		settings:   s.Settings(),

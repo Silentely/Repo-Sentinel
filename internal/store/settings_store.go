@@ -16,8 +16,18 @@ import (
 type settingsStore struct {
 	client *entclient.Client
 	driver dialect.Driver
+	inTx   bool
 	// cache 进程内短 TTL 缓存（由 storeImpl 共享同一实例）；测试直构时为 nil。
-	cache *settingsCache
+	cache        *settingsCache
+	onInvalidate func(string)
+}
+
+func (s *settingsStore) invalidate(key string) {
+	if s.onInvalidate != nil {
+		s.onInvalidate(key)
+		return
+	}
+	s.cache.Invalidate(key)
 }
 
 func (s *settingsStore) getDB() *sql.DB {
@@ -57,7 +67,7 @@ func (s *settingsStore) Create(ctx context.Context, input SystemSetting) (System
 		}
 		return SystemSetting{}, mapStoreError(err)
 	}
-	s.cache.Invalidate(input.Key)
+	s.invalidate(input.Key)
 	return settingFromEntity(entity), nil
 }
 
@@ -67,7 +77,7 @@ func (s *settingsStore) Delete(ctx context.Context, key string) error {
 		return mapStoreError(err)
 	}
 	// 与 Create/Upsert 一致失效缓存：否则删除后同键 Get 仍命中旧值。
-	s.cache.Invalidate(key)
+	s.invalidate(key)
 	return nil
 }
 
@@ -130,7 +140,7 @@ func (s *settingsStore) Upsert(ctx context.Context, input SystemSetting) (System
 		SetUpdatedBy(input.UpdatedBy).
 		Save(ctx)
 	if err == nil {
-		s.cache.Invalidate(input.Key)
+		s.invalidate(input.Key)
 		return settingFromEntity(entity), nil
 	}
 	if !entclient.IsConstraintError(err) {
@@ -158,7 +168,7 @@ func (s *settingsStore) update(
 	if err != nil {
 		return SystemSetting{}, mapStoreError(err)
 	}
-	s.cache.Invalidate(input.Key)
+	s.invalidate(input.Key)
 	return settingFromEntity(updated), nil
 }
 
@@ -225,6 +235,9 @@ func SettingString(ctx context.Context, settings SettingsStore, key, defaultVal 
 // UpdateAIBudgetUsageAtomic 原子累加当日 AI 预算用量，并返回是否触发软限流熔断。
 // 双轨方言安全实现，显式补齐 updated_by = 'ai_budget' 哨兵值。
 func (s *settingsStore) UpdateAIBudgetUsageAtomic(ctx context.Context, todayKey string, tokens int, costCents int, budgetLimitCents int) (bool, error) {
+	if s.inTx {
+		return false, fmt.Errorf("%w: UpdateAIBudgetUsageAtomic cannot run inside WithTx", errDatabaseOperation)
+	}
 	db := s.getDB()
 	id := ulid.Make().String()
 	var isThrottled bool
@@ -279,9 +292,7 @@ func (s *settingsStore) UpdateAIBudgetUsageAtomic(ctx context.Context, todayKey 
 		return false, fmt.Errorf("underlying sql.DB unavailable")
 	}
 
-	if s.cache != nil {
-		s.cache.Invalidate(todayKey)
-	}
+	s.invalidate(todayKey)
 	return isThrottled, nil
 }
 

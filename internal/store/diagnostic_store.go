@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 type diagnosticStore struct {
 	client     *entclient.Client
 	driver     dialect.Driver
+	inTx       bool
 	driverName string
 	rawURL     string
 	settings   SettingsStore
@@ -31,6 +33,9 @@ func (d *diagnosticStore) getDB() *sql.DB {
 }
 
 func (d *diagnosticStore) GetStorageDiagnostics(ctx context.Context) (StorageStats, error) {
+	if d.inTx {
+		return StorageStats{}, fmt.Errorf("%w: GetStorageDiagnostics cannot run inside WithTx", errDatabaseOperation)
+	}
 	stats := StorageStats{
 		Driver: d.driverName,
 	}

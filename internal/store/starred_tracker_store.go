@@ -9,7 +9,17 @@ import (
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/starredrepotracker"
 )
 
-type starredTrackerStore struct{ client *entclient.Client }
+type starredTrackerStore struct {
+	client     *entclient.Client
+	readClient *entclient.Client
+}
+
+func (s *starredTrackerStore) effectiveReadClient() *entclient.Client {
+	if s.readClient != nil {
+		return s.readClient
+	}
+	return s.client
+}
 
 // Upsert 按 full_name 幂等写入：已存在则更新，否则创建。
 func (s *starredTrackerStore) Upsert(ctx context.Context, in StarredRepoTracker) error {
@@ -71,7 +81,7 @@ func (s *starredTrackerStore) GetByFullName(ctx context.Context, fullName string
 
 // ListPollCandidates 返回 state=tracking 的轮询候选，按 last_poll_at 升序（未轮询过优先）。
 func (s *starredTrackerStore) ListPollCandidates(ctx context.Context, limit int) ([]StarredRepoTracker, error) {
-	entities, err := s.client.StarredRepoTracker.Query().
+	entities, err := s.effectiveReadClient().StarredRepoTracker.Query().
 		Where(starredrepotracker.StateEQ(TrackerStateTracking)).
 		Order(starredrepotracker.ByLastPollAt(sql.OrderAsc())).
 		Limit(limit).
@@ -88,7 +98,7 @@ func (s *starredTrackerStore) ListPollCandidates(ctx context.Context, limit int)
 
 // ListAll 返回全部追踪记录（不分状态），供 star 同步一次性建映射。
 func (s *starredTrackerStore) ListAll(ctx context.Context, limit int) ([]StarredRepoTracker, error) {
-	entities, err := s.client.StarredRepoTracker.Query().
+	entities, err := s.effectiveReadClient().StarredRepoTracker.Query().
 		Order(starredrepotracker.ByFullName()).
 		Limit(limit).
 		All(ctx)
@@ -143,7 +153,7 @@ func (s *starredTrackerStore) CountByState(ctx context.Context) (map[string]int,
 		State string
 		Count int
 	}
-	if err := s.client.StarredRepoTracker.Query().
+	if err := s.effectiveReadClient().StarredRepoTracker.Query().
 		GroupBy(starredrepotracker.FieldState).
 		Aggregate(func(s *sql.Selector) string { return sql.Count("*") }).
 		Scan(ctx, &rows); err != nil {
@@ -159,7 +169,7 @@ func (s *starredTrackerStore) CountByState(ctx context.Context) (map[string]int,
 // List 管理台分页列表；f.State 精确筛选。
 func (s *starredTrackerStore) List(ctx context.Context, f ListFilter) ([]StarredRepoTracker, PageResult, error) {
 	f = NormalizeListFilter(f)
-	q := s.client.StarredRepoTracker.Query()
+	q := s.effectiveReadClient().StarredRepoTracker.Query()
 	if f.State != "" {
 		q = q.Where(starredrepotracker.StateEQ(f.State))
 	}
