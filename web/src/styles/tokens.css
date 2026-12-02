@@ -10,7 +10,6 @@
 
   /* 结构细线与克制阴影 */
   --ink: #141b19;
-  --pixel-ink: #141b19;
   --border-subtle: #dce3e0;
   --border-strong: #c2cdc8;
   --border-muted: #e5eae8;
@@ -69,7 +68,6 @@
 
   /* 深色细线与克制阴影 */
   --ink: #e9f0ee;
-  --pixel-ink: #0a0e10;
   --border-subtle: #243036;
   --border-strong: #34444d;
   --border-muted: #1e282d;

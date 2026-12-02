@@ -3752,75 +3752,6 @@ a.status-item--link:focus-visible {
   font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, monospace;
 }
 
-/* ── 像素风背景小景（Pixel-art Scenery Layer） ── */
-.pixel-scenery-ground {
-  position: relative;
-  width: 100%;
-  max-width: 960px;
-  margin-top: 36px;
-  height: 48px;
-  pointer-events: none;
-  user-select: none;
-  overflow: hidden;
-  z-index: 1;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  padding: 0 24px;
-  opacity: 0.88;
-}
-
-.pixel-scenery-ground__strip {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  display: flex;
-  justify-content: space-around;
-  pointer-events: none;
-  z-index: 1;
-}
-
-.pixel-scenery-ground__item {
-  position: relative;
-  z-index: 2;
-  margin-bottom: 2px;
-}
-
-.pixel-scenery-ground__item--tree {
-  transform-origin: bottom left;
-  transform: scale(1.15);
-}
-
-.pixel-scenery-ground__item--house {
-  transform-origin: bottom right;
-  transform: scale(1.15);
-}
-
-/* 侧边栏底部像素小景 */
-.pixel-scenery-sidebar {
-  margin-top: auto;
-  padding-top: 24px;
-  padding-bottom: 6px;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 14px;
-  opacity: 0.78;
-  pointer-events: none;
-  user-select: none;
-}
-
-/* 窄屏/移动端降级：隐藏非核心像素装饰，避免挤占排版空间与产生横向滚动 */
-@media (max-width: 768px) {
-  .pixel-scenery-ground {
-    display: none !important;
-  }
-  .pixel-scenery-sidebar {
-    display: none !important;
-  }
-}
-
 /* ── 应用全局页脚（App Footer & Pixel Decoration） ── */
 .app-footer {
   margin-top: 56px;
@@ -3831,12 +3762,6 @@ a.status-item--link:focus-visible {
   align-items: center;
   gap: 10px;
   color: var(--text-muted);
-}
-
-.app-footer__scenery {
-  opacity: 0.78;
-  display: flex;
-  justify-content: center;
 }
 
 .app-footer__text {
@@ -3864,62 +3789,6 @@ a.status-item--link:focus-visible {
   opacity: 0.95;
   user-select: none;
   pointer-events: none;
-}
-
-/* ── 认证页浮空天际小景 ── */
-.auth-sky {
-  position: absolute;
-  top: 28px;
-  left: 36px;
-  pointer-events: none;
-  user-select: none;
-  opacity: 0.78;
-  z-index: 1;
-  animation: flank-cloud-float 8s ease-in-out infinite alternate;
-}
-
-/* ── 关于页哨兵瞭望微缩景 ── */
-.onboarding-card--with-scenery {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 24px;
-}
-
-.about-scenery {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-  flex-shrink: 0;
-  padding: 10px 18px;
-  background: var(--bg-muted);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-sm);
-  pointer-events: none;
-  user-select: none;
-}
-
-.pixel-peaceful-clearing {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 10px;
-  padding-bottom: 2px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-@media (max-width: 768px) {
-  .auth-sky {
-    display: none !important;
-  }
-  .onboarding-card--with-scenery {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .about-scenery {
-    display: none !important;
-  }
 }
 
 /* ── Command Palette (Cmd+K) 全局指令面板 ── */
@@ -4183,114 +4052,6 @@ a.status-item--link:focus-visible {
     display: none;
   }
 }
-
-/* ── 认证页宽屏左右两侧田园牧场景致（高山流水、小木屋与草地牛羊） ── */
-.auth-flanks {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  user-select: none;
-  z-index: 1;
-  overflow: hidden;
-}
-
-.auth-flank {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  opacity: 0.94;
-  transition: opacity 0.25s ease, transform 0.25s ease;
-}
-
-.auth-flank--left {
-  right: calc(50% + 248px);
-  align-items: flex-end;
-}
-
-.auth-flank--right {
-  left: calc(50% + 248px);
-  align-items: flex-start;
-}
-
-
-.auth-flank__cloud {
-  opacity: 0.85;
-  margin-bottom: 6px;
-  animation: flank-cloud-float 6s ease-in-out infinite alternate;
-}
-
-.auth-flank__cloud--left {
-  align-self: flex-start;
-  margin-left: 10px;
-}
-
-.auth-flank__cloud--right {
-  align-self: flex-end;
-  margin-right: 16px;
-}
-
-@keyframes flank-cloud-float {
-  0% {
-    transform: translateY(0);
-  }
-  100% {
-    transform: translateY(-5px);
-  }
-}
-
-.auth-flank__mountain {
-  opacity: 0.88;
-  margin-bottom: 2px;
-}
-
-.auth-flank__cluster {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-}
-
-.auth-flank__animals {
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-}
-
-.auth-flank__buildings {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-  margin-bottom: 4px;
-}
-
-.auth-flank__stream {
-  margin-right: 4px;
-}
-
-.auth-flank__fire {
-  margin-left: 2px;
-}
-
-@media (max-width: 1280px) {
-  .auth-flank {
-    transform: translateY(-50%) scale(0.85);
-  }
-  .auth-flank--left {
-    right: calc(50% + 228px);
-  }
-  .auth-flank--right {
-    left: calc(50% + 228px);
-  }
-}
-
-@media (max-width: 1040px) {
-  .auth-flanks {
-    display: none !important;
-  }
-}
-
 
 /* ── 复古新野蛮主义组件系统扩展与语义化组件 ── */
 
@@ -4627,8 +4388,7 @@ a.status-item--link:focus-visible {
   margin-top: 8px;
 }
 
-.ghost-button.danger-button--ghost,
-.pixel-btn--danger {
+.ghost-button.danger-button--ghost {
   color: var(--danger-fg);
   border: 1px solid var(--border-subtle);
   background: var(--danger-bg);
@@ -4636,8 +4396,7 @@ a.status-item--link:focus-visible {
   font-weight: 750;
 }
 
-.ghost-button.danger-button--ghost:hover:not(:disabled),
-.pixel-btn--danger:hover:not(:disabled) {
+.ghost-button.danger-button--ghost:hover:not(:disabled) {
   background: #f87171;
   color: #ffffff;
   box-shadow: var(--shadow-sm);
