@@ -34,47 +34,13 @@
   background-clip: content-box;
 }
 
-/* 事件类型（kind）徽章色：tokens.css 无对应语义 token，在此定义。
-   取值与原 Tailwind 调色板 hex 等价的 oklch；.dark 下按 tokens.css 同款思路提亮，
-   保证暗色背景上的文字对比度。徽章背景统一用 14% color-mix 着色，故单变量即可。 */
+/* 已合并 PR 徽章色：.dark 下提亮以保证暗色背景对比度 */
 :root {
-  --kind-issue: oklch(0.546 0.245 262.881); /* #2563eb */
-  --kind-pull_request: oklch(0.491 0.27 292.581); /* #6d28d9 */
-  --kind-workflow_run: oklch(0.666 0.179 58.318); /* #d97706 */
-  --kind-dependabot: oklch(0.577 0.245 27.325); /* #dc2626 */
-  --kind-code_scanning: oklch(0.646 0.222 41.116); /* #ea580c */
-  --kind-secret_scanning: oklch(0.592 0.249 0.584); /* #db2777 */
-  --kind-release: oklch(0.577 0.13 145); /* #15803d */
-  --kind-star: oklch(0.65 0.15 80); /* #ca8a04 */
-  --kind-watch: oklch(0.546 0.245 262.881); /* #2563eb */
-
-  /* 事件状态徽章色：与 --kind-* 同模式（oklch + 深色提亮档），
-     .state-* 规则统一引用，消除硬编码 hex 在暗底上的对比度风险 */
-  --state-open: oklch(0.62 0.15 70); /* #b45309 */
-  --state-closed: oklch(0.577 0.13 145); /* #15803d */
   --state-merged: oklch(0.55 0.22 292); /* #6d28d9 */
-  --state-failure: oklch(0.577 0.19 29); /* #b91c1c */
-  --state-muted: oklch(0.55 0.02 250); /* #4b5563 */
-  --state-info: oklch(0.546 0.245 262.881); /* #2563eb */
 }
 
 .dark {
-  --kind-issue: oklch(0.707 0.165 254.624); /* 提亮 #60a5fa 档 */
-  --kind-pull_request: oklch(0.702 0.183 293.541); /* 提亮 #a78bfa 档 */
-  --kind-workflow_run: oklch(0.79 0.16 68);
-  --kind-dependabot: oklch(0.704 0.191 22.216); /* 提亮 #f87171 档 */
-  --kind-code_scanning: oklch(0.75 0.18 48);
-  --kind-secret_scanning: oklch(0.718 0.202 349.761); /* 提亮 #f472b6 档 */
-  --kind-release: oklch(0.7 0.13 145); /* 提亮档 */
-  --kind-star: oklch(0.78 0.13 80); /* 提亮档 */
-  --kind-watch: oklch(0.707 0.165 254.624); /* 提亮 #60a5fa 档 */
-
-  --state-open: oklch(0.78 0.14 75); /* 提亮档 */
-  --state-closed: oklch(0.7 0.13 145); /* 提亮档 */
   --state-merged: oklch(0.702 0.183 293.541); /* 提亮 #a78bfa 档 */
-  --state-failure: oklch(0.704 0.191 22.216); /* 提亮 #f87171 档 */
-  --state-muted: oklch(0.65 0.02 250); /* 提亮档 */
-  --state-info: oklch(0.707 0.165 254.624); /* 提亮 #60a5fa 档 */
 }
 
 * {
@@ -2462,15 +2428,13 @@ a.status-item--link:focus-visible {
   line-height: 1.5;
 }
 
-.callout--warn,
-.callout--warning {
+.callout--warn {
   border: 1px solid var(--border-subtle);
   background: var(--warning-bg);
   color: var(--warning-fg);
 }
 
-.callout--ok,
-.callout--success {
+.callout--ok {
   border: 1px solid var(--border-subtle);
   background: var(--success-bg);
   color: var(--success-fg);
@@ -2506,7 +2470,7 @@ a.status-item--link:focus-visible {
   grid-column: 1 / -1;
   margin: -0.4rem 0 0.4rem 0;
   padding: 0.4rem 0.75rem;
-  border: 1.5px solid var(--danger);
+  border: 1px solid var(--danger);
   border-radius: 8px;
   background: var(--danger-bg);
   color: var(--danger-fg);
@@ -2586,41 +2550,6 @@ a.status-item--link:focus-visible {
 
 .section-subtitle:first-of-type {
   margin-top: 0.35rem;
-}
-
-.field-map {
-  display: grid;
-  gap: 8px;
-  margin: 0 0 0.35rem;
-}
-
-.field-map > div {
-  display: grid;
-  gap: 4px;
-  padding: 12px 14px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  background: var(--bg-surface);
-  box-shadow: none;
-}
-
-.field-map dt {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 0.86rem;
-  font-weight: 700;
-}
-
-.field-map dd {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 0.84rem;
-  line-height: 1.5;
-}
-
-.field-map code {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 0.78rem;
 }
 
 .field-textarea {
@@ -2888,18 +2817,6 @@ a.status-item--link:focus-visible {
   border: 1px solid var(--border-subtle);
 }
 
-/* ── 加载指示器 ── */
-
-.loading-indicator {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  padding: 2rem 0;
-  color: var(--text-muted);
-  font-size: 0.88rem;
-}
-
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
@@ -2912,7 +2829,7 @@ a.status-item--link:focus-visible {
 
 .mt-md { margin-top: 0.75rem; }
 
-/* ── 事件状态颜色（实体令色 + 1.5px 墨水描边） ── */
+/* ── 事件状态颜色（语义底色 + 1px 结构细线） ── */
 
 .state-open,
 .state-reopened { background: var(--success-bg); color: var(--success-fg); border: 1px solid var(--border-subtle); }
@@ -2992,13 +2909,6 @@ a.status-item--link:focus-visible {
   gap: 0.5rem;
   align-items: center;
   flex: 1 1 100%;
-}
-
-.pr-title {
-  flex: 1 1 100%;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: var(--text-primary);
 }
 
 .pr-meta {
@@ -3240,7 +3150,7 @@ a.status-item--link:focus-visible {
   border: 1px solid var(--border-subtle);
 }
 
-/* ── 事件类型样式（实体令色 + 1.5px 墨水描边） ── */
+/* ── 事件类型样式（语义底色 + 1px 结构细线） ── */
 
 .kind-issue { background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-subtle); }
 .kind-pull_request { background: var(--bg-panel-warm-light); color: var(--ink); border: 1px solid var(--border-subtle); }
@@ -3282,7 +3192,6 @@ a.status-item--link:focus-visible {
 .severity-low,
 .severity-note { color: var(--info-fg); background: var(--info-bg); }
 
-.status-pending { background: var(--info-bg); color: var(--info-fg); border: 1px solid var(--border-subtle); }
 .status-sending { background: var(--warning-bg); color: var(--warning-fg); border: 1px solid var(--border-subtle); }
 .status-sent { background: var(--success-bg); color: var(--success-fg); border: 1px solid var(--border-subtle); }
 .status-dead { background: var(--danger-bg); color: var(--danger-fg); border: 1px solid var(--border-subtle); }
@@ -3746,7 +3655,7 @@ a.status-item--link:focus-visible {
 .app-footer {
   margin-top: 56px;
   padding-top: 28px;
-  border-top: 1.5px dashed var(--border-muted);
+  border-top: 1px dashed var(--border-muted);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3872,7 +3781,7 @@ a.status-item--link:focus-visible {
   cursor: pointer;
   user-select: none;
   transition: background-color 0.1s ease, transform 0.05s ease;
-  border: 1.5px solid transparent;
+  border: 1px solid transparent;
 }
 
 .command-palette-item:hover,
@@ -3883,8 +3792,8 @@ a.status-item--link:focus-visible {
 
 .command-palette-item.destructive:hover,
 .command-palette-item.destructive.selected {
-  background: color-mix(in oklch, var(--color-danger, #ef4444) 10%, var(--bg-surface));
-  border-color: var(--color-danger, #ef4444);
+  background: color-mix(in oklch, var(--danger) 10%, var(--bg-surface));
+  border-color: var(--danger);
 }
 
 .command-palette-item__icon {
@@ -3993,9 +3902,9 @@ a.status-item--link:focus-visible {
 .command-palette-error {
   padding: 0.5rem 0.75rem;
   border-radius: 6px;
-  background: color-mix(in oklch, var(--color-danger, #ef4444) 15%, transparent);
-  border: 1.5px solid var(--color-danger, #ef4444);
-  color: var(--color-danger, #ef4444);
+  background: color-mix(in oklch, var(--danger) 15%, transparent);
+  border: 1px solid var(--danger);
+  color: var(--danger-fg);
   font-size: 0.85rem;
 }
 
@@ -4005,9 +3914,9 @@ a.status-item--link:focus-visible {
   gap: 0.5rem;
   padding: 0.5rem 0.75rem;
   border-radius: 6px;
-  background: color-mix(in oklch, #10b981 15%, transparent);
-  border: 1.5px solid #10b981;
-  color: #10b981;
+  background: color-mix(in oklch, var(--success) 15%, transparent);
+  border: 1px solid var(--success);
+  color: var(--success-fg);
   font-size: 0.85rem;
   font-weight: 600;
 }

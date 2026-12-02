@@ -47,12 +47,6 @@
   --info: #0369a1;
   --info-bg: #e5f3fb;
   --info-fg: #0c4a6e;
-
-  /* 安全告警严重级别 */
-  --severity-critical: #be123c;
-  --severity-high: #c2410c;
-  --severity-medium: #b45309;
-  --severity-low: #0369a1;
 }
 
 .dark {
@@ -99,9 +93,4 @@
   --info: #38bdf8;
   --info-bg: #0c2434;
   --info-fg: #bae6fd;
-
-  --severity-critical: #fb7185;
-  --severity-high: #fb923c;
-  --severity-medium: #fbbf24;
-  --severity-low: #38bdf8;
 }
