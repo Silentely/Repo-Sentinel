@@ -253,9 +253,9 @@ export function BatchActionBar({
         justifyContent: "space-between",
         padding: "0.5rem 1rem",
         background: "var(--bg-surface)",
-        border: "2px solid var(--border-subtle)",
-        borderRadius: "14px",
-        boxShadow: "3px 3px 0 var(--shadow-neo)",
+        border: "1px solid var(--border-subtle)",
+        borderRadius: "var(--radius-card)",
+        boxShadow: "var(--shadow-md)",
         marginBottom: "0.75rem",
         color: "var(--text-primary)",
       }}

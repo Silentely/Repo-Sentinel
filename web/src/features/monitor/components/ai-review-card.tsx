@@ -438,9 +438,9 @@ export const AIReviewCard = memo(function AIReviewCard({ workItemId, item }: { w
                         style={{
                           padding: "0.65rem 0.85rem",
                           background: "var(--bg-panel-warm-light)",
-                          border: "1.5px solid var(--border-subtle)",
+                          border: "1px solid var(--border-subtle)",
                           borderRadius: "10px",
-                          boxShadow: "1.5px 1.5px 0 var(--shadow-neo)",
+                          boxShadow: "var(--shadow-sm)",
                         }}
                       >
                         <div style={{ fontWeight: 600, fontSize: "0.85rem" }}>
@@ -449,7 +449,7 @@ export const AIReviewCard = memo(function AIReviewCard({ workItemId, item }: { w
                         </div>
                         {s.description && <div style={{ marginTop: "0.25rem", color: "var(--text-secondary)" }}>{s.description}</div>}
                         {s.suggested_code && (
-                          <pre style={{ marginTop: "0.4rem", padding: "0.6rem", borderRadius: "8px", border: "1.5px solid var(--border-subtle)", background: "var(--bg-surface)", overflowX: "auto", fontSize: "0.8rem", whiteSpace: "pre-wrap" }}>
+                          <pre style={{ marginTop: "0.4rem", padding: "0.6rem", borderRadius: "8px", border: "1px solid var(--border-subtle)", background: "var(--bg-surface)", overflowX: "auto", fontSize: "0.8rem", whiteSpace: "pre-wrap" }}>
                             <code>{s.suggested_code}</code>
                           </pre>
                         )}

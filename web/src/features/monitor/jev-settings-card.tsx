@@ -49,9 +49,9 @@ function JevStatusDashboard({ status }: { status?: JevStatusDTO }) {
 
       {isShadow && (
         <div style={{ marginBottom: "16px" }}>
-          <div className="neo-progress-bar">
+          <div className="progress-bar">
             <div
-              className={`neo-progress-bar__fill${status.shadow_days >= 7 ? " neo-progress-bar__fill--success" : ""}`}
+              className={`progress-bar__fill${status.shadow_days >= 7 ? " progress-bar__fill--success" : ""}`}
               style={{ width: `${shadowPercent}%` }}
             />
           </div>

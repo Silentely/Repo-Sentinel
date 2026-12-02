@@ -3728,16 +3728,6 @@ a.status-item--link:focus-visible {
 }
 
 
-/* ── Neo-Brutalism Global Polish ── */
-.ai-review-panel,
-.triage-panel {
-  border: 1px solid var(--border-subtle) !important;
-  border-radius: 12px !important;
-  box-shadow: var(--shadow-sm) !important;
-  background: var(--bg-surface) !important;
-}
-
-
 .status-summary-badge {
   display: inline-block;
   margin: 1.15rem 0 1.25rem 0;
@@ -3752,7 +3742,7 @@ a.status-item--link:focus-visible {
   font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, monospace;
 }
 
-/* ── 应用全局页脚（App Footer & Pixel Decoration） ── */
+/* ── 应用全局页脚（App Footer） ── */
 .app-footer {
   margin-top: 56px;
   padding-top: 28px;
@@ -4053,7 +4043,7 @@ a.status-item--link:focus-visible {
   }
 }
 
-/* ── 复古新野蛮主义组件系统扩展与语义化组件 ── */
+/* ── 组件系统扩展与语义化组件 ── */
 
 /* 表单分节标题 */
 .form-section-title {
@@ -4175,8 +4165,8 @@ a.status-item--link:focus-visible {
   outline: 0;
 }
 
-/* 新野蛮主义胶囊进度条 */
-.neo-progress-bar {
+/* 胶囊进度条 */
+.progress-bar {
   width: 100%;
   height: 12px;
   background: var(--bg-muted);
@@ -4186,13 +4176,13 @@ a.status-item--link:focus-visible {
   overflow: hidden;
 }
 
-.neo-progress-bar__fill {
+.progress-bar__fill {
   height: 100%;
   background: var(--accent);
   transition: width 0.3s ease;
 }
 
-.neo-progress-bar__fill--success {
+.progress-bar__fill--success {
   background: var(--success);
 }
 
@@ -4242,57 +4232,6 @@ a.status-item--link:focus-visible {
   color: var(--info-fg);
 }
 
-/* AI 审查 / 分诊面板内部工具栏与微排版 */
-.ai-panel__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-  border-bottom: 1px dashed var(--border-subtle);
-  padding-bottom: 0.5rem;
-}
-
-.ai-panel__actions {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.ai-panel__meta {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  font-size: 0.75rem;
-}
-
-.ai-panel__tip {
-  margin: 0.35rem 0;
-  padding: 0.4rem 0.6rem;
-  background: var(--bg-panel-warm-light);
-  border-left: 3px solid var(--warning);
-  border-radius: 6px;
-  font-size: 0.82rem;
-  color: var(--text-primary);
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-}
-
-.ai-panel__cmd {
-  margin: 0.35rem 0 0.5rem;
-  padding: 0.35rem 0.6rem;
-  background: var(--bg-muted);
-  border: 1px dashed var(--border-subtle);
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
 .chatops-action-bar {
   margin-top: 0.5rem;
 }
@@ -4325,79 +4264,3 @@ a.status-item--link:focus-visible {
   margin-top: 10px;
 }
 
-/* ── 按钮类容错与历史别名兼容（对齐新野蛮主义硬阴影与微动效） ── */
-.primary-btn {
-  display: inline-flex;
-  gap: 8px;
-  align-items: center;
-  justify-content: center;
-  min-height: 36px;
-  padding: 0 16px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 9999px;
-  color: var(--accent-fg);
-  background: var(--accent);
-  box-shadow: var(--shadow-sm);
-  font-size: 0.88rem;
-  font-weight: 750;
-  cursor: pointer;
-  transition: transform 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
-}
-
-.primary-btn:hover:not(:disabled) {
-  box-shadow: var(--shadow-sm);
-  background: var(--accent-hover);
-}
-
-.primary-btn:active:not(:disabled) {
-  box-shadow: none;
-}
-
-.secondary-btn,
-.ghost-button {
-  display: inline-flex;
-  gap: 7px;
-  align-items: center;
-  justify-content: center;
-  min-height: 36px;
-  padding: 0 14px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 9999px;
-  color: var(--text-primary);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-sm);
-  font-size: 0.84rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
-}
-
-.secondary-btn:hover:not(:disabled),
-.ghost-button:hover:not(:disabled) {
-  box-shadow: var(--shadow-sm);
-  background: var(--bg-panel-warm-light);
-}
-
-.secondary-btn:active:not(:disabled),
-.ghost-button:active:not(:disabled) {
-  box-shadow: none;
-}
-
-.ghost-button--inline {
-  width: 100%;
-  margin-top: 8px;
-}
-
-.ghost-button.danger-button--ghost {
-  color: var(--danger-fg);
-  border: 1px solid var(--border-subtle);
-  background: var(--danger-bg);
-  box-shadow: var(--shadow-sm);
-  font-weight: 750;
-}
-
-.ghost-button.danger-button--ghost:hover:not(:disabled) {
-  background: #f87171;
-  color: #ffffff;
-  box-shadow: var(--shadow-sm);
-}
