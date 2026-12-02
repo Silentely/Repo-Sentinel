@@ -2180,7 +2180,7 @@ a.status-item--link:focus-visible {
   gap: 6px;
   min-height: 42px;
   padding: 0 18px;
-  border-radius: 9999px;
+  border-radius: var(--radius-control);
   font-size: 0.88rem;
   font-weight: 700;
   line-height: 1.2;

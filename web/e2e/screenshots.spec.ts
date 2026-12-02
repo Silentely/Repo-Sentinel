@@ -13,7 +13,7 @@ test.skip(
   "仅在显式设置 REPOSENTINEL_UPDATE_DOC_SCREENSHOTS=1 时更新文档截图",
 );
 
-test("生成文档界面截图 (Retro Neo-Brutalism Screenshots)", async ({ page }) => {
+test("生成文档界面截图 (Watchtower Ledger Screenshots)", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
 
   // 1. 登录页截图
@@ -193,7 +193,7 @@ test("生成文档界面截图 (Retro Neo-Brutalism Screenshots)", async ({ page
     fullPage: false,
   });
 
-  // 11. 移动端视图 (Mobile Drawer & Neo-Brutalism UI)
+  // 11. 移动端视图 (Mobile Drawer & Watchtower Ledger UI)
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.waitForLoadState("networkidle");
