@@ -1,4 +1,4 @@
-/* 胶囊状态悬浮提示卡片 (Neo-brutalist Tooltip) */
+/* 状态遥测悬浮提示卡片 (Watchtower Telemetry Tooltip) */
 .status-tooltip-wrapper {
   position: relative;
   display: inline-flex;
@@ -8,7 +8,7 @@
 .status-tooltip-wrapper .system-badge,
 .status-tooltip-wrapper .freshness-badge {
   cursor: pointer;
-  transition: transform 0.1s ease, box-shadow 0.1s ease;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
 }
 
 .status-tooltip-wrapper .system-badge:hover,
@@ -23,19 +23,19 @@
   top: calc(100% + 8px);
   z-index: 100;
   width: max-content;
-  min-width: 220px;
+  min-width: 232px;
   max-width: 340px;
-  padding: 10px 14px;
-  background: var(--bg-surface);
-  border: 1.5px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  box-shadow: 3px 3px 0 var(--shadow-neo);
-  font-size: 0.8rem;
-  line-height: 1.45;
+  padding: 12px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-md);
+  font-size: 0.78rem;
+  line-height: 1.48;
   color: var(--text-primary);
   text-align: left;
   pointer-events: auto;
-  animation: tooltipFadeIn 0.15s ease-out;
+  animation: tooltipFadeIn 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .status-tooltip-panel--left {
@@ -76,8 +76,8 @@
 }
 
 .status-tooltip-header-badge {
-  font-size: 0.7rem;
-  padding: 1px 6px;
+  font-size: 0.68rem;
+  padding: 1px 7px;
 }
 
 .status-tooltip-header {
@@ -85,21 +85,21 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 6px;
-  margin-bottom: 6px;
-  border-bottom: 1px dashed var(--border-muted);
-  font-weight: 700;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-weight: 600;
 }
 
 .status-tooltip-title {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--text-primary);
 }
 
 .status-tooltip-body {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .status-tooltip-row {
@@ -115,42 +115,50 @@
 }
 
 .status-tooltip-value {
-  font-weight: 600;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
   word-break: break-all;
   text-align: right;
 }
 
 .status-tooltip-alert {
   margin-top: 4px;
-  padding: 5px 8px;
-  border-radius: 6px;
+  padding: 6px 9px;
+  border-radius: var(--radius-control);
   font-size: 0.74rem;
   word-break: break-all;
-  line-height: 1.35;
+  line-height: 1.4;
 }
 
 .status-tooltip-alert--danger {
   background: var(--danger-bg);
   color: var(--danger-fg);
-  border: 1px solid var(--danger);
+  border: 1px solid color-mix(in oklch, var(--danger) 35%, transparent);
 }
 
 .status-tooltip-alert--warning {
   background: var(--warning-bg);
   color: var(--warning-fg);
-  border: 1px solid var(--warning);
+  border: 1px solid color-mix(in oklch, var(--warning) 35%, transparent);
 }
 
 .status-tooltip-alert--info {
   background: var(--info-bg);
   color: var(--info-fg);
-  border: 1px solid var(--info);
+  border: 1px solid color-mix(in oklch, var(--info) 35%, transparent);
 }
 
 .status-tooltip-footer {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px dashed var(--border-muted);
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border-subtle);
   font-size: 0.7rem;
   color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-tooltip-panel {
+    animation: none;
+  }
 }

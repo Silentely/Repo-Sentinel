@@ -43,14 +43,14 @@ describe("主题选择", () => {
       const user = userEvent.setup();
       render(<ThemeToggle />);
 
-      expect(meta.content).toBe("#efe9df");
+      expect(meta.content).toBe("#f4f6f5");
 
       const select = screen.getByRole("combobox", { name: "主题" });
       await user.selectOptions(select, "dark");
-      expect(meta.content).toBe("#1e1510");
+      expect(meta.content).toBe("#0c1012");
 
       await user.selectOptions(select, "light");
-      expect(meta.content).toBe("#efe9df");
+      expect(meta.content).toBe("#f4f6f5");
     } finally {
       meta.remove();
     }

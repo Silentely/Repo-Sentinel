@@ -1,94 +1,110 @@
 :root {
   color-scheme: light;
-  /* 画布与表面：复古奶油暖纸质感 */
-  --bg-canvas: #f4eedb;
-  --bg-surface: #fffdf5;
-  --bg-muted: #ece3ca;
-  --bg-panel-warm: #f7e6a7;
-  --bg-panel-warm-light: #fdf5d6;
+  /* Watchtower Ledger — Daylight Watch (矿物青石 · 昼间值守) */
+  --bg-canvas: #f4f6f5;
+  --bg-surface: #ffffff;
+  --bg-muted: #ebf0ee;
+  --bg-elevated: #ffffff;
+  --bg-panel-warm: #e6f2f0;
+  --bg-panel-warm-light: #f0f7f6;
 
-  /* 墨水描边与硬阴影 */
-  --ink: #17140f;
-  --pixel-ink: #17140f;
-  --border-subtle: #17140f;
-  --border-muted: #796f5c;
-  --shadow-neo: #211c14;
+  /* 结构细线与克制阴影 */
+  --ink: #141b19;
+  --pixel-ink: #141b19;
+  --border-subtle: #dce3e0;
+  --border-strong: #c2cdc8;
+  --border-muted: #e5eae8;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 20, 0.05);
+  --shadow-md: 0 10px 28px -8px rgba(15, 23, 20, 0.12), 0 2px 6px -2px rgba(15, 23, 20, 0.05);
+  --shadow-neo: rgba(15, 23, 20, 0.08);
 
-  /* 文字系统 */
-  --text-primary: #17140f;
-  --text-secondary: #4a4336;
-  --text-muted: #796f5c;
+  /* 字体族 */
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 
-  /* 品牌强调（橙红 CTA 物理按键） */
-  --accent: #ff5722;
-  --accent-hover: #ff7043;
+  /* 文字层级 */
+  --text-primary: #141b19;
+  --text-secondary: #475752;
+  --text-muted: #647670;
+
+  /* 品牌强调：哨塔铜绿 / Signal Verdigris */
+  --accent: #0f766e;
+  --accent-hover: #115e59;
   --accent-fg: #ffffff;
+  --accent-soft: rgba(15, 118, 110, 0.1);
 
-  /* 状态强调色（温和马卡龙/丝网印刷质感，高对比度可读） */
+  /* 语义状态色（严格用于运行态与告警等级） */
   --success: #15803d;
-  --success-bg: #bfe7c7;
-  --success-fg: #0d4a22;
+  --success-bg: #e6f6ec;
+  --success-fg: #14532d;
 
   --warning: #b45309;
-  --warning-bg: #fae17d;
-  --warning-fg: #5f2a03;
+  --warning-bg: #fef3db;
+  --warning-fg: #78350f;
 
-  --danger: #b91c1c;
-  --danger-bg: #fca5a5;
-  --danger-fg: #600808;
+  --danger: #be123c;
+  --danger-bg: #fde8ec;
+  --danger-fg: #881337;
 
   --info: #0369a1;
-  --info-bg: #bae6fd;
-  --info-fg: #072a40;
+  --info-bg: #e5f3fb;
+  --info-fg: #0c4a6e;
 
-  /* 严重级别（与上方语义体系对齐） */
-  --severity-critical: #b91c1c;
-  --severity-high: #ea580c;
-  --severity-medium: #d97706;
-  --severity-low: #0284c7;
+  /* 安全告警严重级别 */
+  --severity-critical: #be123c;
+  --severity-high: #c2410c;
+  --severity-medium: #b45309;
+  --severity-low: #0369a1;
 }
 
 .dark {
   color-scheme: dark;
-  /* 炭黑底色与终端暗卡片（复古街机终端 Cyberdeck 风格） */
-  --bg-canvas: #131211;
-  --bg-surface: #1e1c19;
-  --bg-muted: #282520;
-  --bg-panel-warm: #12383b;
-  --bg-panel-warm-light: #172b2d;
+  /* Watchtower Ledger — Night Watch (深岩黑曜 · 夜间哨塔) */
+  --bg-canvas: #0c1012;
+  --bg-surface: #12181b;
+  --bg-muted: #192126;
+  --bg-elevated: #172025;
+  --bg-panel-warm: #11292a;
+  --bg-panel-warm-light: #132325;
 
-  /* 终端边框与深黑硬阴影 */
-  --ink: #f2ede4;
-  --pixel-ink: #0a0908;
-  --border-subtle: #595347;
-  --border-muted: #3d382f;
-  --shadow-neo: #000000;
+  /* 深色细线与克制阴影 */
+  --ink: #e9f0ee;
+  --pixel-ink: #0a0e10;
+  --border-subtle: #243036;
+  --border-strong: #34444d;
+  --border-muted: #1e282d;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --shadow-md: 0 14px 32px -8px rgba(0, 0, 0, 0.55), 0 4px 10px -2px rgba(0, 0, 0, 0.35);
+  --shadow-neo: rgba(0, 0, 0, 0.45);
 
-  --text-primary: #f5f0e6;
-  --text-secondary: #c4bcab;
-  --text-muted: #8f8573;
+  /* 文字层级 */
+  --text-primary: #e9f0ee;
+  --text-secondary: #9db0aa;
+  --text-muted: #768a84;
 
-  --accent: #22d3ee;
-  --accent-hover: #67e8f9;
-  --accent-fg: #06252a;
+  /* 品牌强调：夜间雷达青 / Night Signal Teal */
+  --accent: #2dd4bf;
+  --accent-hover: #5eead4;
+  --accent-fg: #042422;
+  --accent-soft: rgba(45, 212, 191, 0.14);
 
   --success: #4ade80;
-  --success-bg: #143820;
+  --success-bg: #102a1b;
   --success-fg: #bbf7d0;
 
   --warning: #fbbf24;
-  --warning-bg: #3a2d08;
-  --warning-fg: #fef08a;
+  --warning-bg: #2d210a;
+  --warning-fg: #fde68a;
 
-  --danger: #f87171;
-  --danger-bg: #3c1414;
-  --danger-fg: #fecaca;
+  --danger: #fb7185;
+  --danger-bg: #321219;
+  --danger-fg: #fecdd3;
 
   --info: #38bdf8;
-  --info-bg: #0c2d42;
+  --info-bg: #0c2434;
   --info-fg: #bae6fd;
 
-  --severity-critical: #f87171;
+  --severity-critical: #fb7185;
   --severity-high: #fb923c;
   --severity-medium: #fbbf24;
   --severity-low: #38bdf8;

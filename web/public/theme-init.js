@@ -14,7 +14,7 @@
     mode === "dark" ||
     (mode === "system" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.classList.toggle("dark", dark);
-  // theme-color 色值取自 src/styles/tokens.css 的 --bg-canvas：浅色 #efe9df，深色为 oklch(0.205 0.018 48)。
+  // theme-color 色值取自 src/styles/tokens.css 的 --bg-canvas：浅色 #f4f6f5，深色 #0c1012。
   var meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", dark ? "#1e1510" : "#efe9df");
+  if (meta) meta.setAttribute("content", dark ? "#0c1012" : "#f4f6f5");
 })();

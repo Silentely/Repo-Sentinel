@@ -5,7 +5,6 @@ import { useForm } from "react-hook-form";
 import { ErrorAlert } from "../../components/error-alert";
 import { GithubIcon } from "../../components/github-icon";
 import { ThemeToggle } from "../../components/theme-toggle";
-import { PixelAuthFlanks, PixelCloud, PixelSceneryGround } from "../../components/pixel-scenery";
 import { ApiError, toApiError } from "../../lib/api/errors";
 import { AuthCardHeader, AuthField, applyZodErrors } from "./auth-card";
 import { createAdmin } from "./api";
@@ -55,9 +54,6 @@ export function SetupPage({
 
   return (
     <main className="auth-shell auth-shell--setup">
-      <div className="auth-sky" aria-hidden="true">
-        <PixelCloud />
-      </div>
       <div className="auth-shell__theme">
         {/* 仓库入口：初始化页右上角 GitHub 图标直达源码/Issue。 */}
         <a
@@ -129,8 +125,6 @@ export function SetupPage({
           <span>完成后将立即建立安全 Session。</span>
         </footer>
       </section>
-      <PixelAuthFlanks />
-      <PixelSceneryGround />
     </main>
   );
 }

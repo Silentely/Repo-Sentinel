@@ -145,10 +145,10 @@ export const StarTrendChart = memo(function StarTrendChart({
             />
             <Tooltip
               contentStyle={{
-                background: "var(--bg-surface)",
-                border: "2px solid var(--border-subtle)",
-                borderRadius: "10px",
-                boxShadow: "3px 3px 0 var(--shadow-neo)",
+                background: "var(--bg-elevated)",
+                border: "1px solid var(--border-strong)",
+                borderRadius: "8px",
+                boxShadow: "var(--shadow-md)",
                 color: "var(--text-primary)",
                 fontSize: "12px",
                 fontWeight: "700",

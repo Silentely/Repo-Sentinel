@@ -11,7 +11,7 @@ const themeStorageKey = "reposentinel-theme";
 function canvasColor(dark: boolean): string {
   const value = getComputedStyle(document.documentElement).getPropertyValue("--bg-canvas").trim();
   if (value) return value;
-  return dark ? "#1e1510" : "#efe9df";
+  return dark ? "#0c1012" : "#f4f6f5";
 }
 
 export function ThemeToggle() {

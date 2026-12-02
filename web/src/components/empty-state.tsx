@@ -1,6 +1,5 @@
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Compass, GitBranch, Inbox, Radar, Radio, ShieldCheck } from "lucide-react";
 import type { ReactNode } from "react";
-import { PixelCampfire, PixelMailbox, PixelPeacefulClearing, PixelShield, PixelTree, PixelWatchtower } from "./pixel-scenery";
 
 export type EmptyStateIllustration = "campfire" | "mailbox" | "tree" | "watchtower" | "clearing" | "shield" | "none" | ReactNode;
 
@@ -11,18 +10,54 @@ export interface EmptyStateProps {
   action?: ReactNode;
   /** action 为按钮等非导航元素时设为 false，避免误配右箭头暗示「跳转」。 */
   actionArrow?: boolean;
-  /** 顶部微型像素小景插图，默认展示正在静默值守的篝火 */
+  /** 顶部结构化线框徽标，默认展示值守雷达图标 */
   illustration?: EmptyStateIllustration;
 }
 
 function renderIllustration(ill: EmptyStateIllustration) {
   if (ill === "none") return null;
-  if (ill === "mailbox") return <PixelMailbox />;
-  if (ill === "tree") return <PixelTree />;
-  if (ill === "watchtower") return <PixelWatchtower />;
-  if (ill === "clearing") return <PixelPeacefulClearing />;
-  if (ill === "shield") return <PixelShield />;
-  if (ill === "campfire" || ill === undefined) return <PixelCampfire />;
+  if (ill === "mailbox") {
+    return (
+      <span className="empty-state__emblem" data-emblem="mailbox">
+        <Inbox size={22} strokeWidth={1.65} aria-hidden="true" />
+      </span>
+    );
+  }
+  if (ill === "tree") {
+    return (
+      <span className="empty-state__emblem" data-emblem="tree">
+        <GitBranch size={22} strokeWidth={1.65} aria-hidden="true" />
+      </span>
+    );
+  }
+  if (ill === "watchtower") {
+    return (
+      <span className="empty-state__emblem" data-emblem="watchtower">
+        <Radar size={22} strokeWidth={1.65} aria-hidden="true" />
+      </span>
+    );
+  }
+  if (ill === "clearing") {
+    return (
+      <span className="empty-state__emblem" data-emblem="clearing">
+        <Compass size={22} strokeWidth={1.65} aria-hidden="true" />
+      </span>
+    );
+  }
+  if (ill === "shield") {
+    return (
+      <span className="empty-state__emblem" data-emblem="shield">
+        <ShieldCheck size={22} strokeWidth={1.65} aria-hidden="true" />
+      </span>
+    );
+  }
+  if (ill === "campfire" || ill === undefined) {
+    return (
+      <span className="empty-state__emblem" data-emblem="campfire">
+        <Radio size={22} strokeWidth={1.65} aria-hidden="true" />
+      </span>
+    );
+  }
   return ill;
 }
 
