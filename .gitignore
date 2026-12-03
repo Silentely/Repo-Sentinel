@@ -97,3 +97,4 @@ evolver.pid
 coding-trajectories.jsonl
 .env.evolver
 .env.evolver.local
+.bce-tool/
