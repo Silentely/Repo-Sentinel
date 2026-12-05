@@ -17,9 +17,11 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Silentely/Repo-Sentinel/internal/config"
 	"github.com/Silentely/Repo-Sentinel/internal/githubx"
+	"github.com/Silentely/Repo-Sentinel/internal/normalizer"
 	"github.com/Silentely/Repo-Sentinel/internal/store"
 )
 
@@ -38,10 +40,10 @@ func TestSyncWithAutomaticSchedulingDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repoID := int64(2)
+	repoID := int64(99)
 	if _, err := data.Repositories().Upsert(ctx, store.Repository{
 		Type: store.RepositoryTypeInstallation, InstallationID: &installation.ID,
-		GitHubRepoID: &repoID, FullName: "fork/repo", Owner: "fork", Name: "repo",
+		GitHubRepoID: &repoID, FullName: "ordinary/repo", Owner: "ordinary", Name: "repo",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -54,10 +56,10 @@ func TestSyncWithAutomaticSchedulingDisabled(t *testing.T) {
 	var requireReadToken atomic.Bool
 	var readFailures atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
+		if r.Method != http.MethodGet && r.URL.Path != "/app/installations/1/access_tokens" {
 			nonGET.Add(1)
 		}
-		if requireReadToken.Load() && r.Header.Get("Authorization") != "Bearer read-fixture" {
+		if r.Method == http.MethodGet && requireReadToken.Load() && r.Header.Get("Authorization") != "Bearer read-fixture" {
 			t.Errorf("read-only operation used an unexpected credential")
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -68,8 +70,8 @@ func TestSyncWithAutomaticSchedulingDisabled(t *testing.T) {
 				Permissions map[string]string
 			}
 			_ = json.NewDecoder(r.Body).Decode(&request)
-			if request.Permissions["contents"] == "read" && request.Permissions["pull_requests"] == "read" {
-				fmt.Fprint(w, `{"token":"read-fixture","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":"read","pull_requests":"read","metadata":"read"}}`)
+			if request.Permissions["contents"] == "read" && len(request.Permissions) == 1 {
+				fmt.Fprint(w, `{"token":"read-fixture","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":"read","metadata":"read"}}`)
 				return
 			}
 			fmt.Fprint(w, `{"token":"fixture","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":"write"}}`)
@@ -80,7 +82,7 @@ func TestSyncWithAutomaticSchedulingDisabled(t *testing.T) {
 			t.Errorf("unexpected write: %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
 		case r.URL.Path == "/installation/repositories":
-			fmt.Fprint(w, `{"repositories":[{"id":2,"full_name":"fork/repo","fork":true}]}`)
+			fmt.Fprint(w, `{"repositories":[{"id":2,"full_name":"fork/repo","fork":true},{"id":99,"full_name":"ordinary/repo","fork":false}]}`)
 		case r.URL.Path == "/repos/fork/repo":
 			fmt.Fprint(w, `{"id":2,"full_name":"fork/repo","fork":true,"default_branch":"main","parent":{"id":3,"full_name":"parent/repo","default_branch":"main"}}`)
 		case r.URL.Path == "/repos/fork/repo/branches/main":
@@ -94,6 +96,8 @@ func TestSyncWithAutomaticSchedulingDisabled(t *testing.T) {
 				return
 			}
 			fmt.Fprint(w, `{"status":"ahead","ahead_by":1}`)
+		case r.URL.Path == "/repos/fork/repo/pulls":
+			w.WriteHeader(http.StatusForbidden)
 		case r.URL.Path == "/repos/fork/repo/rules/branches/main":
 			fmt.Fprint(w, `[]`)
 		default:
@@ -120,32 +124,27 @@ func TestSyncWithAutomaticSchedulingDisabled(t *testing.T) {
 		ids        string
 		wantStatus string
 		wantWrites int32
+		strategy   string
 	}{
-		{"dry_run", "[]", "skipped", 0},
-		{"check", "[2]", "skipped", 0},
-		{"sync", "[2]", "synced", 1},
-		{"dry_run", "[2]", "would_fast_forward", 1},
-		{"sync", "[]", "behind", 1},
-		{"check", "[2]", "behind", 1},
+		{"dry_run", "[]", "would_fast_forward", 0, ""},
+		{"check", "[2]", "behind", 0, ""},
+		{"sync", "[2]", "synced", 1, ""},
+		{"dry_run", "[2]", "would_fast_forward", 1, ""},
+		{"sync", "[2]", "behind", 1, "pr"},
+		{"sync", "[]", "behind", 1, "monitor"},
+		{"check", "[2]", "behind", 1, ""},
 	} {
-		if tc.wantStatus == "would_fast_forward" {
-			if token := service.GitHub.CachedReadInstallationToken(1); token != "" {
-				t.Fatal("write token was accepted as a cached read token")
-			}
-			if _, err := service.GitHub.ReadInstallationToken(ctx, 1); err != nil {
+		if tc.strategy != "" {
+			policy := json.RawMessage(fmt.Sprintf(`{"strategy":%q}`, tc.strategy))
+			if _, err := data.Settings().Upsert(ctx, store.SystemSetting{Key: PolicyKey(2), ValueJSON: policy}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if tc.wantStatus == "behind" {
-			if _, err := data.Settings().Upsert(ctx, store.SystemSetting{Key: PolicyKey(2), ValueJSON: json.RawMessage(`{"strategy":"monitor"}`)}); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if tc.mode == "check" && tc.wantStatus != "skipped" {
+		if tc.mode == "check" {
 			readFailures.Store(2)
 		}
 		before := nonGET.Load()
-		requireReadToken.Store(tc.mode != "sync" && tc.wantStatus != "skipped")
+		requireReadToken.Store(tc.mode != "sync")
 		run, err := data.ForkSyncRuns().Enqueue(ctx, store.ForkSyncRun{Trigger: "manual", Mode: tc.mode, Config: json.RawMessage(fmt.Sprintf(`{"mode":%q,"repository_ids":%s}`, tc.mode, tc.ids))})
 		if err != nil {
 			t.Fatal(err)
@@ -161,10 +160,17 @@ func TestSyncWithAutomaticSchedulingDisabled(t *testing.T) {
 		if tc.mode != "sync" && nonGET.Load() != before {
 			t.Fatalf("%s made a non-GET request", tc.mode)
 		}
-		if tc.wantStatus == "skipped" && items[0].ErrorCode != "token_unavailable" {
-			t.Fatalf("unexpected cold-cache result: %+v", items[0])
+		if items[0].GitHubRepoID != 2 {
+			t.Fatalf("expected only the verified fork: %+v", items)
 		}
-		if tc.mode == "check" && tc.wantStatus != "skipped" {
+		if tc.strategy == "pr" {
+			row, err := data.ForkSyncStates().Get(ctx, 2)
+			if err != nil || row.Status != "behind" || row.ErrorCode != "pull_requests_read_required" ||
+				row.PRNumber != 0 || row.PRURL != "" || items[0].ErrorCode != row.ErrorCode {
+				t.Fatalf("PR access denial must keep the inspection and mark the PR unknown: row=%+v item=%+v err=%v", row, items[0], err)
+			}
+		}
+		if tc.mode == "check" {
 			history := items[0].AttemptHistory
 			if len(history) != 3 || items[0].Attempts != 3 {
 				t.Fatalf("expected initial attempt and two retries: %+v", items[0])
@@ -187,7 +193,7 @@ func TestSyncWithAutomaticSchedulingDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	alerts, _, err := data.Outbox().List(ctx, store.ListFilter{})
-	if err != nil || len(alerts) != 4 {
+	if err != nil || len(alerts) != 5 {
 		t.Fatalf("expected one summary for each non-preview run: %+v (%v)", alerts, err)
 	}
 	seen := make(map[any]bool)
@@ -348,5 +354,206 @@ func TestReuseSyncPRRefreshesOnlyGeneratedText(t *testing.T) {
 	reuse()
 	if updates.Load() != 1 || body.Load() != syncPRBody(input, baseSHA, headSHA)+"\n\n"+intent.marker() {
 		t.Fatalf("expected exactly one update with new SHA, got %d: %s", updates.Load(), body.Load())
+	}
+}
+
+func TestColdStartWithoutTokenOrInventoryPersistsSkippedRun(t *testing.T) {
+	ctx := t.Context()
+	data, err := store.Open(ctx, config.DatabaseConfig{Driver: "sqlite", URL: "file:" + filepath.Join(t.TempDir(), "fork.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 1}); err != nil {
+		t.Fatal(err)
+	}
+	service := &Service{Store: data, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	run, err := data.ForkSyncRuns().Enqueue(ctx, store.ForkSyncRun{Trigger: "manual", Mode: "check", Config: json.RawMessage("{}")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	run, err = data.ForkSyncRuns().Get(ctx, run.ID)
+	if err != nil || run.Status != "skipped" || run.FinishedAt == nil {
+		t.Fatalf("expected persisted skipped run, got %+v (%v)", run, err)
+	}
+	items, meta, err := data.ForkSyncRuns().ListItems(ctx, run.ID, store.ListFilter{})
+	if err != nil || len(items) != 0 || meta.Total != 0 {
+		t.Fatalf("empty inventory must not produce fabricated items: %+v (%v)", items, err)
+	}
+}
+
+func TestCollectClearsInactivePermissionsOutsideRunSelection(t *testing.T) {
+	ctx := t.Context()
+	data, err := store.Open(ctx, config.DatabaseConfig{Driver: "sqlite", URL: "file:" + filepath.Join(t.TempDir(), "fork.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app/installations/1/access_tokens":
+			fmt.Fprint(w, `{"token":"fixture","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":"write"}}`)
+		case "/installation/repositories":
+			fmt.Fprint(w, `{"repositories":[{"id":2,"fork":true,"archived":true},{"id":3,"fork":true,"disabled":true},{"id":4,"fork":true}]}`)
+		default:
+			t.Errorf("unexpected request: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	service := &Service{Store: data, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), GitHub: &githubx.AppClient{
+		AppID: 42, PrivateKeyPEM: string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})),
+		HTTP: server.Client(), BaseURL: server.URL,
+	}}
+	installation, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for _, id := range []int64{2, 3, 4, 5} {
+		if _, err := data.ForkSyncStates().Upsert(ctx, store.ForkSyncState{
+			GitHubRepoID: id, InstallationID: 1, Authorized: true, LastCheckedAt: &now,
+			ContentsRead: true, ContentsWrite: true, PullRequestsRead: true, PullRequestsWrite: true, WorkflowsRead: true, WorkflowsWrite: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertPermissions := func(id int64, authorized, archived, disabled, contents bool) {
+		t.Helper()
+		row, err := data.ForkSyncStates().Get(ctx, id)
+		if err != nil || row.Authorized != authorized || row.Archived != archived || row.Disabled != disabled ||
+			row.ContentsRead != contents || row.ContentsWrite != contents ||
+			row.PullRequestsRead || row.PullRequestsWrite || row.WorkflowsRead || row.WorkflowsWrite {
+			t.Fatalf("stale permissions or lifecycle state: %+v (%v)", row, err)
+		}
+	}
+	work, _, err := service.collect(ctx, []store.GitHubInstallation{installation}, []int64{4}, DefaultSettings(), true, "sync")
+	if err != nil || len(work) != 0 {
+		t.Fatalf("expected no due work, got %+v (%v)", work, err)
+	}
+	assertPermissions(2, true, true, false, false)
+	assertPermissions(3, true, false, true, false)
+	assertPermissions(4, true, false, false, true)
+	assertPermissions(5, false, false, false, false)
+
+	if err := data.Installations().Uninstall(ctx, installation.InstallationID); err != nil {
+		t.Fatal(err)
+	}
+	run, err := data.ForkSyncRuns().Enqueue(ctx, store.ForkSyncRun{Trigger: "manual", Mode: "check", Config: json.RawMessage(`{"repository_ids":[4]}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	assertPermissions(4, false, false, false, false)
+	items, _, err := data.ForkSyncRuns().ListItems(ctx, run.ID, store.ListFilter{})
+	if err != nil || len(items) != 1 || items[0].ErrorCode != "repository_not_authorized" {
+		t.Fatalf("revoked selection must retain a terminal item: %+v (%v)", items, err)
+	}
+}
+
+func TestUninstallWhileForkBatchIsRunning(t *testing.T) {
+	for _, pauseAt := range []string{"/installation/repositories", "/repos/fork/repo"} {
+		t.Run(pauseAt, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			data, err := store.Open(ctx, config.DatabaseConfig{Driver: "sqlite", URL: "file:" + filepath.Join(t.TempDir(), "fork.db")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer data.Close()
+			if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 42}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := data.ForkSyncStates().Upsert(ctx, store.ForkSyncState{
+				GitHubRepoID: 2, InstallationID: 42, FullName: "fork/repo", Authorized: true, ContentsRead: true,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			key, err := rsa.GenerateKey(rand.Reader, 2048)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reached, released := make(chan struct{}), make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == pauseAt {
+					close(reached)
+					select {
+					case <-released:
+					case <-r.Context().Done():
+						return
+					}
+				}
+				switch r.URL.Path {
+				case "/app/installations/42/access_tokens":
+					fmt.Fprint(w, `{"token":"fixture","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":"read"}}`)
+				case "/installation/repositories":
+					fmt.Fprint(w, `{"repositories":[{"id":2,"full_name":"fork/repo","fork":true}]}`)
+				case "/repos/fork/repo":
+					if pauseAt == "/installation/repositories" {
+						t.Error("repository inspection used an inventory from an uninstalled App")
+					}
+					fmt.Fprint(w, `{"id":2,"full_name":"fork/repo","fork":true,"default_branch":"main","parent":{"id":3,"full_name":"parent/repo","default_branch":"main"}}`)
+				case "/repos/fork/repo/branches/main", "/repos/parent/repo/branches/main":
+					fmt.Fprintf(w, `{"commit":{"sha":%q}}`, strings.Repeat("a", 40))
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			// Always release or cancel the blocked HTTP request before closing the server.
+			defer cancel()
+			service := &Service{Store: data, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), GitHub: &githubx.AppClient{
+				AppID: 42, PrivateKeyPEM: string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})),
+				HTTP: server.Client(), BaseURL: server.URL,
+			}}
+			run, err := data.ForkSyncRuns().Enqueue(ctx, store.ForkSyncRun{Trigger: "manual", Mode: "check"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- service.Tick(ctx) }()
+			select {
+			case <-reached:
+			case err := <-done:
+				t.Fatalf("batch ended before uninstall: %v", err)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			live, err := data.ForkSyncRuns().Get(ctx, run.ID)
+			if err != nil || live.Status != "running" {
+				t.Fatalf("expected running batch before uninstall: %+v (%v)", live, err)
+			}
+			proc := &normalizer.Processor{Store: data}
+			if _, err := proc.Process(ctx, "installation", "uninstall", []byte(`{"action":"deleted","installation":{"id":42}}`)); err != nil {
+				t.Fatal(err)
+			}
+			close(released)
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			state, err := data.ForkSyncStates().Get(ctx, 2)
+			if err != nil || state.Authorized || state.Status != "unauthorized" || state.ContentsRead || state.ContentsWrite ||
+				state.PullRequestsRead || state.PullRequestsWrite || state.WorkflowsRead || state.WorkflowsWrite {
+				t.Fatalf("batch restored revoked authorization: %+v (%v)", state, err)
+			}
+			finished, err := data.ForkSyncRuns().Get(ctx, run.ID)
+			if err != nil || finished.Status != "failed" || finished.FinishedAt == nil {
+				t.Fatalf("unexpected batch result: %+v (%v)", finished, err)
+			}
+			items, _, err := data.ForkSyncRuns().ListItems(ctx, run.ID, store.ListFilter{})
+			if err != nil || len(items) != 1 || items[0].Status != "failed" || items[0].ErrorCode != "repository_not_authorized" {
+				t.Fatalf("unexpected item result: %+v (%v)", items, err)
+			}
+		})
 	}
 }

@@ -267,10 +267,13 @@ func (c *AppClient) CachedReadInstallationToken(id int64) string {
 }
 
 func (c *AppClient) ReadInstallationToken(ctx context.Context, id int64) (string, error) {
+	if !c.Configured() {
+		return "", ErrAppNotConfigured
+	}
 	if token := c.CachedReadInstallationToken(id); token != "" {
 		return token, nil
 	}
-	permissions := map[string]string{"contents": "read", "pull_requests": "read"}
+	permissions := map[string]string{"contents": "read"}
 	body, err := json.Marshal(map[string]any{"permissions": permissions})
 	if err != nil {
 		return "", err
@@ -284,7 +287,7 @@ func (c *AppClient) ReadInstallationToken(ctx context.Context, id int64) (string
 			return "", errors.New("installation token has non-read permissions")
 		}
 	}
-	if token.Token == "" || token.Permissions["contents"] != "read" || token.Permissions["pull_requests"] != "read" || time.Until(token.ExpiresAt) <= 2*time.Minute {
+	if token.Token == "" || token.Permissions["contents"] != "read" || time.Until(token.ExpiresAt) <= 2*time.Minute {
 		return "", errors.New("installation token lacks required read permissions")
 	}
 	c.mu.Lock()
@@ -300,7 +303,13 @@ func (c *AppClient) ReadInstallationToken(ctx context.Context, id int64) (string
 func (c *AppClient) CachedInstallationPermission(installationID int64, permission string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.cache[installationID].Permissions[permission]
+	if token := c.cache[installationID]; token.Token != "" && time.Until(token.ExpiresAt) > 2*time.Minute {
+		return token.Permissions[permission]
+	}
+	if token := c.readCache[installationID]; token.Token != "" && time.Until(token.ExpiresAt) > 2*time.Minute {
+		return token.Permissions[permission]
+	}
+	return ""
 }
 
 func (c *AppClient) fetchInstallationToken(ctx context.Context, installationID int64, bodyReader io.Reader) (cachedToken, error) {

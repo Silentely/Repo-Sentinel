@@ -10,6 +10,7 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 	entclient "github.com/Silentely/Repo-Sentinel/internal/store/ent"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncstate"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/githubinstallation"
 )
 
 // ForkSyncState represents the last observed state of a GitHub App-authorized fork.
@@ -56,17 +57,43 @@ type ForkSyncStateStore interface {
 }
 
 type forkSyncStateStore struct {
+	store  *storeImpl
 	client *entclient.Client
 	driver dialect.Driver
 }
 
 func (s *storeImpl) ForkSyncStates() ForkSyncStateStore {
-	return &forkSyncStateStore{client: s.client, driver: s.driver}
+	return &forkSyncStateStore{store: s, client: s.client, driver: s.driver}
 }
 
 func (s *forkSyncStateStore) Upsert(ctx context.Context, in ForkSyncState) (ForkSyncState, error) {
 	if in.GitHubRepoID <= 0 || in.InstallationID <= 0 {
 		return ForkSyncState{}, fmt.Errorf("fork sync state requires positive repository and installation IDs")
+	}
+	if in.Authorized && !s.store.inTx {
+		var saved ForkSyncState
+		err := s.store.WithTx(ctx, func(tx Store) error {
+			var err error
+			saved, err = tx.ForkSyncStates().Upsert(ctx, in)
+			return err
+		})
+		return saved, err
+	}
+	if in.Authorized {
+		// Lock the installation before writing its snapshot, in the same order
+		// as Uninstall. SQLite serializes the write transactions.
+		installation := s.client.GitHubInstallation.Query().Where(
+			githubinstallation.InstallationIDEQ(in.InstallationID), githubinstallation.SuspendedNEQ("true"))
+		if s.driver.Dialect() == dialect.Postgres {
+			installation.Where(func(selector *entsql.Selector) { selector.ForUpdate() })
+		}
+		active, err := installation.Exist(ctx)
+		if err != nil {
+			return ForkSyncState{}, mapStoreError(err)
+		}
+		if !active {
+			in.Authorized, in.Status = false, "unauthorized"
+		}
 	}
 	in.UpdatedAt = time.Now().UTC()
 	if !in.Authorized || in.Archived || in.Disabled {

@@ -114,6 +114,8 @@ func (s *dryRunInstallationStore) Upsert(ctx context.Context, in store.GitHubIns
 	return in, nil
 }
 
+func (s *dryRunInstallationStore) Uninstall(context.Context, int64) error { return nil }
+
 func (w *dryRunStoreWrapper) Installations() store.InstallationStore {
 	if w.Store == nil {
 		return &dryRunInstallationStore{}

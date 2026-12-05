@@ -644,6 +644,7 @@ type RepositorySettings struct {
 
 // InstallationStore GitHub App 安装。
 type InstallationStore interface {
+	Uninstall(context.Context, int64) error
 	Upsert(context.Context, GitHubInstallation) (GitHubInstallation, error)
 	Get(context.Context, string) (GitHubInstallation, error)
 	GetByInstallationID(context.Context, int64) (GitHubInstallation, error)

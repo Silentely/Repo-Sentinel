@@ -1770,3 +1770,37 @@ func TestProcessor_ProcessPush_PRMergesAndDeduplication(t *testing.T) {
 		t.Errorf("expected SuppressNotify=true on duplicate push delivery replay")
 	}
 }
+
+func TestProcessInstallationDeletedRevokesForkPermissions(t *testing.T) {
+	ctx := t.Context()
+	data, err := store.Open(ctx, config.DatabaseConfig{Driver: "sqlite", URL: "file:" + filepath.Join(t.TempDir(), "uninstall.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	proc := &normalizer.Processor{Store: data}
+	if _, err := proc.Process(ctx, "installation", "install", []byte(`{"action":"created","installation":{"id":42}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.ForkSyncStates().Upsert(ctx, store.ForkSyncState{
+		GitHubRepoID: 2, InstallationID: 42, Authorized: true, Status: "behind",
+		ContentsRead: true, ContentsWrite: true, PullRequestsRead: true, PullRequestsWrite: true, WorkflowsRead: true, WorkflowsWrite: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, delivery := range []string{"uninstall", "uninstall-replayed"} {
+		res, err := proc.Process(ctx, "installation", delivery, []byte(`{"action":"deleted","installation":{"id":42},"repositories":[]}`))
+		if err != nil || !res.Updated || !res.SuppressNotify {
+			t.Fatalf("uninstall webhook: %+v (%v)", res, err)
+		}
+		installations, err := data.Installations().List(ctx)
+		if err != nil || len(installations) != 0 {
+			t.Fatalf("expected empty installation inventory, got %+v (%v)", installations, err)
+		}
+		row, err := data.ForkSyncStates().Get(ctx, 2)
+		if err != nil || row.Authorized || row.Status != "unauthorized" || row.ContentsRead || row.ContentsWrite ||
+			row.PullRequestsRead || row.PullRequestsWrite || row.WorkflowsRead || row.WorkflowsWrite {
+			t.Fatalf("expected persisted revoked permissions, got %+v (%v)", row, err)
+		}
+	}
+}

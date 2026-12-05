@@ -23,7 +23,8 @@ func TestPostgreSQLForkSyncState(t *testing.T) {
 }
 
 func testForkSyncState(t *testing.T, factory ContractFactory) {
-	states := factory.Open(t).ForkSyncStates()
+	data := factory.Open(t)
+	states := data.ForkSyncStates()
 	ctx := t.Context()
 	// Use a fresh ID even when the PostgreSQL test database survives a run.
 	id := time.Now().UnixNano() / 100
@@ -32,15 +33,31 @@ func testForkSyncState(t *testing.T, factory ContractFactory) {
 	}
 	checked := time.Now().UTC().Truncate(time.Second)
 	in := store.ForkSyncState{
-		GitHubRepoID: id, InstallationID: 27, FullName: "owner/fork",
+		GitHubRepoID: id, InstallationID: id, FullName: "owner/fork",
 		DefaultBranch: "main", ParentRepoID: 55, ParentFullName: "parent/repo",
 		ParentDefaultBranch: "master", SourceRepoID: 56, SourceFullName: "source/repo",
 		SourceDefaultBranch: "main", Visibility: "private", Authorized: true,
 		Status: "diverged", ForkSHA: "old", UpstreamSHA: "new", Ahead: 2, Behind: 3,
 		LastCheckedAt: &checked, LastSyncedAt: &checked,
 	}
-	if _, err := states.Upsert(ctx, in); err != nil {
+	if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: id}); err != nil {
 		t.Fatal(err)
+	}
+	if saved, err := states.Upsert(ctx, in); err != nil || !saved.Authorized {
+		t.Fatalf("expected initially authorized snapshot: %+v (%v)", saved, err)
+	}
+	if err := data.Installations().Uninstall(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	stale := in
+	stale.ContentsRead, stale.ContentsWrite = true, true
+	got, err := states.Upsert(ctx, stale)
+	if err != nil || got.Authorized || got.ContentsRead || got.ContentsWrite || got.Status != "unauthorized" {
+		t.Fatalf("stale snapshot restored revoked permissions: %+v (%v)", got, err)
+	}
+	got, err = states.Get(ctx, id)
+	if err != nil || got.Authorized || got.ContentsRead || got.ContentsWrite || got.Status != "unauthorized" {
+		t.Fatalf("persisted snapshot restored revoked permissions: %+v (%v)", got, err)
 	}
 	in.FullName = fmt.Sprintf("owner/renamed-fork-%d", id)
 	in.Authorized = false
@@ -51,7 +68,7 @@ func testForkSyncState(t *testing.T, factory ContractFactory) {
 	if _, err := states.Upsert(ctx, in); err != nil {
 		t.Fatal(err)
 	}
-	got, err := states.Get(ctx, id)
+	got, err = states.Get(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}

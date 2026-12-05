@@ -20,6 +20,8 @@
 | Pull requests · Read & Write | 查找现有同步 PR 使用 Read，创建需要 Write。 |
 | Workflows · 可选 Write | Direct 涉及 GitHub Actions 工作流变更时授予。 |
 
+手动检查和预演只需要 Contents 读取权限。冷启动时可向 GitHub 签发临时只读安装令牌来读取实时清单，预演只读取仓库、分支和提交。若同步时 GitHub 拒绝读取关联 PR，历史仍保留已检查的分支差异，并将关联 PR 标记为待确认，暂停该仓的 PR 创建。
+
 在 GitHub App 设置的 **Permissions & events** 调整所需仓库权限。对于已有安装，请仓库或组织的安装管理员打开 GitHub App 安装设置，审核并批准待处理的新增权限，再确认目标 Fork 在安装范围内。权限批准前可继续使用只读监控。GitHub App 无需 Administration 权限。
 
 真实 GitHub 私有仓库的跨 Fork PR、分支保护与 Rulesets，以及各项写权限的组合尚未在真实环境验证。启用写入前，请在明确授权的测试仓核对此类场景和所用组织设置。

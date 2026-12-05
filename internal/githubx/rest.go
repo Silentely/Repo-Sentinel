@@ -369,6 +369,7 @@ type InstallationRepo struct {
 	Private  bool   `json:"private"`
 	HTMLURL  string `json:"html_url"`
 	Archived bool   `json:"archived"`
+	Disabled bool   `json:"disabled"`
 	Owner    struct {
 		Login string `json:"login"`
 	} `json:"owner"`

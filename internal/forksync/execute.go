@@ -124,6 +124,8 @@ func syncPRBody(in githubx.ForkSyncPullRequestInput, baseSHA, headSHA string) st
 		in.ParentRepository, in.Head, headSHA, in.Repository, in.Base, baseSHA)
 }
 
+const pullRequestsReadRequired = "pull_requests_read_required"
+
 func openSyncPR(ctx context.Context, client *githubx.AppClient, readToken string, fork githubx.ForkDetails, out Outcome, authorize writeAccess, beforeWrite func(context.Context) error, recordIntent prIntentRecorder, refreshPR prRefresher) (Outcome, error) {
 	in := githubx.ForkSyncPullRequestInput{
 		Repository: fork.FullName, Base: fork.DefaultBranch,
@@ -147,6 +149,12 @@ func openSyncPR(ctx context.Context, client *githubx.AppClient, readToken string
 	}
 	pr, err := find()
 	if err != nil {
+		var status *githubx.HTTPStatusError
+		if errors.As(err, &status) && (status.StatusCode == http.StatusForbidden || status.StatusCode == http.StatusNotFound) {
+			// The relationship is unknown. Creating a PR without a successful lookup risks duplicates.
+			out.Permission = pullRequestsReadRequired
+			return out, nil
+		}
 		return out, err
 	}
 	if pr.Number == 0 {

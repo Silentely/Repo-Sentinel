@@ -275,6 +275,12 @@ func (p *Processor) processInstallation(ctx context.Context, eventType string, e
 	if env.Installation == nil {
 		return Result{}, fmt.Errorf("missing installation")
 	}
+	if eventType == "installation" && env.Action == "deleted" {
+		if err := p.Store.Installations().Uninstall(ctx, env.Installation.ID); err != nil {
+			return Result{}, fmt.Errorf("uninstall GitHub App: %w", err)
+		}
+		return Result{Updated: true, SuppressNotify: true}, nil
+	}
 	// 透传载荷的挂起状态：GitHub 可挂起安装（如计费问题），保留源端值
 	// 供管理台「已挂起」标识判断；载荷缺失或空串时回退未挂起。
 	suspended := env.Installation.Suspended

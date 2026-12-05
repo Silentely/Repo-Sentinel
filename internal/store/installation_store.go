@@ -2,9 +2,11 @@ package store
 
 import (
 	"context"
-	entclient "github.com/Silentely/Repo-Sentinel/internal/store/ent"
-	"github.com/Silentely/Repo-Sentinel/internal/store/ent/githubinstallation"
 	"time"
+
+	entclient "github.com/Silentely/Repo-Sentinel/internal/store/ent"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncstate"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/githubinstallation"
 )
 
 // --- installations ---
@@ -54,6 +56,28 @@ func (s *installationStore) Upsert(ctx context.Context, in GitHubInstallation) (
 		return GitHubInstallation{}, mapStoreError(err)
 	}
 	return installationFromEntity(entity), nil
+}
+
+// Uninstall removes the installation and revokes its Fork Sync grants in one transaction.
+func (s *installationStore) Uninstall(ctx context.Context, installationID int64) error {
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
+		return mapStoreError(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.GitHubInstallation.Delete().Where(githubinstallation.InstallationIDEQ(installationID)).Exec(ctx); err != nil {
+		return mapStoreError(err)
+	}
+	if _, err := tx.ForkSyncState.Update().
+		Where(forksyncstate.InstallationIDEQ(installationID)).
+		SetAuthorized(false).SetStatus("unauthorized").
+		SetContentsRead(false).SetContentsWrite(false).
+		SetPullRequestsRead(false).SetPullRequestsWrite(false).
+		SetWorkflowsRead(false).SetWorkflowsWrite(false).
+		SetUpdatedAt(time.Now().UTC()).Save(ctx); err != nil {
+		return mapStoreError(err)
+	}
+	return mapStoreError(tx.Commit())
 }
 
 func (s *installationStore) Get(ctx context.Context, id string) (GitHubInstallation, error) {

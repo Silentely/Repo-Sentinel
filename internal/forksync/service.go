@@ -44,13 +44,13 @@ type Service struct {
 }
 
 type candidate struct {
-	tokenUnavailable bool
-	inventory        githubx.InstallationRepo
-	install          store.GitHubInstallation
-	token            string
-	policy           RepositoryPolicy
-	previous         store.ForkSyncState
-	item             store.ForkSyncRunItem
+	discoveryErr error
+	inventory    githubx.InstallationRepo
+	install      store.GitHubInstallation
+	token        string
+	policy       RepositoryPolicy
+	previous     store.ForkSyncState
+	item         store.ForkSyncRunItem
 }
 
 // Tick processes one queued run. The scheduler calls Tick under the fork_sync
@@ -166,16 +166,22 @@ func (s *Service) process(ctx context.Context, run store.ForkSyncRun, config Set
 	if err != nil {
 		return "failed", err
 	}
-	if !s.GitHub.Configured() || len(installations) == 0 {
-		return "failed", errors.New("GitHub App has no installation available")
+	scheduled := run.Trigger == "scheduled"
+	if scheduled && !config.Enabled && run.Mode == "sync" {
+		run.Mode = "check"
 	}
-	candidates, failures, err := s.collect(ctx, installations, request.RepositoryIDs, config, run.Trigger == "scheduled", run.Mode)
+	candidates, failures, err := s.collect(ctx, installations, request.RepositoryIDs, config, scheduled, run.Mode)
 	if err != nil {
 		return "failed", err
 	}
 	s.Logger.Info("fork sync discovery finished", "run_id", run.ID, "repositories", len(candidates), "installation_failures", failures)
-	if len(candidates) == 0 && failures > 0 {
-		return "failed", errors.New("installation discovery failed")
+	if len(candidates) == 0 {
+		reason := "no_eligible_forks"
+		if failures > 0 {
+			reason = "inventory_unavailable"
+		}
+		s.Logger.Info("fork sync run skipped", "run_id", run.ID, "reason", reason)
+		return "skipped", nil
 	}
 	items := make([]store.ForkSyncRunItem, 0, len(candidates))
 	for _, c := range candidates {
@@ -189,7 +195,7 @@ func (s *Service) process(ctx context.Context, run store.ForkSyncRun, config Set
 	}
 	work := make(chan candidate)
 	writeSlot := make(chan struct{}, 1)
-	var processed, failed atomic.Int64
+	var processed, failed, skipped atomic.Int64
 	var wg sync.WaitGroup
 	for range min(config.Workers, len(items)) {
 		wg.Go(func() {
@@ -203,6 +209,8 @@ func (s *Service) process(ctx context.Context, run store.ForkSyncRun, config Set
 				case "failed":
 					failed.Add(1)
 					metrics.failed.Add(1)
+				case "skipped":
+					skipped.Add(1)
 				case "synced":
 					metrics.synced.Add(1)
 					observeLastSync(time.Now().Unix())
@@ -228,7 +236,7 @@ func (s *Service) process(ctx context.Context, run store.ForkSyncRun, config Set
 	close(work)
 	wg.Wait()
 	if failures > 0 || failed.Load() > 0 {
-		if failed.Load() == int64(len(items)) {
+		if failed.Load() == int64(len(items)) || (failures > 0 && failed.Load()+skipped.Load() == int64(len(items))) {
 			return "failed", nil
 		}
 		return "partial_success", nil
@@ -243,8 +251,7 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 	}
 	states := s.Store.ForkSyncStates()
 	discovered := make(map[int64]candidate)
-	uncertain := make(map[int64]bool)
-	missingToken := make(map[int64]bool)
+	discoveryErrors := make(map[int64]error)
 	failures := 0
 	sort.Slice(installations, func(i, j int) bool { return installations[i].InstallationID < installations[j].InstallationID })
 	for _, install := range installations {
@@ -254,14 +261,15 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 		if err := waitCooldown(ctx); err != nil {
 			return nil, failures, err
 		}
-		token := s.GitHub.CachedReadInstallationToken(install.InstallationID)
+		var token string
 		var err error
-		if mode != "dry_run" && mode != "check" && token == "" {
+		if mode == "sync" {
 			token, err = s.GitHub.InstallationToken(ctx, install.InstallationID)
+		} else {
+			token, err = s.GitHub.ReadInstallationToken(ctx, install.InstallationID)
 		}
-		if token == "" && err == nil {
-			missingToken[install.InstallationID] = true
-			err = errTokenUnavailable
+		if err != nil || token == "" {
+			err = errors.Join(errTokenUnavailable, err)
 		}
 		var rows map[int64]DiscoveryItem
 		if err == nil {
@@ -269,13 +277,19 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 		}
 		if err != nil {
 			failures++
-			uncertain[install.InstallationID] = true
+			discoveryErrors[install.InstallationID] = err
 			s.Logger.Warn("fork sync installation discovery failed", "installation_id", install.InstallationID, "error_code", errorCode(err))
 			continue
 		}
+		if len(rows) > 0 {
+			err = checkInstallation(ctx, s.Store.Installations(), install)
+			if err != nil && !errors.Is(err, errNoAuthorization) {
+				return nil, failures, err
+			}
+		}
 		for id, row := range rows {
-			if _, seen := discovered[id]; !seen {
-				discovered[id] = candidate{inventory: row.Inventory, install: install, token: token}
+			if previous, seen := discovered[id]; !seen || (previous.discoveryErr != nil && err == nil) {
+				discovered[id] = candidate{inventory: row.Inventory, install: install, token: token, discoveryErr: err}
 			}
 		}
 	}
@@ -297,16 +311,26 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 	}
 	for id, row := range existing {
 		task, found := discovered[id]
-		if row.Authorized && !found && !uncertain[row.InstallationID] {
-			row.Authorized, row.Status = false, "unauthorized"
-			if _, err := states.Upsert(ctx, row); err != nil {
+		found = found && task.discoveryErr == nil
+		updated := row
+		if !found && discoveryErrors[row.InstallationID] == nil {
+			updated.Authorized, updated.Status = false, "unauthorized"
+		}
+		if found {
+			updated.InstallationID = task.install.InstallationID
+			updated.Authorized = true
+			updated.Archived = row.Archived || task.inventory.Archived
+			updated.Disabled = row.Disabled || task.inventory.Disabled
+		}
+		s.updatePermissions(&updated, found)
+		if updated != row {
+			saved, err := states.Upsert(ctx, updated)
+			if err != nil {
 				return nil, failures, err
 			}
-		}
-		if found && task.inventory.Archived && !row.Archived {
-			row.Archived = true
-			if _, err := states.Upsert(ctx, row); err != nil {
-				return nil, failures, err
+			if found && !saved.Authorized {
+				task.discoveryErr = errNoAuthorization
+				discovered[id] = task
 			}
 		}
 	}
@@ -321,7 +345,7 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 		if err != nil {
 			return nil, failures, err
 		}
-		if scheduled && previous.LastCheckedAt != nil && previous.Authorized &&
+		if scheduled && task.discoveryErr == nil && previous.LastCheckedAt != nil && previous.Authorized &&
 			time.Since(*previous.LastCheckedAt) < time.Duration(policy.PeriodMinutes)*time.Minute {
 			continue
 		}
@@ -333,38 +357,9 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 		work = append(work, task)
 	}
 	for id, row := range existing {
-		if row.Authorized && missingToken[row.InstallationID] && len(ids) == 0 {
+		if len(ids) == 0 && row.Authorized &&
+			(discoveryErrors[row.InstallationID] != nil || (len(installations) == 0 && !row.Archived && !row.Disabled)) {
 			selected[id] = true
-		}
-	}
-	if len(missingToken) > 0 {
-		installationIDs := make(map[string]int64)
-		for _, install := range installations {
-			if missingToken[install.InstallationID] {
-				installationIDs[install.ID] = install.InstallationID
-			}
-		}
-		for page := 1; ; page++ {
-			repos, meta, err := s.Store.Repositories().List(ctx, store.ListFilter{Page: page, PerPage: 100, IncludeArchivedRepos: true})
-			if err != nil {
-				return nil, failures, err
-			}
-			for _, repo := range repos {
-				if repo.Type != store.RepositoryTypeInstallation || repo.InstallationID == nil || repo.GitHubRepoID == nil {
-					continue
-				}
-				id, installationID := *repo.GitHubRepoID, installationIDs[*repo.InstallationID]
-				if installationID == 0 || (len(ids) > 0 && !selected[id]) {
-					continue
-				}
-				if _, exists := existing[id]; !exists {
-					existing[id] = store.ForkSyncState{InstallationID: installationID, FullName: repo.FullName}
-					selected[id] = true
-				}
-			}
-			if page*meta.PerPage >= meta.Total || len(repos) == 0 {
-				break
-			}
 		}
 	}
 	for id := range selected {
@@ -372,9 +367,20 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 			continue
 		}
 		previous := existing[id]
-		work = append(work, candidate{previous: previous, tokenUnavailable: missingToken[previous.InstallationID] || (previous.InstallationID == 0 && len(missingToken) > 0), item: store.ForkSyncRunItem{
+		err := discoveryErrors[previous.InstallationID]
+		if err == nil {
+			err = errNoAuthorization
+			if previous.InstallationID == 0 && failures > 0 {
+				err = errInventoryUnavailable
+			}
+		}
+		policy, policyErr := LoadPolicy(ctx, s.Store.Settings(), config, id)
+		if policyErr != nil {
+			return nil, failures, policyErr
+		}
+		work = append(work, candidate{previous: previous, discoveryErr: err, item: store.ForkSyncRunItem{
 			ID: ulid.Make().String(), GitHubRepoID: id, Repository: previous.FullName,
-			ParentFullName: previous.ParentFullName, Strategy: string(Monitor), Status: "queued",
+			ParentFullName: previous.ParentFullName, Strategy: string(policy.Strategy), Status: "queued",
 		}})
 	}
 	sort.Slice(work, func(i, j int) bool { return work[i].item.GitHubRepoID < work[j].item.GitHubRepoID })
@@ -404,6 +410,9 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 		}
 		if live.ClaimToken != run.ClaimToken || live.CancelRequestedAt != nil || live.Status != "running" {
 			return context.Canceled
+		}
+		if err := checkInstallation(ctx, s.Store.Installations(), task.install); err != nil {
+			return err
 		}
 		settings, err := LoadSettings(ctx, s.Store.Settings())
 		if err != nil {
@@ -443,17 +452,7 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 
 	var outcome Outcome
 	var details githubx.ForkDetails
-	var err error
-	if task.token == "" {
-		err = errNoAuthorization
-		if task.tokenUnavailable {
-			err = errTokenUnavailable
-		}
-	}
-	mode := run.Mode
-	if run.Trigger == "scheduled" && !config.Enabled && mode == "sync" {
-		mode = "check"
-	}
+	err := task.discoveryErr
 	if err == nil {
 		for attempt := 1; ; attempt++ {
 			item.Attempts = attempt
@@ -464,7 +463,7 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 				details, err = detail(repoCtx, s.GitHub, task.token, task.inventory)
 			}
 			if err == nil {
-				outcome, err = execute(repoCtx, s.GitHub, task.token, details, task.policy.Strategy, mode, authorize, beforeWrite,
+				outcome, err = execute(repoCtx, s.GitHub, task.token, details, task.policy.Strategy, run.Mode, authorize, beforeWrite,
 					func(ctx context.Context, fork githubx.ForkDetails, inspection Inspection) (string, error) {
 						return s.recordSyncPRIntent(ctx, task.install.InstallationID, fork, inspection)
 					},
@@ -518,22 +517,27 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 		if errors.Is(err, context.Canceled) {
 			item.Status = "cancelled"
 		}
-		if errors.Is(err, errTokenUnavailable) {
-			item.Status = "skipped"
-		}
 	} else if outcome.Permission != "" {
 		item.ErrorCode, item.ErrorMessage = outcome.Permission, "在 GitHub 批准安装所需的写权限。"
+		if outcome.Permission == pullRequestsReadRequired {
+			item.ErrorMessage = "无法读取同步 PR，关联 PR 待确认。请检查 GitHub App 的 Pull requests 读权限及仓库访问范围。"
+		}
 	}
 	finalCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stop()
 	finishErr := s.Store.WithTx(finalCtx, func(tx store.Store) error {
-		if err := tx.ForkSyncRuns().FinishItem(finalCtx, run.ID, run.ClaimToken, item); err != nil {
-			return err
+		if task.token != "" && item.Status != "cancelled" {
+			authErr := checkInstallation(finalCtx, tx.Installations(), task.install)
+			if authErr == nil && run.Mode != "dry_run" {
+				authErr = s.saveState(finalCtx, tx.ForkSyncStates(), task, details, item)
+			}
+			if errors.Is(authErr, errNoAuthorization) {
+				item.Status, item.ErrorCode, item.ErrorMessage = "failed", errorCode(authErr), errorMessage(authErr)
+			} else if authErr != nil {
+				return authErr
+			}
 		}
-		if task.token == "" || run.Mode == "dry_run" || item.Status == "cancelled" {
-			return nil
-		}
-		return s.saveState(finalCtx, tx.ForkSyncStates(), task, details, item)
+		return tx.ForkSyncRuns().FinishItem(finalCtx, run.ID, run.ClaimToken, item)
 	})
 	if finishErr != nil {
 		item.Status, item.ErrorCode = "failed", "persist_item_failed"
@@ -550,11 +554,9 @@ func (s *Service) saveState(ctx context.Context, states store.ForkSyncStateStore
 	state.GitHubRepoID = item.GitHubRepoID
 	state.InstallationID = task.install.InstallationID
 	state.Authorized = true
-	state.ContentsRead, state.ContentsWrite = forkPermission(s.GitHub.CachedInstallationPermission(state.InstallationID, "contents"))
-	state.PullRequestsRead, state.PullRequestsWrite = forkPermission(s.GitHub.CachedInstallationPermission(state.InstallationID, "pull_requests"))
-	state.WorkflowsRead, state.WorkflowsWrite = forkPermission(s.GitHub.CachedInstallationPermission(state.InstallationID, "workflows"))
 	state.FullName, state.DefaultBranch = task.inventory.FullName, task.inventory.DefaultBranch
 	state.Archived = state.Archived || task.inventory.Archived
+	state.Disabled = state.Disabled || task.inventory.Disabled
 	if details.ID > 0 {
 		state.FullName, state.DefaultBranch, state.Visibility = details.FullName, details.DefaultBranch, details.Visibility
 		state.Archived, state.Disabled = details.Archived, details.Disabled
@@ -569,22 +571,48 @@ func (s *Service) saveState(ctx context.Context, states store.ForkSyncStateStore
 	}
 	now := time.Now().UTC()
 	state.LastCheckedAt = &now
-	state.Status = item.Status
+	state.Status, state.ErrorCode, state.ErrorMessage = item.Status, item.ErrorCode, item.ErrorMessage
 	if item.ForkSHA != "" {
 		state.ForkSHA, state.UpstreamSHA, state.Ahead, state.Behind = item.ForkSHA, item.UpstreamSHA, item.Ahead, item.Behind
 	}
 	if item.Status == "synced" {
 		state.ForkSHA, state.Behind, state.LastSyncedAt = item.AfterSHA, 0, &now
 	}
-	if item.PRNumber > 0 || item.Status == "synced" || item.Status == "already_current" || item.Status == "ahead" {
+	if item.PRNumber > 0 || item.Status == "synced" || item.Status == "already_current" || item.Status == "ahead" || item.ErrorCode == pullRequestsReadRequired {
 		state.PRNumber, state.PRURL = item.PRNumber, item.PRURL
 	}
-	_, err := states.Upsert(ctx, state)
+	s.updatePermissions(&state, true)
+	saved, err := states.Upsert(ctx, state)
+	if err == nil && !saved.Authorized {
+		return errNoAuthorization
+	}
+	return err
+}
+
+func checkInstallation(ctx context.Context, installations store.InstallationStore, expected store.GitHubInstallation) error {
+	current, err := installations.GetByInstallationID(ctx, expected.InstallationID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && (current.ID != expected.ID || current.Suspended == "true")) {
+		return errNoAuthorization
+	}
 	return err
 }
 
 var errNoAuthorization = errors.New("repository not present in an authorized installation")
-var errTokenUnavailable = errors.New("no cached installation token")
+var errTokenUnavailable = errors.New("installation token unavailable")
+var errInventoryUnavailable = errors.New("installation inventory unavailable")
+
+// Clear grants when the repository is unavailable or the current inventory was not verified.
+func (s *Service) updatePermissions(state *store.ForkSyncState, verified bool) {
+	grants := func(permission string) (bool, bool) {
+		if !verified || !state.Authorized || state.Archived || state.Disabled {
+			return false, false
+		}
+		return forkPermission(s.GitHub.CachedInstallationPermission(state.InstallationID, permission))
+	}
+	state.ContentsRead, state.ContentsWrite = grants("contents")
+	state.PullRequestsRead, state.PullRequestsWrite = grants("pull_requests")
+	state.WorkflowsRead, state.WorkflowsWrite = grants("workflows")
+}
 
 func forkPermission(level string) (read, write bool) {
 	return level == "read" || level == "write", level == "write"
@@ -607,6 +635,8 @@ func errorCode(err error) string {
 		return "repository_not_authorized"
 	case errors.Is(err, errTokenUnavailable):
 		return "token_unavailable"
+	case errors.Is(err, errInventoryUnavailable):
+		return "inventory_unavailable"
 	case errors.As(err, &rate):
 		return "github_rate_limited"
 	case errors.As(err, &status):
@@ -619,7 +649,9 @@ func errorCode(err error) string {
 func errorMessage(err error) string {
 	switch errorCode(err) {
 	case "token_unavailable":
-		return "当前没有可用的缓存安装令牌，已跳过只读检查。"
+		return "当前没有可用的 GitHub 安装令牌，无法检查仓库。"
+	case "inventory_unavailable":
+		return "安装清单不可用，无法确认所选仓库是否为已授权的 Fork。"
 	case "github_http_403", "github_http_404":
 		return "GitHub 拒绝访问，仓库、分支或安装授权可能已变更。"
 	case "repository_not_authorized":

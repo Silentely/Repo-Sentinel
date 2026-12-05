@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -563,5 +564,32 @@ func TestInstallationToken_FirstCallerCancelDoesNotBreakOthers(t *testing.T) {
 	}
 	if secondToken != "tok-resilient" {
 		t.Errorf("expected tok-resilient, got %s", secondToken)
+	}
+}
+
+func TestReadInstallationTokenRequiresOnlyContents(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Permissions map[string]string
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if len(body.Permissions) != 1 || body.Permissions["contents"] != "read" {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			return
+		}
+		fmt.Fprint(w, `{"token":"read-only","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":"read","metadata":"read"}}`)
+	}))
+	defer server.Close()
+	client := &AppClient{AppID: 1, BaseURL: server.URL, HTTP: server.Client(),
+		PrivateKeyPEM: string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))}
+	token, err := client.ReadInstallationToken(t.Context(), 1)
+	if err != nil || token != "read-only" || client.CachedReadInstallationToken(1) != token {
+		t.Fatalf("contents-only credential was not accepted and cached: %v", err)
 	}
 }
