@@ -23,6 +23,7 @@ export interface ForkSettings {
 
 export interface ForkRepository {
   github_repo_id: number;
+  installation_id: number;
   full_name: string;
   default_branch: string;
   parent_full_name: string;
@@ -30,6 +31,10 @@ export interface ForkRepository {
   visibility: string;
   archived: boolean;
   disabled: boolean;
+  user_disabled?: boolean;
+  disabled_reason?: string;
+  disabled_at?: string;
+  disabled_previous_strategy?: Strategy;
   authorized: boolean;
   contents_read: boolean;
   contents_write: boolean;
@@ -65,6 +70,7 @@ export interface ForkRun {
   succeeded: number;
   already_current: number;
   skipped: number;
+  disabled?: number;
   cancelled: number;
   failed: number;
   pending_pr: number;
@@ -93,6 +99,7 @@ export interface ForkRunItem {
 }
 
 export interface ForkOverview {
+  disabled: number;
   total: number;
   current: number;
   behind: number;
@@ -159,6 +166,18 @@ export function savePolicy(repositoryIDs: number[], strategy: Strategy, periodMi
   return apiRequest<void>(base + "/repositories/policy", {
     method: "PUT",
     body: JSON.stringify({ repository_ids: repositoryIDs, strategy, period_minutes: periodMinutes }),
+  });
+}
+
+export function setRepositoriesDisabled(repositoryIDs: number[], reason = "") {
+  return apiRequest<{ repository_ids: number[]; disabled: boolean }>(base + "/repositories/disable", {
+    method: "PUT", body: JSON.stringify({ repository_ids: repositoryIDs, reason }),
+  });
+}
+
+export function restoreRepositories(repositoryIDs: number[]) {
+  return apiRequest<{ repository_ids: number[]; disabled: boolean }>(base + "/repositories/restore", {
+    method: "PUT", body: JSON.stringify({ repository_ids: repositoryIDs }),
   });
 }
 

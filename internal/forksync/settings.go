@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/Silentely/Repo-Sentinel/internal/store"
 )
@@ -71,8 +72,11 @@ func LoadSettings(ctx context.Context, data store.SettingsStore) (Settings, erro
 }
 
 type RepositoryPolicy struct {
-	Strategy      Strategy `json:"strategy"`
-	PeriodMinutes int      `json:"period_minutes,omitempty"`
+	Strategy                 Strategy   `json:"strategy"`
+	PeriodMinutes            int        `json:"period_minutes,omitempty"`
+	DisabledReason           string     `json:"disabled_reason,omitempty"`
+	DisabledAt               *time.Time `json:"disabled_at,omitempty"`
+	DisabledPreviousStrategy Strategy   `json:"disabled_previous_strategy,omitempty"`
 }
 
 func (p RepositoryPolicy) Valid() bool {
@@ -99,4 +103,38 @@ func LoadPolicy(ctx context.Context, data store.SettingsStore, config Settings, 
 		policy.PeriodMinutes = config.PeriodMinutes
 	}
 	return policy, nil
+}
+
+// UserDisabled reports an explicit administrator pause, which is independent
+// from the GitHub repository's Disabled snapshot field.
+func (p RepositoryPolicy) UserDisabled() bool {
+	return p.DisabledAt != nil || p.DisabledReason != ""
+}
+
+// Disable preserves the effective strategy so Restore can resume the prior behavior.
+func (p RepositoryPolicy) Disable(reason string, at time.Time) RepositoryPolicy {
+	if !p.UserDisabled() {
+		p.DisabledPreviousStrategy = p.Strategy
+	}
+	p.Strategy = Disabled
+	p.DisabledReason = reason
+	at = at.UTC()
+	p.DisabledAt = &at
+	return p
+}
+
+// Restore resumes a valid saved strategy and falls back to Monitor for corrupt legacy metadata.
+func (p RepositoryPolicy) Restore() RepositoryPolicy {
+	if p.Strategy != Disabled && !p.UserDisabled() {
+		return p
+	}
+	strategy := p.DisabledPreviousStrategy
+	if !strategy.Valid() || strategy == Disabled {
+		strategy = Monitor
+	}
+	p.Strategy = strategy
+	p.DisabledReason = ""
+	p.DisabledAt = nil
+	p.DisabledPreviousStrategy = ""
+	return p
 }

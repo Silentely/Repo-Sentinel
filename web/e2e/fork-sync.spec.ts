@@ -2,6 +2,46 @@ import { expect, test } from "@playwright/test";
 
 import { ensureAuthenticated } from "./helpers";
 
+test("停用和恢复 Fork 后更新仓库状态", async ({ page }) => {
+  await ensureAuthenticated(page);
+  let disabled = false;
+  const emptyPage = { items: [], page: 1, page_size: 20, total: 0 };
+  await page.route("**/api/v1/fork-sync/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/settings")) return route.fulfill({ json: { enabled: false } });
+    if (path.endsWith("/runs")) return route.fulfill({ json: emptyPage });
+    if (path.endsWith("/overview")) return route.fulfill({ json: { disabled: Number(disabled) } });
+    if (path.endsWith("/disable") || path.endsWith("/restore")) {
+      expect(route.request().method()).toBe("PUT");
+      expect(route.request().postDataJSON().repository_ids).toEqual([42]);
+      disabled = path.endsWith("/disable");
+      return route.fulfill({ json: { repository_ids: [42], disabled } });
+    }
+    if (path.endsWith("/repositories")) {
+      return route.fulfill({ json: { ...emptyPage, total: 1, items: [{
+        github_repo_id: 42, full_name: "example/widget", authorized: true,
+        user_disabled: disabled, strategy: disabled ? "disabled" : "pr",
+        status: disabled ? "user_disabled" : "behind",
+      }] } });
+    }
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto("/fork-sync");
+  await page.getByRole("button", { name: "Fork 仓库", exact: true }).click();
+  const row = page.getByRole("row").filter({ hasText: "example/widget" });
+  await row.getByRole("button", { name: "停用", exact: true }).click();
+  await expect(row.getByText("已停用", { exact: true }).first()).toBeVisible();
+  await expect(row.getByRole("button", { name: "检查", exact: true })).toBeDisabled();
+  await row.getByRole("button", { name: "恢复", exact: true }).click();
+  await expect(row.getByText("通过 PR", { exact: true })).toBeVisible();
+  await row.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "批量停用", exact: true }).click();
+  await expect(row.getByRole("button", { name: "恢复", exact: true })).toBeVisible();
+  await row.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "批量恢复", exact: true }).click();
+  await expect(row.getByRole("button", { name: "检查", exact: true })).toBeEnabled();
+});
+
 test("预演选定的 Fork 并在刷新后恢复运行进度", async ({ page }) => {
   await ensureAuthenticated(page);
   let status = "";

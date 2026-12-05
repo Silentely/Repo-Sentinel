@@ -26,6 +26,8 @@ func (s *server) forkSyncRoutes(r chi.Router) {
 		r.Use(s.forkSyncAdminSession, s.csrfMiddleware)
 		r.Put("/settings", s.putForkSyncSettings)
 		r.Put("/repositories/policy", s.putForkSyncPolicy)
+		r.Put("/repositories/disable", s.setForkSyncRepositoriesDisabled)
+		r.Put("/repositories/restore", s.setForkSyncRepositoriesRestored)
 		r.Post("/runs", s.enqueueForkSyncRun)
 		r.Post("/runs/{id}/cancel", s.cancelForkSyncRun)
 		r.Post("/runs/{id}/retry", s.retryForkSyncRun)
@@ -112,7 +114,7 @@ func forkSyncFilter(r *http.Request) store.ListFilter {
 	}
 	return store.ListFilter{
 		Page: min(max(1, page), 100000), PerPage: min(100, size),
-		SearchText: strings.TrimSpace(r.URL.Query().Get("q")), Status: r.URL.Query().Get("status"), Sort: r.URL.Query().Get("sort"),
+		SearchText: strings.TrimSpace(r.URL.Query().Get("q")), Status: strings.TrimSpace(r.URL.Query().Get("status")), Sort: r.URL.Query().Get("sort"),
 	}
 }
 
@@ -136,25 +138,78 @@ func (s *server) listForkSyncRepositories(w http.ResponseWriter, r *http.Request
 		s.writeMappedError(w, r, err)
 		return
 	}
-	states, page, err := data.ForkSyncStates().ListForInstallations(ctx, installationIDs, forkSyncFilter(r))
-	if err != nil {
-		s.writeMappedError(w, r, err)
-		return
-	}
+	filter := forkSyncFilter(r)
+	stateFilter := filter
+	stateFilter.Status = ""
 	type repo struct {
 		store.ForkSyncState
 		forksync.RepositoryPolicy
+		UserDisabled bool `json:"user_disabled"`
 	}
-	rows := make([]repo, 0, len(states))
-	for _, state := range states {
-		policy, err := forksync.LoadPolicy(ctx, data.Settings(), config, state.GitHubRepoID)
+	rows := make([]repo, 0, filter.PerPage)
+	page := store.PageResult{Page: filter.Page, PerPage: filter.PerPage}
+	start := (filter.Page - 1) * filter.PerPage
+	if filter.Status != "" {
+		stateFilter.Page, stateFilter.PerPage = 1, 100
+	}
+	for {
+		states, meta, err := data.ForkSyncStates().ListForInstallations(ctx, installationIDs, stateFilter)
 		if err != nil {
 			s.writeMappedError(w, r, err)
 			return
 		}
-		rows = append(rows, repo{state, policy})
+		for _, state := range states {
+			policy, err := forksync.LoadPolicy(ctx, data.Settings(), config, state.GitHubRepoID)
+			if err != nil {
+				s.writeMappedError(w, r, err)
+				return
+			}
+			state.Status = forkSyncDisplayStatus(state, policy)
+			match := filter.Status == "" || (filter.Status == "user_disabled" && state.Status == "user_disabled") ||
+				(filter.Status == "enabled" && state.Status != "user_disabled" && state.Status != "github_disabled" && state.Status != "archived" && state.Status != "unauthorized") || filter.Status == state.Status
+			if !match {
+				continue
+			}
+			if filter.Status == "" || page.Total >= start && len(rows) < filter.PerPage {
+				rows = append(rows, repo{ForkSyncState: state, RepositoryPolicy: policy, UserDisabled: policy.UserDisabled() || policy.Strategy == forksync.Disabled})
+			}
+			page.Total++
+		}
+		if filter.Status == "" {
+			page.Total = meta.Total
+			break
+		}
+		if len(states) == 0 || stateFilter.Page*meta.PerPage >= meta.Total {
+			break
+		}
+		stateFilter.Page++
 	}
 	forkSyncPage(w, rows, page)
+}
+
+func forkSyncDisplayStatus(state store.ForkSyncState, policy forksync.RepositoryPolicy) string {
+	if policy.UserDisabled() || policy.Strategy == forksync.Disabled {
+		return "user_disabled"
+	}
+	if state.Disabled {
+		return "github_disabled"
+	}
+	if state.Archived {
+		return "archived"
+	}
+	if !state.Authorized {
+		return "unauthorized"
+	}
+	if state.ErrorCode == "github_http_404" {
+		return "upstream_unavailable"
+	}
+	if state.Status == "pending_pr" || state.Status == "conflict" {
+		return "pending_pr"
+	}
+	if state.Status == "failed" {
+		return "sync_failed"
+	}
+	return state.Status
 }
 
 func (s *server) putForkSyncPolicy(w http.ResponseWriter, r *http.Request) {
@@ -165,13 +220,17 @@ func (s *server) putForkSyncPolicy(w http.ResponseWriter, r *http.Request) {
 	if !s.decodeRequestJSON(w, r, &input) {
 		return
 	}
-	if len(input.RepositoryIDs) == 0 || len(input.RepositoryIDs) > 1000 || !input.Valid() {
+	if len(input.RepositoryIDs) == 0 || len(input.RepositoryIDs) > 1000 || !input.Valid() ||
+		input.UserDisabled() || input.DisabledPreviousStrategy != "" {
 		s.writeAPIError(w, r, http.StatusBadRequest, errorCodeValidationFailed, nil)
 		return
 	}
 	session, _ := sessionFromContext(r.Context())
-	raw, _ := json.Marshal(input.RepositoryPolicy)
 	err := s.dependencies.Store.WithTx(r.Context(), func(tx store.Store) error {
+		config, err := forksync.LoadSettings(r.Context(), tx.Settings())
+		if err != nil {
+			return err
+		}
 		for _, id := range input.RepositoryIDs {
 			state, err := tx.ForkSyncStates().Get(r.Context(), id)
 			if err != nil {
@@ -180,6 +239,16 @@ func (s *server) putForkSyncPolicy(w http.ResponseWriter, r *http.Request) {
 			if !installationAllowsForkSync(r.Context(), tx, state.InstallationID) {
 				return store.ErrNotFound
 			}
+			current, err := forksync.LoadPolicy(r.Context(), tx.Settings(), config, id)
+			if err != nil {
+				return err
+			}
+			policy := input.RepositoryPolicy
+			if current.UserDisabled() {
+				policy = current
+				policy.PeriodMinutes = input.PeriodMinutes
+			}
+			raw, _ := json.Marshal(policy)
 			if _, err := tx.Settings().Upsert(r.Context(), store.SystemSetting{
 				Key: forksync.PolicyKey(id), ValueJSON: raw, UpdatedBy: session.AdminID,
 			}); err != nil {
@@ -196,6 +265,70 @@ func (s *server) putForkSyncPolicy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, input.RepositoryPolicy)
 }
 
+func (s *server) setForkSyncRepositoriesDisabled(w http.ResponseWriter, r *http.Request) {
+	s.setForkSyncRepositoriesUserDisabled(w, r, true)
+}
+
+func (s *server) setForkSyncRepositoriesRestored(w http.ResponseWriter, r *http.Request) {
+	s.setForkSyncRepositoriesUserDisabled(w, r, false)
+}
+
+func (s *server) setForkSyncRepositoriesUserDisabled(w http.ResponseWriter, r *http.Request, disabled bool) {
+	var input struct {
+		RepositoryIDs []int64 `json:"repository_ids"`
+		Reason        string  `json:"reason,omitempty"`
+	}
+	if !s.decodeRequestJSON(w, r, &input) {
+		return
+	}
+	if len(input.RepositoryIDs) == 0 || len(input.RepositoryIDs) > 1000 || strings.TrimSpace(input.Reason) != input.Reason || len(input.Reason) > 500 {
+		s.writeAPIError(w, r, http.StatusBadRequest, errorCodeValidationFailed, nil)
+		return
+	}
+	config, err := forksync.LoadSettings(r.Context(), s.dependencies.Store.Settings())
+	if err != nil {
+		s.writeMappedError(w, r, err)
+		return
+	}
+	session, _ := sessionFromContext(r.Context())
+	now := time.Now().UTC()
+	err = s.dependencies.Store.WithTx(r.Context(), func(tx store.Store) error {
+		for _, id := range input.RepositoryIDs {
+			state, err := tx.ForkSyncStates().Get(r.Context(), id)
+			if err != nil {
+				return err
+			}
+			if !installationAllowsForkSync(r.Context(), tx, state.InstallationID) {
+				return store.ErrNotFound
+			}
+			policy, err := forksync.LoadPolicy(r.Context(), tx.Settings(), config, id)
+			if err != nil {
+				return err
+			}
+			if disabled {
+				policy = policy.Disable(input.Reason, now)
+			} else {
+				policy = policy.Restore()
+			}
+			raw, _ := json.Marshal(policy)
+			if _, err := tx.Settings().Upsert(r.Context(), store.SystemSetting{Key: forksync.PolicyKey(id), ValueJSON: raw, UpdatedBy: session.AdminID}); err != nil {
+				return err
+			}
+		}
+		metadata, _ := json.Marshal(map[string]any{"repository_ids": input.RepositoryIDs, "reason": input.Reason})
+		action := "repositories.restore"
+		if disabled {
+			action = "repositories.disable"
+		}
+		return s.forkSyncAudit(r, tx, action, "", metadata)
+	})
+	if err != nil {
+		s.writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"repository_ids": input.RepositoryIDs, "disabled": disabled})
+}
+
 type forkSyncRunView struct {
 	store.ForkSyncRun
 	Total          int                      `json:"total"`
@@ -204,6 +337,7 @@ type forkSyncRunView struct {
 	PendingPR      int                      `json:"pending_pr"`
 	AlreadyCurrent int                      `json:"already_current"`
 	Skipped        int                      `json:"skipped"`
+	Disabled       int                      `json:"disabled"`
 	Cancelled      int                      `json:"cancelled"`
 	Succeeded      int                      `json:"succeeded"`
 	Items          *[]store.ForkSyncRunItem `json:"items,omitempty"`
@@ -217,8 +351,12 @@ func runView(ctx context.Context, runs store.ForkSyncRunStore, run store.ForkSyn
 		if err != nil {
 			return view, err
 		}
-		view.Total = meta.Total
 		for _, item := range items {
+			if forksync.IsUserDisabledItem(item) {
+				view.Disabled++
+				continue
+			}
+			view.Total++
 			if item.Status != "queued" && item.Status != "running" {
 				view.Processed++
 			}
@@ -332,7 +470,7 @@ func (s *server) writeQueuedForkSyncRun(w http.ResponseWriter, r *http.Request, 
 				if err != nil {
 					return err
 				}
-				if policy.Strategy != forksync.Disabled {
+				if !policy.UserDisabled() && policy.Strategy != forksync.Disabled {
 					eligible = append(eligible, id)
 				}
 			}
@@ -341,15 +479,32 @@ func (s *server) writeQueuedForkSyncRun(w http.ResponseWriter, r *http.Request, 
 			}
 			input.RepositoryIDs = eligible
 		} else {
+			settings, err := forksync.LoadSettings(ctx, tx.Settings())
+			if err != nil {
+				return err
+			}
+			eligible := make([]int64, 0, len(input.RepositoryIDs))
 			for _, id := range input.RepositoryIDs {
 				state, err := tx.ForkSyncStates().Get(ctx, id)
 				if err != nil {
 					return err
 				}
+				policy, err := forksync.LoadPolicy(ctx, tx.Settings(), settings, id)
+				if err != nil {
+					return err
+				}
+				if policy.UserDisabled() || policy.Strategy == forksync.Disabled {
+					continue
+				}
 				if !installationAllowsForkSync(ctx, tx, state.InstallationID) {
 					return store.ErrNotFound
 				}
+				eligible = append(eligible, id)
 			}
+			if len(input.RepositoryIDs) > 0 && len(eligible) == 0 {
+				return store.ErrConflict
+			}
+			input.RepositoryIDs = eligible
 		}
 		raw, _ := json.Marshal(input)
 		var err error
@@ -423,7 +578,12 @@ func (s *server) retryForkSyncRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) getForkSyncOverview(w http.ResponseWriter, r *http.Request) {
-	counts := map[string]int{"total": 0, "current": 0, "behind": 0, "diverged": 0, "pending_pr": 0, "failed": 0}
+	counts := map[string]int{"total": 0, "current": 0, "behind": 0, "diverged": 0, "pending_pr": 0, "failed": 0, "disabled": 0}
+	settings, err := forksync.LoadSettings(r.Context(), s.dependencies.Store.Settings())
+	if err != nil {
+		s.writeMappedError(w, r, err)
+		return
+	}
 	installationIDs, err := enabledForkSyncInstallations(r.Context(), s.dependencies.Store)
 	if err != nil {
 		s.writeMappedError(w, r, err)
@@ -437,6 +597,18 @@ func (s *server) getForkSyncOverview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, row := range rows {
+			policy, err := forksync.LoadPolicy(r.Context(), s.dependencies.Store.Settings(), settings, row.GitHubRepoID)
+			if err != nil {
+				s.writeMappedError(w, r, err)
+				return
+			}
+			if policy.UserDisabled() || policy.Strategy == forksync.Disabled {
+				counts["disabled"]++
+				continue
+			}
+			if row.ErrorCode == "github_http_404" {
+				counts["upstream_unavailable"]++
+			}
 			if !row.Authorized {
 				continue
 			}
@@ -477,12 +649,23 @@ func enabledForkSyncRepositories(ctx context.Context, data store.Store) (map[int
 		return nil, err
 	}
 	allowed := make(map[int64]bool)
+	settings, err := forksync.LoadSettings(ctx, data.Settings())
+	if err != nil {
+		return nil, err
+	}
 	for page := 1; ; page++ {
 		states, meta, err := data.ForkSyncStates().ListForInstallations(ctx, installationIDs, store.ListFilter{Page: page, PerPage: 100})
 		if err != nil {
 			return nil, err
 		}
 		for _, state := range states {
+			policy, err := forksync.LoadPolicy(ctx, data.Settings(), settings, state.GitHubRepoID)
+			if err != nil {
+				return nil, err
+			}
+			if policy.UserDisabled() || policy.Strategy == forksync.Disabled {
+				continue
+			}
 			allowed[state.GitHubRepoID] = true
 		}
 		if len(states) == 0 || page*meta.PerPage >= meta.Total {

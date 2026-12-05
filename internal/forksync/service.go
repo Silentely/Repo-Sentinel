@@ -196,7 +196,7 @@ func (s *Service) process(ctx context.Context, run store.ForkSyncRun, config Set
 	}
 	work := make(chan candidate)
 	writeSlot := make(chan struct{}, 1)
-	var processed, failed, skipped atomic.Int64
+	var processed, failed, skipped, disabled atomic.Int64
 	var wg sync.WaitGroup
 	for range min(config.Workers, len(items)) {
 		wg.Go(func() {
@@ -206,17 +206,21 @@ func (s *Service) process(ctx context.Context, run store.ForkSyncRun, config Set
 				elapsed := time.Since(started)
 				metrics.repository.observe(elapsed)
 				n := processed.Add(1)
-				switch item.Status {
-				case "failed":
-					failed.Add(1)
-					metrics.failed.Add(1)
-				case "skipped":
-					skipped.Add(1)
-				case "synced":
-					metrics.synced.Add(1)
-					observeLastSync(time.Now().Unix())
-				case "pending_pr", "conflict":
-					metrics.pendingPR.Add(1)
+				if IsUserDisabledItem(item) {
+					disabled.Add(1)
+				} else {
+					switch item.Status {
+					case "failed":
+						failed.Add(1)
+						metrics.failed.Add(1)
+					case "skipped":
+						skipped.Add(1)
+					case "synced":
+						metrics.synced.Add(1)
+						observeLastSync(time.Now().Unix())
+					case "pending_pr", "conflict":
+						metrics.pendingPR.Add(1)
+					}
 				}
 				s.Logger.Info("fork sync repository finished",
 					"run_id", run.ID, "repository", item.Repository, "upstream", item.ParentFullName,
@@ -236,11 +240,15 @@ func (s *Service) process(ctx context.Context, run store.ForkSyncRun, config Set
 	}
 	close(work)
 	wg.Wait()
+	eligible := int64(len(items)) - disabled.Load()
 	if failures > 0 || failed.Load() > 0 {
-		if failed.Load() == int64(len(items)) || (failures > 0 && failed.Load()+skipped.Load() == int64(len(items))) {
+		if failed.Load() == eligible || (failures > 0 && failed.Load()+skipped.Load() == eligible) {
 			return "failed", nil
 		}
 		return "partial_success", nil
+	}
+	if eligible == 0 {
+		return "skipped", nil
 	}
 	return "completed", nil
 }
@@ -371,6 +379,9 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 		if err != nil {
 			return nil, failures, err
 		}
+		if policy.UserDisabled() || policy.Strategy == Disabled {
+			continue
+		}
 		if scheduled && task.discoveryErr == nil && previous.LastCheckedAt != nil && previous.Authorized &&
 			time.Since(*previous.LastCheckedAt) < time.Duration(policy.PeriodMinutes)*time.Minute {
 			continue
@@ -406,6 +417,9 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 		policy, policyErr := LoadPolicy(ctx, s.Store.Settings(), config, id)
 		if policyErr != nil {
 			return nil, failures, policyErr
+		}
+		if policy.UserDisabled() || policy.Strategy == Disabled {
+			continue
 		}
 		work = append(work, candidate{previous: previous, discoveryErr: err, item: store.ForkSyncRunItem{
 			ID: ulid.Make().String(), GitHubRepoID: id, Repository: previous.FullName,
@@ -451,6 +465,9 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 		if err != nil {
 			return err
 		}
+		if policy.UserDisabled() || policy.Strategy == Disabled {
+			return errRepositorySyncDisabled
+		}
 		if (run.Trigger == "scheduled" && !settings.Enabled) || policy.Strategy != task.policy.Strategy {
 			return errors.New("Fork Sync write policy changed")
 		}
@@ -486,13 +503,32 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 		err = checkRepositoryObservation(repoCtx, s.Store, task)
 	}
 	if err == nil {
+		settings, settingsErr := LoadSettings(repoCtx, s.Store.Settings())
+		if settingsErr != nil {
+			err = settingsErr
+		} else {
+			policy, policyErr := LoadPolicy(repoCtx, s.Store.Settings(), settings, item.GitHubRepoID)
+			if policyErr != nil {
+				err = policyErr
+			} else if policy.UserDisabled() || policy.Strategy == Disabled {
+				err = errRepositorySyncDisabled
+			}
+		}
+	}
+	if err == nil {
 		for attempt := 1; ; attempt++ {
 			item.Attempts = attempt
 			started := time.Now().UTC()
 			outcome = Outcome{}
 			err = waitCooldown(repoCtx)
 			if err == nil {
+				err = checkRepositoryPolicy(repoCtx, s.Store.Settings(), item.GitHubRepoID)
+			}
+			if err == nil {
 				details, err = detail(repoCtx, s.GitHub, task.token, task.inventory)
+			}
+			if err == nil {
+				err = checkRepositoryPolicy(repoCtx, s.Store.Settings(), item.GitHubRepoID)
 			}
 			if err == nil {
 				outcome, err = execute(repoCtx, s.GitHub, task.token, details, task.policy.Strategy, run.Mode, authorize, beforeWrite,
@@ -548,6 +584,8 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 		item.Status, item.ErrorCode, item.ErrorMessage = "failed", errorCode(err), errorMessage(err)
 		if errors.Is(err, context.Canceled) {
 			item.Status = "cancelled"
+		} else if errors.Is(err, errRepositorySyncDisabled) {
+			item.Status, item.ErrorCode, item.ErrorMessage = "skipped", "user_disabled", ""
 		}
 	} else if outcome.Permission != "" {
 		item.ErrorCode, item.ErrorMessage = outcome.Permission, "在 GitHub 批准安装所需的写权限。"
@@ -558,9 +596,15 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 	finalCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stop()
 	finishErr := s.Store.WithTx(finalCtx, func(tx store.Store) error {
+		if item.Status == "failed" && !acquired && errors.Is(checkRepositoryPolicy(finalCtx, tx.Settings(), item.GitHubRepoID), errRepositorySyncDisabled) {
+			item.Status, item.ErrorCode, item.ErrorMessage = "skipped", "user_disabled", ""
+		}
+		if IsUserDisabledItem(item) {
+			return tx.ForkSyncRuns().FinishItem(finalCtx, run.ID, run.ClaimToken, item)
+		}
 		if task.token != "" && item.Status != "cancelled" {
 			authErr := checkRepositoryObservation(finalCtx, tx, task)
-			if authErr == nil && run.Mode != "dry_run" {
+			if authErr == nil && run.Mode != "dry_run" && item.ErrorCode != "user_disabled" {
 				authErr = s.saveState(finalCtx, tx.ForkSyncStates(), task, details, item)
 			}
 			if errors.Is(authErr, errInstallationChanged) {
@@ -584,10 +628,30 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 		item.Status, item.ErrorCode = "failed", "persist_item_failed"
 		return item
 	}
-	if err := s.notifyItem(finalCtx, config, run, task.previous, item, outcome.PRCreated); err != nil {
-		s.Logger.Warn("fork sync notification enqueue failed", "run_id", run.ID, "repository", item.Repository)
+	if item.Status != "skipped" {
+		if err := s.notifyItem(finalCtx, config, run, task.previous, item, outcome.PRCreated); err != nil {
+			s.Logger.Warn("fork sync notification enqueue failed", "run_id", run.ID, "repository", item.Repository)
+		}
 	}
 	return item
+}
+
+var errRepositorySyncDisabled = errors.New("Fork Sync repository disabled by administrator")
+
+func IsUserDisabledItem(item store.ForkSyncRunItem) bool {
+	return item.Status == "skipped" && item.ErrorCode == "user_disabled"
+}
+
+func checkRepositoryPolicy(ctx context.Context, settings store.SettingsStore, id int64) error {
+	config, err := LoadSettings(ctx, settings)
+	if err != nil {
+		return err
+	}
+	policy, err := LoadPolicy(ctx, settings, config, id)
+	if err == nil && (policy.UserDisabled() || policy.Strategy == Disabled) {
+		return errRepositorySyncDisabled
+	}
+	return err
 }
 
 func (s *Service) saveState(ctx context.Context, states store.ForkSyncStateStore, task candidate, details githubx.ForkDetails, item store.ForkSyncRunItem) error {

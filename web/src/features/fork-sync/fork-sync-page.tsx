@@ -15,7 +15,8 @@ const views = [["overview", "总览"], ["repositories", "Fork 仓库"], ["histor
 type View = typeof views[number][0];
 
 function runSummary(run: ForkRun) {
-  return `成功 ${run.succeeded ?? 0} · 已是最新 ${run.already_current ?? 0} · 待审核 ${run.pending_pr ?? 0} · 跳过 ${run.skipped ?? 0} · 失败 ${run.failed ?? 0} · 取消 ${run.cancelled ?? 0}`;
+  const disabled = run.disabled ? ` · 已停用 ${run.disabled}` : "";
+  return `成功 ${run.succeeded ?? 0} · 已是最新 ${run.already_current ?? 0} · 待审核 ${run.pending_pr ?? 0} · 跳过 ${run.skipped ?? 0} · 失败 ${run.failed ?? 0} · 取消 ${run.cancelled ?? 0}${disabled}`;
 }
 
 export function ForkSyncPage() {
@@ -141,7 +142,7 @@ function isActiveRun(run: ForkRun) {
 }
 
 const metrics = [
-  ["total", "Fork 总数"], ["current", "已与上游同步"],
+  ["total", "启用的 Fork"], ["current", "已与上游同步"], ["disabled", "已停用"],
   ["behind", "落后"], ["diverged", "已分歧"], ["pending_pr", "待审核 PR"], ["failed", "失败"],
 ] as const;
 

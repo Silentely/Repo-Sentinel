@@ -52,6 +52,12 @@ func (s *Service) notifyItem(ctx context.Context, config Settings, run store.For
 	if len(alerts) == 0 {
 		return nil
 	}
+	if err := checkRepositoryPolicy(ctx, s.Store.Settings(), item.GitHubRepoID); err != nil {
+		if errors.Is(err, errRepositorySyncDisabled) {
+			return nil
+		}
+		return err
+	}
 	channels, err := s.Store.Channels().List(ctx)
 	if err != nil {
 		return err
@@ -126,17 +132,22 @@ func (s *Service) notifySummary(ctx context.Context, config Settings, run store.
 		return nil
 	}
 	counts := make(map[string]int)
-	var total int
+	var total, scanned int
 	for page := 1; ; page++ {
 		items, result, err := s.Store.ForkSyncRuns().ListItems(ctx, run.ID, store.ListFilter{Page: page, PerPage: 100})
 		if err != nil {
 			return err
 		}
 		for _, item := range items {
+			if IsUserDisabledItem(item) {
+				counts["user_disabled"]++
+				continue
+			}
 			counts[item.Status]++
+			total++
 		}
-		total += len(items)
-		if len(items) == 0 || total >= result.Total {
+		scanned += len(items)
+		if len(items) == 0 || scanned >= result.Total {
 			break
 		}
 	}
@@ -144,6 +155,9 @@ func (s *Service) notifySummary(ctx context.Context, config Settings, run store.
 	body := fmt.Sprintf("<b>%s</b>\n状态 %s · 共 %d 个仓库\n已同步 %d · 已是最新 %d · 输入冲突 %d · 待审核 PR %d\n失败 %d · 跳过 %d · 取消 %d",
 		title, html.EscapeString(status), total, counts["synced"], counts[string(AlreadyCurrent)], counts["conflict"],
 		counts["pending_pr"], counts["failed"], counts["skipped"], counts["cancelled"])
+	if counts["user_disabled"] > 0 {
+		body += fmt.Sprintf(" · 已停用 %d", counts["user_disabled"])
+	}
 	payload := map[string]any{"kind": NotificationKind, "action": "summary", "run_id": run.ID, "status": status, "total": total, "counts": counts}
 	muted, _ := rules.CheckEmergencyMute(ctx, s.Store, "")
 	now := time.Now().UTC()

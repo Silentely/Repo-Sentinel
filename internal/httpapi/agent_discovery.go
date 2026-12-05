@@ -1557,6 +1557,8 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 		{"/settings", "put", "updateForkSyncSettings", "200"},
 		{"/repositories", "get", "listForkSyncRepositories", "200"},
 		{"/repositories/policy", "put", "updateForkSyncPolicy", "200"},
+		{"/repositories/disable", "put", "disableForkSyncRepositories", "200"},
+		{"/repositories/restore", "put", "restoreForkSyncRepositories", "200"},
 		{"/runs", "get", "listForkSyncRuns", "200"},
 		{"/runs", "post", "enqueueForkSyncRun", "202"},
 		{"/runs/{id}", "get", "getForkSyncRun", "200"},
