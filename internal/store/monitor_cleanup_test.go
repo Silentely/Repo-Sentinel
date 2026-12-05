@@ -2,11 +2,11 @@ package store
 
 import (
 	"errors"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/Silentely/Repo-Sentinel/internal/config"
-	"os"
 )
 
 func TestMonitorCleanupRevokedOrganization(t *testing.T) {
@@ -96,6 +96,14 @@ func exerciseMonitorCleanupTransaction(t *testing.T, data Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := data.RepoStatSnapshots().Upsert(ctx, RepoStatSnapshot{
+		RepositoryID: repo.ID, Metric: MetricStargazers, Value: 42, SampleDate: time.Now().UTC().Format("2006-01-02"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if trend, err := data.StarTrend(ctx, 1); err != nil || len(trend) != 1 || trend[0].Total != 42 {
+		t.Fatalf("active organization's star trend: %+v %v", trend, err)
+	}
 	if _, err := data.ForkSyncStates().Upsert(ctx, ForkSyncState{
 		GitHubRepoID: githubID, InstallationID: org.InstallationID, FullName: repo.FullName,
 	}); err != nil {
@@ -117,7 +125,9 @@ func exerciseMonitorCleanupTransaction(t *testing.T, data Store) {
 		{ID: "ordinary-event", EventID: &ordinary.ID},
 		{ID: "ordinary-json", BodyJSON: map[string]any{"repository_id": repo.ID, "kind": WorkItemKindPR}},
 		{ID: "scoped-report", BodyJSON: map[string]any{"digest": true, "monitor_digest_repositories": map[string]string{repo.ID: org.ID}}},
+		{ID: "other-installation-report", BodyJSON: map[string]any{"digest": true, "monitor_digest_repositories": map[string]string{repo.ID: "other-installation"}}},
 		{ID: "legacy-report", BodyJSON: map[string]any{"report": "weekly"}},
+		{ID: "legacy-digest", BodyJSON: map[string]any{"digest": true}},
 		{ID: "legacy-name", BodyJSON: map[string]any{"repository": repo.FullName}},
 		{ID: "fork-event", EventID: &fork.ID, BodyJSON: map[string]any{"repository_id": repo.ID}},
 		{ID: "fork-json", BodyJSON: map[string]any{"repository_id": repo.ID, "kind": ForkSyncKind}},
@@ -130,7 +140,7 @@ func exerciseMonitorCleanupTransaction(t *testing.T, data Store) {
 	preview := func(mode MonitorCleanupMode) MonitorCleanupPreview {
 		t.Helper()
 		p, err := data.Repositories().PreviewMonitorCleanup(ctx, org.InstallationID, mode)
-		if err != nil || p.Counts["repositories"] != 1 || p.Counts["events"] != 1 || p.Counts["outbox"] != 5 {
+		if err != nil || p.Counts["repositories"] != 1 || p.Counts["events"] != 1 || p.Counts["outbox"] != 4 {
 			t.Fatalf("preview: %+v, %v", p, err)
 		}
 		return p
@@ -157,13 +167,32 @@ func exerciseMonitorCleanupTransaction(t *testing.T, data Store) {
 		}
 	}
 	stop := preview(MonitorCleanupStop)
+	queued := make(chan struct{})
+	resume := make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		close(queued)
+		select {
+		case <-resume:
+		case <-ctx.Done():
+			result <- ctx.Err()
+			return
+		}
+		result <- WithMonitorRepository(ctx, data, repo, started, func(Store) error {
+			return errors.New("stale monitoring task reached its write callback")
+		})
+	}()
+	<-queued
 	if err := data.Repositories().ApplyMonitorCleanup(ctx, org.InstallationID, stop.Mode, stop.Confirmation); err != nil {
 		t.Fatal(err)
 	}
 	if stats, err := data.Dashboard(ctx); err != nil || stats.ReposBaseline != 0 {
 		t.Fatalf("disabled organization counted in dashboard: %+v %v", stats, err)
 	}
-	if got, err := data.Outbox().CountByStatus(ctx, OutboxCancelled); err != nil || got != 5 {
+	if trend, err := data.StarTrend(ctx, 1); err != nil || len(trend) != 0 {
+		t.Fatalf("disabled organization counted in star trend: %+v %v", trend, err)
+	}
+	if got, err := data.Outbox().CountByStatus(ctx, OutboxCancelled); err != nil || got != 4 {
 		t.Fatalf("cancelled outbox: %d, %v", got, err)
 	}
 	if active, err := data.Outbox().HasActiveClaim(ctx, "ordinary-json", "waiting"); err != nil || active {
@@ -176,10 +205,8 @@ func exerciseMonitorCleanupTransaction(t *testing.T, data Store) {
 	if err := data.Installations().SetModuleScope(ctx, org.InstallationID, true, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := WithMonitorRepository(ctx, data, repo, started, func(Store) error {
-		t.Fatal("stale monitoring task reached its write callback")
-		return nil
-	}); !errors.Is(err, ErrConflict) {
+	close(resume)
+	if err := <-result; !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale monitor write: %v", err)
 	}
 
@@ -211,8 +238,11 @@ func exerciseMonitorCleanupTransaction(t *testing.T, data Store) {
 	if _, err := data.ForkSyncStates().Get(ctx, githubID); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := data.Outbox().CountByStatus(ctx, OutboxPending); err != nil || got != 2 {
-		t.Fatalf("preserved fork outbox: %d, %v", got, err)
+	if got, err := data.Outbox().CountByStatus(ctx, OutboxPending); err != nil || got != 5 {
+		t.Fatalf("preserved fork and unassociated outbox: %d, %v", got, err)
+	}
+	if got, err := data.Outbox().CountByStatus(ctx, OutboxCancelled); err != nil || got != 3 {
+		t.Fatalf("preserved cancellation records: %d, %v", got, err)
 	}
 }
 

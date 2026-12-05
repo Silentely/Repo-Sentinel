@@ -730,9 +730,10 @@ func TestHandleStarTrend(t *testing.T) {
 	ctx := t.Context()
 
 	// 造一个活跃仓 + 两条快照（08-02 缺，聚合应向前补值）。
+	binding := createMonitoringTestInstallation(t, fixture.store)
 	if _, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-trend-1", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "o", Name: "a", FullName: "o/a", StarsEnabled: true, WatchesEnabled: true,
+		InstallationID: &binding, Owner: "o", Name: "a", FullName: "o/a", StarsEnabled: true, WatchesEnabled: true,
 	}); err != nil {
 		t.Fatal(err)
 	}

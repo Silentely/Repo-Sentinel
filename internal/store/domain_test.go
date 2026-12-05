@@ -157,7 +157,7 @@ func TestStarTrendForwardFillAndSum(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
 	mkRepo := func(id, full string) string {
-		if _, err := st.Repositories().Upsert(ctx, Repository{ID: id, Type: RepositoryTypeInstallation,
+		if _, err := st.Repositories().Upsert(ctx, Repository{ID: id, Type: RepositoryTypeExternal,
 			SyncStatus: SyncStatusActive, Owner: "o", Name: full, FullName: "o/" + full,
 			StarsEnabled: true, WatchesEnabled: true}); err != nil {
 			t.Fatal(err)
@@ -252,7 +252,7 @@ func TestStarTrendWindowSeedsBeforeRange(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
 	mkRepo := func(id, full string) string {
-		if _, err := st.Repositories().Upsert(ctx, Repository{ID: id, Type: RepositoryTypeInstallation,
+		if _, err := st.Repositories().Upsert(ctx, Repository{ID: id, Type: RepositoryTypeExternal,
 			SyncStatus: SyncStatusActive, Owner: "o", Name: full, FullName: "o/" + full,
 			StarsEnabled: true, WatchesEnabled: true}); err != nil {
 			t.Fatal(err)
@@ -313,7 +313,7 @@ func TestStarTrendWindowSeedsBeforeRange(t *testing.T) {
 func TestStarTrendWindowSeedAndInRangeMerge(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
-	if _, err := st.Repositories().Upsert(ctx, Repository{ID: "repo-mix", Type: RepositoryTypeInstallation,
+	if _, err := st.Repositories().Upsert(ctx, Repository{ID: "repo-mix", Type: RepositoryTypeExternal,
 		SyncStatus: SyncStatusActive, Owner: "o", Name: "mix", FullName: "o/mix",
 		StarsEnabled: true, WatchesEnabled: true}); err != nil {
 		t.Fatal(err)

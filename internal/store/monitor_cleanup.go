@@ -258,8 +258,7 @@ func planRepositoryCleanup(ctx context.Context, client *entclient.Client, ids []
 	}
 	deletableOutbox := outbox
 	if preserveForkSync {
-		deletableOutbox = notificationoutbox.And(outbox, notificationoutbox.StatusNEQ(OutboxSent),
-			notificationoutbox.Or(notificationoutbox.StatusNEQ(OutboxCancelled), notificationoutbox.ClaimTokenIsNil()))
+		deletableOutbox = notificationoutbox.And(outbox, notificationoutbox.StatusNotIn(OutboxSent, OutboxCancelled))
 	}
 	settings := systemsetting.KeyIn(keys...)
 	workflows := workflowrun.RepositoryIDIn(ids...)
@@ -301,17 +300,6 @@ func monitorOutboxScope(scope predicate.Event, ids []string, items predicate.Wor
 				b.WriteString(" IN (").Join(workIDs).WriteString(")")
 			}),
 		)
-		// Legacy reports lack scope metadata. Their rendered text cannot be
-		// selectively redacted, so cleanup also cancels these ordinary reports.
-		association = entsql.Or(association, entsql.P(func(b *entsql.Builder) {
-			b.WriteString("(")
-			writeField(b, "monitor_digest_repositories")
-			b.WriteString(" IS NULL AND (")
-			writeField(b, "digest")
-			b.WriteString(" = ").Arg("true").WriteString(" OR ")
-			writeField(b, "report")
-			b.WriteString(" IN (").Arg("weekly").WriteString(", ").Arg("monthly").WriteString(")))")
-		}))
 		if len(ids) > 0 {
 			repos := entsql.Table(repository.Table)
 			relevant := entsql.Select(repos.C(repository.FieldID)).From(repos)
@@ -319,7 +307,8 @@ func monitorOutboxScope(scope predicate.Event, ids []string, items predicate.Wor
 			relevant.Where(entsql.P(func(b *entsql.Builder) {
 				b.WriteString("(")
 				b.Ident(out.C(notificationoutbox.FieldBodyJSON)).WriteString(" -> 'monitor_digest_repositories'")
-				b.WriteString(") ->> ").Ident(repos.C(repository.FieldID)).WriteString(" IS NOT NULL")
+				b.WriteString(") ->> ").Ident(repos.C(repository.FieldID)).
+					WriteString(" = ").Ident(repos.C(repository.FieldInstallationID))
 			}))
 			association = entsql.Or(association, entsql.Exists(relevant))
 			names := entsql.Select(repos.C(repository.FieldFullName)).From(repos)

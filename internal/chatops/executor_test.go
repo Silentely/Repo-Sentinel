@@ -1,12 +1,17 @@
 package chatops
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Silentely/Repo-Sentinel/internal/githubx"
 	"github.com/Silentely/Repo-Sentinel/internal/store"
@@ -16,9 +21,16 @@ func TestExecutor_PRComment(t *testing.T) {
 	st := newTestStore(t)
 	ctx := t.Context()
 
-	// Seed repository
+	installation, err := st.Installations().Upsert(ctx, store.GitHubInstallation{
+		InstallationID: 42, AccountType: "User",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	repo, err := st.Repositories().Upsert(ctx, store.Repository{
 		ID:             "repo-pr-1",
+		Type:           store.RepositoryTypeInstallation,
+		InstallationID: &installation.ID,
 		FullName:       "octocat/hello-world",
 		MonitorEnabled: true,
 	})
@@ -30,6 +42,11 @@ func TestExecutor_PRComment(t *testing.T) {
 	var receivedBody string
 	var receivedPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/app/installations/42/access_tokens" {
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"token": "test-token", "expires_at": time.Now().Add(time.Hour)})
+			return
+		}
 		if r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/comments") {
 			commentRequests++
 			receivedPath = r.URL.Path
@@ -45,7 +62,15 @@ func TestExecutor_PRComment(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
 	client := &githubx.AppClient{
+		AppID: 1,
+		PrivateKeyPEM: string(pem.EncodeToMemory(&pem.Block{
+			Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key),
+		})),
 		HTTP:    srv.Client(),
 		BaseURL: srv.URL,
 	}
@@ -139,6 +164,23 @@ func TestExecutor_PRComment(t *testing.T) {
 	}
 	if len(receivedBody) != 2000 {
 		t.Fatalf("expected received body to be trimmed to 2000 chars, got length: %d", len(receivedBody))
+	}
+}
+
+func TestExecutorDeniesMissingInstallation(t *testing.T) {
+	data := newTestStore(t)
+	repo, err := data.Repositories().Upsert(t.Context(), store.Repository{
+		Type: store.RepositoryTypeExternal, FullName: "octocat/external",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor := &GitHubChatOpsExecutor{Store: data, Client: &githubx.AppClient{}}
+	outcome, err := executor.ExecuteWithOutcome(t.Context(), ActionData{
+		RepoID: repo.ID, Action: "pr_comment", IssueNumber: 1, Payload: "test",
+	})
+	if err == nil || outcome.Status != StatusGuardrailDenied {
+		t.Fatalf("missing installation must deny the action: %+v, %v", outcome, err)
 	}
 }
 

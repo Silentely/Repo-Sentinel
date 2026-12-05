@@ -16,7 +16,7 @@ import (
 // RepositoryInMonitorScope checks the installation binding, including legacy numeric IDs.
 func RepositoryInMonitorScope(ctx context.Context, installations InstallationStore, repo Repository) bool {
 	if repo.InstallationID == nil || strings.TrimSpace(*repo.InstallationID) == "" {
-		return true
+		return repo.Type != RepositoryTypeInstallation
 	}
 	raw := strings.TrimSpace(*repo.InstallationID)
 	var installation GitHubInstallation
@@ -47,6 +47,7 @@ func (s *installationStore) Upsert(ctx context.Context, in GitHubInstallation) (
 			return GitHubInstallation{}, ErrNotFound
 		}
 		entity, err := s.client.GitHubInstallation.UpdateOneID(existing.ID).
+			Where(githubinstallation.RevokedEQ(false)).
 			SetAccountID(max(existing.AccountID, in.AccountID)).
 			SetAccountLogin(in.AccountLogin).
 			SetAccountType(in.AccountType).
@@ -85,9 +86,10 @@ func (s *installationStore) Upsert(ctx context.Context, in GitHubInstallation) (
 			if prior.InstallationID > in.InstallationID {
 				return GitHubInstallation{}, ErrNotFound
 			}
-			// A previously saved Fork Sync choice follows the account. Organizations
-			// require a fresh opt-in to ordinary monitoring after reinstallation.
-			monitor, fork = !organization && prior.MonitorEnabled, prior.ForkSyncEnabled
+			// An organization must confirm both module choices for the new grant.
+			// The prior installation and repository policies remain available locally.
+			monitor = !organization && prior.MonitorEnabled
+			fork = !organization && prior.ForkSyncEnabled
 			if err := revokeInstallation(ctx, tx, prior.InstallationID); err != nil {
 				return GitHubInstallation{}, err
 			}
@@ -191,24 +193,18 @@ func (s *installationStore) SetModuleScope(ctx context.Context, id int64, monito
 	if err != nil {
 		return mapStoreError(err)
 	}
-	scope := githubinstallation.IDEQ(row.ID)
-	if row.AccountID != 0 {
-		scope = githubinstallation.AccountIDEQ(row.AccountID)
-	}
-	if _, err := tx.GitHubInstallation.Update().Where(scope).
-		SetMonitorEnabled(monitor).SetForkSyncEnabled(fork).Save(ctx); err != nil {
+	scope := githubinstallation.And(githubinstallation.IDEQ(row.ID), githubinstallation.RevokedEQ(false))
+	updated, err := tx.GitHubInstallation.Update().Where(scope).
+		SetMonitorEnabled(monitor).SetForkSyncEnabled(fork).Save(ctx)
+	if err != nil {
 		return mapStoreError(err)
 	}
+	if updated == 0 {
+		return ErrNotFound
+	}
 	if !monitor {
-		matches, err := tx.GitHubInstallation.Query().Where(scope).Select(githubinstallation.FieldInstallationID).All(ctx)
-		if err != nil {
-			return mapStoreError(err)
-		}
-		now := time.Now().UTC()
-		for _, match := range matches {
-			if err := writeMonitorFence(ctx, tx.Client(), match.InstallationID, now); err != nil {
-				return err
-			}
+		if err := writeMonitorFence(ctx, tx.Client(), id, time.Now().UTC()); err != nil {
+			return err
 		}
 	}
 	if err := tx.Commit(); err != nil {

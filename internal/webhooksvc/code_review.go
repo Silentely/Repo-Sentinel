@@ -347,6 +347,9 @@ func (s *Service) runPRReview(ctx context.Context, req prReviewRequest) (*ai.Cod
 
 	var diff string
 	if s.GitHub != nil {
+		if err := s.checkReviewScope(ctx, req); err != nil {
+			return nil, err
+		}
 		d, err := s.GitHub.GetPRDiff(ctx, token, req.owner, req.repo, req.prNum)
 		if err != nil {
 			return nil, fmt.Errorf("get pr diff: %w", err)

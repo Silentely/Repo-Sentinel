@@ -171,7 +171,9 @@ func (s *storeImpl) StarTrend(ctx context.Context, days int) ([]StarTrendPoint, 
 	rc := s.effectiveReadClient()
 	repoIDs, err := rc.Repository.Query().
 		Where(
+			visibleMonitorRepository,
 			repository.IsArchivedEQ(false),
+			repository.SyncStatusNotIn(SyncStatusArchived, SyncStatusUnavailable),
 			repository.MonitorEnabledEQ(true),
 			repository.StarsEnabledEQ(true),
 		).

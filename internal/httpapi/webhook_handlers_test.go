@@ -588,7 +588,7 @@ func TestWebhook规则评估失败标记rule_failed(t *testing.T) {
 	ctx := context.Background()
 	// 预置 active 仓库：否则 webhook 新建的 baseline 仓库会抑制实时通知，走不到规则评估。
 	if _, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
-		ID: "repo-wh-rule", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
+		ID: "repo-wh-rule", Type: store.RepositoryTypeExternal, SyncStatus: store.SyncStatusActive,
 		Owner: "acme", Name: "app", FullName: "acme/app",
 		MonitorEnabled: true, IssuesEnabled: true,
 	}); err != nil {

@@ -553,6 +553,7 @@ index 1111111..2222222 100644
 	if llmCalls.Load() != 1 {
 		t.Fatalf("expected 1 LLM call after force, got %d", llmCalls.Load())
 	}
+	waitForCounter(t, commentCalls, 1)
 	if commentCalls.Load() != 1 {
 		t.Fatalf("expected 1 comment after force, got %d", commentCalls.Load())
 	}

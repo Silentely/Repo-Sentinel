@@ -63,7 +63,8 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 			Err:     fmt.Errorf("load repository: %w", err),
 		}, fmt.Errorf("load repository: %w", err)
 	}
-	if !store.RepositoryInMonitorScope(ctx, e.Store.Installations(), repo) {
+	if repo.InstallationID == nil || strings.TrimSpace(*repo.InstallationID) == "" ||
+		!store.RepositoryInMonitorScope(ctx, e.Store.Installations(), repo) {
 		err := errors.New("installation monitor scope disabled or unavailable")
 		return &Outcome{Status: StatusGuardrailDenied, Action: action.Action, Message: "目标安装未启用仓库值守", Err: err}, err
 	}

@@ -483,6 +483,9 @@ func TestGitHubChatOpsExecutor_CompositeActionHandling(t *testing.T) {
 	var closeCalls int
 
 	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveChatOpsTestToken(w, r) {
+			return
+		}
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/labels") && r.Method == http.MethodPost:
 			labelCalls++
@@ -508,6 +511,7 @@ func TestGitHubChatOpsExecutor_CompositeActionHandling(t *testing.T) {
 	defer mockServer.Close()
 
 	ghClient := githubx.NewAppClient(1, "")
+	ghClient.PrivateKeyPEM = generateTestRSAKey(t)
 	ghClient.BaseURL = mockServer.URL
 	ghClient.HTTP = mockServer.Client()
 
@@ -515,7 +519,9 @@ func TestGitHubChatOpsExecutor_CompositeActionHandling(t *testing.T) {
 		githubClient: ghClient,
 	})
 
+	binding := createMonitoringTestInstallation(t, fixture.store)
 	repo, err := fixture.store.Repositories().Upsert(t.Context(), store.Repository{
+		Type: store.RepositoryTypeInstallation, InstallationID: &binding,
 		ID:             ulid.Make().String(),
 		Owner:          "acme",
 		Name:           "repo-composite",

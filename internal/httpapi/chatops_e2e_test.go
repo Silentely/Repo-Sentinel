@@ -19,6 +19,26 @@ import (
 	"github.com/oklog/ulid/v2"
 )
 
+func createMonitoringTestInstallation(t *testing.T, data store.Store) string {
+	t.Helper()
+	installation, err := data.Installations().Upsert(t.Context(), store.GitHubInstallation{
+		InstallationID: 42, AccountType: "User",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return installation.ID
+}
+
+func serveChatOpsTestToken(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodPost || r.URL.Path != "/app/installations/42/access_tokens" {
+		return false
+	}
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]any{"token": "test-token", "expires_at": time.Now().Add(time.Hour)})
+	return true
+}
+
 // TestChatOpsE2E 端到端测试：
 // 1. Actions 失败事件触发规则引擎，成功在 Outbox 的 BodyJSON 中附带 chatops_token；
 // 2. 模拟 Telegram / Feishu 触发回调，核销 Token 并调用 GitHub Rerun API；
@@ -28,6 +48,9 @@ func TestChatOpsE2E(t *testing.T) {
 	// 4. 模拟 GitHub API 收到 Rerun 请求并打桩
 	var rerunCallCount int64
 	mockGitHubServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveChatOpsTestToken(w, r) {
+			return
+		}
 		if r.URL.Path == "/repos/acme/sentinel-repo/actions/runs/987654/rerun" || r.URL.Path == "/repos/acme/sentinel-repo/actions/runs/987655/rerun" {
 			atomic.AddInt64(&rerunCallCount, 1)
 			w.WriteHeader(http.StatusCreated)
@@ -38,6 +61,7 @@ func TestChatOpsE2E(t *testing.T) {
 	defer mockGitHubServer.Close()
 
 	ghClient := githubx.NewAppClient(1, "")
+	ghClient.PrivateKeyPEM = generateTestRSAKey(t)
 	ghClient.BaseURL = mockGitHubServer.URL
 	ghClient.HTTP = mockGitHubServer.Client()
 
@@ -47,7 +71,9 @@ func TestChatOpsE2E(t *testing.T) {
 	})
 
 	// 1. 注册仓库与通知渠道
+	binding := createMonitoringTestInstallation(t, fixture.store)
 	repo, err := fixture.store.Repositories().Upsert(t.Context(), store.Repository{
+		Type: store.RepositoryTypeInstallation, InstallationID: &binding,
 		ID:             ulid.Make().String(),
 		Owner:          "acme",
 		Name:           "sentinel-repo",
@@ -232,6 +258,9 @@ func TestChatOps_IssueActions_E2E(t *testing.T) {
 	)
 
 	mockGitHubServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveChatOpsTestToken(w, r) {
+			return
+		}
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/sentinel-repo/issues/42/comments":
 			var body map[string]string
@@ -315,6 +344,7 @@ func TestChatOps_IssueActions_E2E(t *testing.T) {
 	defer mockGitHubServer.Close()
 
 	ghClient := githubx.NewAppClient(1, "")
+	ghClient.PrivateKeyPEM = generateTestRSAKey(t)
 	ghClient.BaseURL = mockGitHubServer.URL
 	ghClient.HTTP = mockGitHubServer.Client()
 
@@ -323,7 +353,9 @@ func TestChatOps_IssueActions_E2E(t *testing.T) {
 		chatOpsConfig: config.ChatOpsConfig{AllowUnverifiedCallbacks: true, AllowEmptyOperatorWhitelist: true},
 	})
 
+	binding := createMonitoringTestInstallation(t, fixture.store)
 	repo, err := fixture.store.Repositories().Upsert(t.Context(), store.Repository{
+		Type: store.RepositoryTypeInstallation, InstallationID: &binding,
 		ID:             ulid.Make().String(),
 		Owner:          "acme",
 		Name:           "sentinel-repo",
