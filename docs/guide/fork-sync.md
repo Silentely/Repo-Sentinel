@@ -18,13 +18,40 @@
 | Metadata · Read | 识别安装范围、Fork、直接上游和默认分支。 |
 | Contents · Read & Write | 检查提交和分支使用 Read，Direct 更新 Ref 需要 Write。 |
 | Pull requests · Read & Write | 查找现有同步 PR 使用 Read，创建需要 Write。 |
-| Workflows · 可选 Write | Direct 涉及 GitHub Actions 工作流变更时授予。 |
+| Workflows · 可选 Write | Direct 快进包含 `.github/workflows/` 变更时需要；对应写令牌也会请求 Contents · Write。 |
 
-手动检查和预演只需要 Contents 读取权限。冷启动时可向 GitHub 签发临时只读安装令牌来读取实时清单，预演只读取仓库、分支和提交。若同步时 GitHub 拒绝读取关联 PR，历史仍保留已检查的分支差异，并将关联 PR 标记为待确认，暂停该仓的 PR 创建。
+手动检查和预演只需要 Contents 读取权限（GitHub App 的 Metadata 读取权限始终必需）。冷启动时可向 GitHub 签发临时只读安装令牌来读取实时清单，预演只读取仓库、分支和提交。若同步时 GitHub 拒绝读取关联 PR，历史仍保留已检查的分支差异，并将关联 PR 标记为待确认，暂停该仓的 PR 创建。
 
 在 GitHub App 设置的 **Permissions & events** 调整所需仓库权限。对于已有安装，请仓库或组织的安装管理员打开 GitHub App 安装设置，审核并批准待处理的新增权限，再确认目标 Fork 在安装范围内。权限批准前可继续使用只读监控。GitHub App 无需 Administration 权限。
 
-真实 GitHub 私有仓库的跨 Fork PR、分支保护与 Rulesets，以及各项写权限的组合尚未在真实环境验证。启用写入前，请在明确授权的测试仓核对此类场景和所用组织设置。
+## 真实 GitHub 验收清单
+
+自动化测试覆盖了权限令牌请求、同步 PR 查找与创建、分支检查和撤权竞态；它们使用模拟 GitHub API，不能替代真实 GitHub App 安装验证。首次启用写入前，在专用测试 Fork 上逐项执行下列检查。保持定时同步关闭，每次只测试一个仓库，并记录 App 权限、安装范围、策略、历史运行结果和 GitHub 实际变化。
+
+### 验证只读权限
+
+- [ ] 只授予 Metadata · Read 与 Contents · Read，并确保 Fork 在 App 安装范围内。执行 **检查** 和 **预演**，确认能发现 Fork、读取直接 Parent 与默认分支、比较 SHA；GitHub 上没有新增 PR 或分支更新。
+- [ ] 分别测试 Fork 不在安装范围、App 安装被暂停或 Parent 不可读取的情况。确认运行历史显示失败或未授权，且不会尝试写入。
+- [ ] 从安装范围移除 Fork 或卸载 App 后再次运行。确认仓库被标记为未授权、显示的权限被清除；若在运行期间撤权或改绑安装，确认旧授权不会导致后续写入。
+
+### 验证 Direct 权限与分支规则
+
+- [ ] 对无保护、无 Rulesets、仅有上游提交的测试分支设置 `Direct`。授予 Contents · Write 并手动同步，确认 Fork 默认分支快进到检查时的 Parent SHA，历史中的前后 SHA 与 GitHub 一致。
+- [ ] 在专用提交中加入 `.github/workflows/` 文件变更，确认 Direct 需要 Workflows · Write；按实现同时授予 Contents · Write。暂时撤掉任一权限，确认 Fork 分支不变；若 Pull requests · Write 已批准，预期系统可能回退为创建 PR。要单独核对权限不足结果时，同时撤掉 Pull requests · Write。
+- [ ] 分别在 Fork 默认分支启用分支保护和适用的仓库或组织 Rulesets，再执行 `Direct`。确认系统不直接更新分支，而转入 PR 流程；检查规则不可读取时也确认没有发生 Ref 更新。
+- [ ] 移除 Contents · Write 或 Workflows · Write 后重试对应场景，确认目标分支没有被部分更新；若 PR 写权限仍可用，确认回退行为符合预期。
+
+### 验证跨 Fork PR 权限和行为
+
+- [ ] 对上游与 Fork 位于不同所有者的仓库设置 `PR`，授予 Contents · Read、Pull requests · Read & Write。执行同步，确认 PR 的 base 是 Fork 默认分支，head 是直接 Parent 默认分支，且没有直接更新 Ref。
+- [ ] 若测试环境可用，再覆盖 Parent 与 Fork 同属一个所有者的场景，确认 PR 的 head 仓库和分支仍指向 Parent。
+- [ ] 保持 Pull requests · Read，移除 Pull requests · Write。确认系统可识别已有 PR，但在没有匹配 PR 时不会创建新 PR，并在历史中报告写权限不足。
+- [ ] 移除 Pull requests · Read，测试 GitHub 返回 403 或 404 的情况。确认历史保留分支差异，将关联 PR 标为待确认，并暂停创建，避免因无法查重而产生重复 PR。
+- [ ] 预先创建 base/head 仓库 ID 与分支都匹配的开放 PR，再运行同步。确认系统复用该 PR，不创建重复项。
+- [ ] 对 RepoSentinel 创建的同步 PR 手动修改正文，再运行同步。确认人工编辑的正文不会被自动覆盖；未被人工修改的自动生成内容可随新 SHA 更新。
+- [ ] 分别测试 Fork 落后于 Parent、Fork 与 Parent 分歧、PR 有冲突的情况。确认落后或分歧时按策略创建待审核 PR；冲突状态与 PR 链接出现在历史中，管理员可在 GitHub 完成审核与合并。
+
+测试完成后，核对所有运行历史与 GitHub 分支、PR 状态；关闭测试用的自动同步，按需关闭或删除测试 PR，并将测试仓恢复到原有权限和分支状态。未覆盖的 GitHub 组织策略、仓库可见性或权限组合应继续保持 `Monitor`，直到在对应环境完成验证。
 
 ## 配置参考
 

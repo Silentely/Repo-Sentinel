@@ -29,6 +29,7 @@ RepoSentinel 面向**单用户私有部署**，集中值守 GitHub 仓库：
 | 免打扰时段 | 渠道级静默时段（HH:MM 起止 + IANA 时区，默认 22:00–08:00 UTC），静默期内常规事件延迟到恢复时刻投递；Secret Scanning、Critical/High 级 Code Scanning 与 Dependabot 告警固定穿透即时送达 |
 | 全局功能模块 | Issues / PR / Actions / 安全告警 / Star / Watch / Star Release：关闭后停止采集、对账与实时/摘要通知；Issues/PR/Actions/安全告警关闭同时隐藏侧栏入口，Star 关闭同时隐藏仪表盘 Star 增长面板；仓库级开关在全局关闭时禁用 |
 | Star Release 追踪 | 匿名枚举指定用户公开 star 仓库（自动排除 fork/archived），ETag 条件请求轮询各仓最新 Release；新版本实时通知，可配 AI 中文总结；500 追踪上限、双周期可配置、unstar 自动停用、独立 `/starred-releases` 管理页 |
+| Fork Sync 上游同步 | 通过 GitHub App 安装发现已授权 Fork，检查与直接上游的差异；按仓库策略只读监控、安全快进或创建待审核 PR，并提供预演、运行历史与定时同步 |
 | 仓库重命名与转移自愈 | GitHub 仓库发生重命名（`repository.renamed`）或转移时，自动基于全局不可变 Repo ID 匹配并更新 `full_name` 与元数据，绝不丢失历史数据或产生孤儿记录 |
 | 自有仓 Release 实时捕获 | 支持自有监控仓的 `release.published` Webhook 实时采集与状态指纹去重（过滤草稿），与 Star Release 形成互补 |
 | 对账补偿通知管道 | 6h 周期对账或手动触发发现漏捕事件时，受控出站重走聚合器（60s 窗口合并与降级，单轮限额 10 条），阻断静默丢事件 |

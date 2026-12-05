@@ -50,6 +50,7 @@ RepoSentinel 用于集中监控 GitHub 仓库的 Issue、Pull Request、Actions 
 |------|------|
 | [管理员与 Session](guide/administrator.md) | 初始化、登录、改密、CLI 重置 |
 | [健康检查与版本](guide/health-and-version.md) | live/ready、版本 API |
+| [Fork Sync 上游同步](guide/fork-sync.md) | Fork 发现、策略、权限与运维迁移 |
 
 ### 部署
 
