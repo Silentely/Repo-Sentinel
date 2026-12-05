@@ -62,6 +62,7 @@ type Store interface {
 	Repositories() RepositoryStore
 	ForkSyncStates() ForkSyncStateStore
 	ForkSyncRuns() ForkSyncRunStore
+	ForkSyncBranchMappings() ForkSyncBranchMappingStore
 	WebhookDeliveries() WebhookDeliveryStore
 	WorkItems() WorkItemStore
 	WorkflowRuns() WorkflowRunStore

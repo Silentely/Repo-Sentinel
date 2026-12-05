@@ -157,6 +157,43 @@ var (
 			},
 		},
 	}
+	// ForkSyncBranchMappingsColumns holds the columns for the "fork_sync_branch_mappings" table.
+	ForkSyncBranchMappingsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString},
+		{Name: "installation_id", Type: field.TypeInt64},
+		{Name: "github_repo_id", Type: field.TypeInt64},
+		{Name: "source_branch", Type: field.TypeString},
+		{Name: "target_branch", Type: field.TypeString},
+		{Name: "enabled", Type: field.TypeBool, Default: true},
+		{Name: "strategy", Type: field.TypeString, Default: ""},
+		{Name: "period_minutes", Type: field.TypeInt, Default: 0},
+		{Name: "config_version", Type: field.TypeString},
+		{Name: "last_result", Type: field.TypeJSON, Nullable: true},
+		{Name: "last_synced_at", Type: field.TypeTime, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// ForkSyncBranchMappingsTable holds the schema information for the "fork_sync_branch_mappings" table.
+	ForkSyncBranchMappingsTable = &schema.Table{
+		Name:       "fork_sync_branch_mappings",
+		Columns:    ForkSyncBranchMappingsColumns,
+		PrimaryKey: []*schema.Column{ForkSyncBranchMappingsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "fork_sync_branch_mappings_pair",
+				Unique:  true,
+				Columns: []*schema.Column{ForkSyncBranchMappingsColumns[2], ForkSyncBranchMappingsColumns[3], ForkSyncBranchMappingsColumns[4]},
+			},
+			{
+				Name:    "fork_sync_branch_mappings_enabled_target",
+				Unique:  true,
+				Columns: []*schema.Column{ForkSyncBranchMappingsColumns[2], ForkSyncBranchMappingsColumns[4]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "enabled",
+				},
+			},
+		},
+	}
 	// ForkSyncRunsColumns holds the columns for the "fork_sync_runs" table.
 	ForkSyncRunsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString},
@@ -202,6 +239,10 @@ var (
 	ForkSyncRunItemsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString},
 		{Name: "github_repo_id", Type: field.TypeInt64},
+		{Name: "mapping_id", Type: field.TypeString, Default: ""},
+		{Name: "mapping_version", Type: field.TypeString, Default: ""},
+		{Name: "source_branch", Type: field.TypeString, Default: ""},
+		{Name: "target_branch", Type: field.TypeString, Default: ""},
 		{Name: "repository", Type: field.TypeString, Default: ""},
 		{Name: "parent_full_name", Type: field.TypeString, Default: ""},
 		{Name: "strategy", Type: field.TypeString, Default: ""},
@@ -231,21 +272,26 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "fork_sync_run_items_fork_sync_runs_items",
-				Columns:    []*schema.Column{ForkSyncRunItemsColumns[21]},
+				Columns:    []*schema.Column{ForkSyncRunItemsColumns[25]},
 				RefColumns: []*schema.Column{ForkSyncRunsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
 		},
 		Indexes: []*schema.Index{
 			{
-				Name:    "fork_sync_run_items_run_id_github_repo_id",
+				Name:    "fork_sync_run_items_run_repo_mapping",
 				Unique:  true,
-				Columns: []*schema.Column{ForkSyncRunItemsColumns[21], ForkSyncRunItemsColumns[1]},
+				Columns: []*schema.Column{ForkSyncRunItemsColumns[25], ForkSyncRunItemsColumns[1], ForkSyncRunItemsColumns[2]},
+			},
+			{
+				Name:    "fork_sync_run_items_mapping_id",
+				Unique:  false,
+				Columns: []*schema.Column{ForkSyncRunItemsColumns[2]},
 			},
 			{
 				Name:    "fork_sync_run_items_run_id_status",
 				Unique:  false,
-				Columns: []*schema.Column{ForkSyncRunItemsColumns[21], ForkSyncRunItemsColumns[5]},
+				Columns: []*schema.Column{ForkSyncRunItemsColumns[25], ForkSyncRunItemsColumns[9]},
 			},
 		},
 	}
@@ -853,6 +899,7 @@ var (
 		AdminSessionsTable,
 		AuditLogsTable,
 		EventsTable,
+		ForkSyncBranchMappingsTable,
 		ForkSyncRunsTable,
 		ForkSyncRunItemsTable,
 		ForkSyncStatesTable,
@@ -876,6 +923,9 @@ func init() {
 	AdminSessionsTable.ForeignKeys[0].RefTable = AdminAccountsTable
 	EventsTable.Annotation = &entsql.Annotation{
 		Table: "events",
+	}
+	ForkSyncBranchMappingsTable.Annotation = &entsql.Annotation{
+		Table: "fork_sync_branch_mappings",
 	}
 	ForkSyncRunsTable.Annotation = &entsql.Annotation{
 		Table: "fork_sync_runs",

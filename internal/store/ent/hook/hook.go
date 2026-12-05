@@ -57,6 +57,18 @@ func (f EventFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.EventMutation", m)
 }
 
+// The ForkSyncBranchMappingFunc type is an adapter to allow the use of ordinary
+// function as ForkSyncBranchMapping mutator.
+type ForkSyncBranchMappingFunc func(context.Context, *ent.ForkSyncBranchMappingMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ForkSyncBranchMappingFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ForkSyncBranchMappingMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ForkSyncBranchMappingMutation", m)
+}
+
 // The ForkSyncRunFunc type is an adapter to allow the use of ordinary
 // function as ForkSyncRun mutator.
 type ForkSyncRunFunc func(context.Context, *ent.ForkSyncRunMutation) (ent.Value, error)

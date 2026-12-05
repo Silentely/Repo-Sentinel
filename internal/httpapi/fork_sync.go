@@ -20,12 +20,16 @@ func (s *server) forkSyncRoutes(r chi.Router) {
 	r.Get("/overview", s.getForkSyncOverview)
 	r.Get("/settings", s.getForkSyncSettings)
 	r.Get("/repositories", s.listForkSyncRepositories)
+	r.Get("/repositories/{repoID}/mappings", s.getForkSyncMappings)
+	r.Get("/repositories/{repoID}/branches", s.listForkSyncBranches)
+	r.Get("/repositories/{repoID}/mappings/{mappingID}/history", s.getForkSyncMappingHistory)
 	r.Get("/runs", s.listForkSyncRuns)
 	r.Get("/runs/{id}", s.getForkSyncRun)
 	r.Group(func(r chi.Router) {
 		r.Use(s.forkSyncAdminSession, s.csrfMiddleware)
 		r.Put("/settings", s.putForkSyncSettings)
 		r.Put("/repositories/policy", s.putForkSyncPolicy)
+		r.Put("/repositories/{repoID}/mappings", s.putForkSyncMappings)
 		r.Put("/repositories/disable", s.setForkSyncRepositoriesDisabled)
 		r.Put("/repositories/restore", s.setForkSyncRepositoriesRestored)
 		r.Post("/runs", s.enqueueForkSyncRun)
@@ -67,9 +71,14 @@ func (s *server) getForkSyncSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	var next *time.Time
 	if config.Enabled {
+		period, err := forksync.SchedulingPeriod(r.Context(), data, config)
+		if err != nil {
+			s.writeMappedError(w, r, err)
+			return
+		}
 		at := time.Now().UTC()
 		if len(recent) > 0 {
-			at = recent[0].CreatedAt.Add(time.Duration(config.PeriodMinutes) * time.Minute)
+			at = recent[0].CreatedAt.Add(period)
 		}
 		next = &at
 	}
@@ -144,7 +153,8 @@ func (s *server) listForkSyncRepositories(w http.ResponseWriter, r *http.Request
 	type repo struct {
 		store.ForkSyncState
 		forksync.RepositoryPolicy
-		UserDisabled bool `json:"user_disabled"`
+		UserDisabled bool                          `json:"user_disabled"`
+		Mappings     []store.ForkSyncBranchMapping `json:"mappings,omitempty"`
 	}
 	rows := make([]repo, 0, filter.PerPage)
 	page := store.PageResult{Page: filter.Page, PerPage: filter.PerPage}
@@ -164,6 +174,12 @@ func (s *server) listForkSyncRepositories(w http.ResponseWriter, r *http.Request
 				s.writeMappedError(w, r, err)
 				return
 			}
+			mappings, err := data.ForkSyncBranchMappings().List(ctx, state.GitHubRepoID)
+			if err != nil {
+				s.writeMappedError(w, r, err)
+				return
+			}
+			state = forksync.AggregateBranchMappings(state, mappings)
 			state.Status = forkSyncDisplayStatus(state, policy)
 			match := filter.Status == "" || (filter.Status == "user_disabled" && state.Status == "user_disabled") ||
 				(filter.Status == "enabled" && state.Status != "user_disabled" && state.Status != "github_disabled" && state.Status != "archived" && state.Status != "unauthorized") || filter.Status == state.Status
@@ -171,7 +187,7 @@ func (s *server) listForkSyncRepositories(w http.ResponseWriter, r *http.Request
 				continue
 			}
 			if filter.Status == "" || page.Total >= start && len(rows) < filter.PerPage {
-				rows = append(rows, repo{ForkSyncState: state, RepositoryPolicy: policy, UserDisabled: policy.UserDisabled() || policy.Strategy == forksync.Disabled})
+				rows = append(rows, repo{ForkSyncState: state, RepositoryPolicy: policy, UserDisabled: policy.UserDisabled() || policy.Strategy == forksync.Disabled, Mappings: mappings})
 			}
 			page.Total++
 		}
@@ -453,6 +469,11 @@ func (s *server) writeQueuedForkSyncRun(w http.ResponseWriter, r *http.Request, 
 				if err != nil {
 					return err
 				}
+				mappings, err := tx.ForkSyncBranchMappings().List(ctx, id)
+				if err != nil {
+					return err
+				}
+				state = forksync.AggregateBranchMappings(state, mappings)
 				if !state.Authorized || state.Disabled || state.Archived || state.ErrorCode == "github_http_404" {
 					continue
 				}
@@ -506,6 +527,9 @@ func (s *server) writeQueuedForkSyncRun(w http.ResponseWriter, r *http.Request, 
 			}
 			input.RepositoryIDs = eligible
 		}
+		if err := s.filterForkSyncRunTargets(ctx, tx, &input, trigger == "retry"); err != nil {
+			return err
+		}
 		raw, _ := json.Marshal(input)
 		var err error
 		run, err = tx.ForkSyncRuns().Enqueue(r.Context(), store.ForkSyncRun{
@@ -558,16 +582,20 @@ func (s *server) retryForkSyncRun(w http.ResponseWriter, r *http.Request) {
 		s.writeMappedError(w, r, err)
 		return
 	}
-	selected := make(map[int64]bool, len(input.RepositoryIDs))
-	for _, id := range input.RepositoryIDs {
-		selected[id] = true
-	}
+	selection := input
 	input.Mode = run.Mode
 	input.RepositoryIDs = nil
+	input.MappingID = ""
+	input.Targets = nil
+	selected := make(map[int64]bool)
 	for _, item := range *view.Items {
 		if item.ErrorCode != "github_http_404" && (item.Status == "failed" || item.Status == "interrupted" || item.Status == "cancelled") &&
-			(len(selected) == 0 || selected[item.GitHubRepoID]) {
-			input.RepositoryIDs = append(input.RepositoryIDs, item.GitHubRepoID)
+			selection.Selects(item.GitHubRepoID, item.MappingID) {
+			if !selected[item.GitHubRepoID] {
+				input.RepositoryIDs = append(input.RepositoryIDs, item.GitHubRepoID)
+				selected[item.GitHubRepoID] = true
+			}
+			input.Targets = append(input.Targets, forksync.RunTarget{RepositoryID: item.GitHubRepoID, MappingID: item.MappingID})
 		}
 	}
 	if len(input.RepositoryIDs) == 0 {
@@ -606,6 +634,12 @@ func (s *server) getForkSyncOverview(w http.ResponseWriter, r *http.Request) {
 				counts["disabled"]++
 				continue
 			}
+			mappings, err := s.dependencies.Store.ForkSyncBranchMappings().List(r.Context(), row.GitHubRepoID)
+			if err != nil {
+				s.writeMappedError(w, r, err)
+				return
+			}
+			row = forksync.AggregateBranchMappings(row, mappings)
 			if row.ErrorCode == "github_http_404" {
 				counts["upstream_unavailable"]++
 			}

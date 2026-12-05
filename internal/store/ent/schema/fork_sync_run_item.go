@@ -20,6 +20,10 @@ func (ForkSyncRunItem) Fields() []ent.Field {
 		field.String("id").Immutable(),
 		field.String("run_id").Immutable(),
 		field.Int64("github_repo_id").Positive().Immutable(),
+		field.String("mapping_id").Default("").Immutable(),
+		field.String("mapping_version").Default("").Immutable(),
+		field.String("source_branch").Default(""),
+		field.String("target_branch").Default(""),
 		field.String("repository").Default(""),
 		field.String("parent_full_name").Default(""),
 		field.String("strategy").Default(""),
@@ -44,7 +48,8 @@ func (ForkSyncRunItem) Fields() []ent.Field {
 
 func (ForkSyncRunItem) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("run_id", "github_repo_id").Unique().StorageKey("fork_sync_run_items_run_id_github_repo_id"),
+		index.Fields("run_id", "github_repo_id", "mapping_id").Unique().StorageKey("fork_sync_run_items_run_repo_mapping"),
+		index.Fields("mapping_id").StorageKey("fork_sync_run_items_mapping_id"),
 		index.Fields("run_id", "status").StorageKey("fork_sync_run_items_run_id_status"),
 	}
 }

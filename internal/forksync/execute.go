@@ -26,11 +26,11 @@ type prRefresher func(context.Context, githubx.ForkSyncPullRequest, githubx.Fork
 
 // execute inspects before considering any mutation. write access must recheck
 // live configuration, cancellation, repository scope and installation grants.
-func execute(ctx context.Context, client *githubx.AppClient, readToken string, fork githubx.ForkDetails, strategy Strategy, mode string, authorize writeAccess, beforeWrite func(context.Context) error, recordIntent prIntentRecorder, refreshPR prRefresher) (Outcome, error) {
+func execute(ctx context.Context, client *githubx.AppClient, readToken string, fork githubx.ForkDetails, branches branchPair, strategy Strategy, mode string, authorize writeAccess, beforeWrite func(context.Context) error, recordIntent prIntentRecorder, refreshPR prRefresher) (Outcome, error) {
 	if fork.Archived || fork.Disabled || strategy == Disabled {
 		return Outcome{Result: "skipped"}, nil
 	}
-	inspection, err := Inspect(ctx, client, readToken, fork)
+	inspection, err := inspectBranches(ctx, client, readToken, fork, branches)
 	out := Outcome{Inspection: inspection, Result: string(inspection.Status), AfterSHA: inspection.ForkSHA}
 	if err != nil {
 		return out, err
@@ -41,7 +41,7 @@ func execute(ctx context.Context, client *githubx.AppClient, readToken string, f
 
 	direct := strategy == Direct && inspection.Status == Behind && inspection.ProtectionKnown && !inspection.Protected
 	if direct {
-		rules, err := client.GetEffectiveBranchRules(ctx, readToken, fork.FullName, fork.DefaultBranch)
+		rules, err := client.GetEffectiveBranchRules(ctx, readToken, fork.FullName, branches.Target)
 		var limit *githubx.RateLimitError
 		if errors.As(err, &limit) || ctx.Err() != nil {
 			return out, err
@@ -71,20 +71,20 @@ func execute(ctx context.Context, client *githubx.AppClient, readToken string, f
 		if token == "" {
 			out.Permission = permission + "_write_required"
 		} else {
-			if err := verifyHeads(ctx, client, readToken, fork, inspection); err != nil {
+			if err := verifyHeads(ctx, client, readToken, fork, branches, inspection); err != nil {
 				return out, err
 			}
-			rules, err := client.GetEffectiveBranchRules(ctx, readToken, fork.FullName, fork.DefaultBranch)
+			rules, err := client.GetEffectiveBranchRules(ctx, readToken, fork.FullName, branches.Target)
 			if err != nil {
 				return out, err
 			}
 			if len(rules) != 0 {
-				return openSyncPR(ctx, client, readToken, fork, out, authorize, beforeWrite, recordIntent, refreshPR)
+				return openSyncPR(ctx, client, readToken, fork, branches, out, authorize, beforeWrite, recordIntent, refreshPR)
 			}
 			if err := beforeWrite(ctx); err != nil {
 				return out, err
 			}
-			err = client.UpdateBranchFastForward(ctx, token, fork.FullName, fork.DefaultBranch, inspection.ParentSHA)
+			err = client.UpdateBranchFastForward(ctx, token, fork.FullName, branches.Target, inspection.ParentSHA)
 			if err == nil {
 				out.Result, out.AfterSHA = "synced", inspection.ParentSHA
 				return out, nil
@@ -95,17 +95,17 @@ func execute(ctx context.Context, client *githubx.AppClient, readToken string, f
 			}
 		}
 	}
-	return openSyncPR(ctx, client, readToken, fork, out, authorize, beforeWrite, recordIntent, refreshPR)
+	return openSyncPR(ctx, client, readToken, fork, branches, out, authorize, beforeWrite, recordIntent, refreshPR)
 }
 
-func verifyHeads(ctx context.Context, client *githubx.AppClient, token string, fork githubx.ForkDetails, expected Inspection) error {
-	target, err := client.GetBranchHead(ctx, token, fork.FullName, fork.DefaultBranch)
+func verifyHeads(ctx context.Context, client *githubx.AppClient, token string, fork githubx.ForkDetails, branches branchPair, expected Inspection) error {
+	target, err := client.GetBranchHead(ctx, token, fork.FullName, branches.Target)
 	if err != nil {
-		return err
+		return &branchReadError{branch: branches.Target, cause: err}
 	}
-	upstream, err := client.GetBranchHead(ctx, token, fork.Parent.FullName, fork.Parent.DefaultBranch)
+	upstream, err := client.GetBranchHead(ctx, token, fork.Parent.FullName, branches.Source)
 	if err != nil {
-		return err
+		return &branchReadError{branch: branches.Source, source: true, cause: err}
 	}
 	if target.Commit.SHA != expected.ForkSHA || upstream.Commit.SHA != expected.ParentSHA {
 		return errHeadsChanged
@@ -126,10 +126,10 @@ func syncPRBody(in githubx.ForkSyncPullRequestInput, baseSHA, headSHA string) st
 
 const pullRequestsReadRequired = "pull_requests_read_required"
 
-func openSyncPR(ctx context.Context, client *githubx.AppClient, readToken string, fork githubx.ForkDetails, out Outcome, authorize writeAccess, beforeWrite func(context.Context) error, recordIntent prIntentRecorder, refreshPR prRefresher) (Outcome, error) {
+func openSyncPR(ctx context.Context, client *githubx.AppClient, readToken string, fork githubx.ForkDetails, branches branchPair, out Outcome, authorize writeAccess, beforeWrite func(context.Context) error, recordIntent prIntentRecorder, refreshPR prRefresher) (Outcome, error) {
 	in := githubx.ForkSyncPullRequestInput{
-		Repository: fork.FullName, Base: fork.DefaultBranch,
-		ParentRepository: fork.Parent.FullName, Head: fork.Parent.DefaultBranch,
+		Repository: fork.FullName, Base: branches.Target,
+		ParentRepository: fork.Parent.FullName, Head: branches.Source,
 		Title: "Sync upstream " + fork.Parent.FullName,
 	}
 	in.Body = syncPRBody(in, out.ForkSHA, out.ParentSHA)
@@ -166,7 +166,7 @@ func openSyncPR(ctx context.Context, client *githubx.AppClient, readToken string
 			out.Permission = "pull_requests_write_required"
 			return out, nil
 		}
-		if err := verifyHeads(ctx, client, readToken, fork, out.Inspection); err != nil {
+		if err := verifyHeads(ctx, client, readToken, fork, branches, out.Inspection); err != nil {
 			return out, err
 		}
 		if recordIntent == nil {

@@ -5,6 +5,7 @@ package ent
 import (
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/adminaccount"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/event"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncbranchmapping"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncrun"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncrunitem"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncstate"
@@ -66,6 +67,20 @@ func init() {
 	eventDescStateHash := eventFields[18].Descriptor()
 	// event.DefaultStateHash holds the default value on creation for the state_hash field.
 	event.DefaultStateHash = eventDescStateHash.Default.(string)
+	forksyncbranchmappingFields := schema.ForkSyncBranchMapping{}.Fields()
+	_ = forksyncbranchmappingFields
+	// forksyncbranchmappingDescEnabled is the schema descriptor for enabled field.
+	forksyncbranchmappingDescEnabled := forksyncbranchmappingFields[5].Descriptor()
+	// forksyncbranchmapping.DefaultEnabled holds the default value on creation for the enabled field.
+	forksyncbranchmapping.DefaultEnabled = forksyncbranchmappingDescEnabled.Default.(bool)
+	// forksyncbranchmappingDescStrategy is the schema descriptor for strategy field.
+	forksyncbranchmappingDescStrategy := forksyncbranchmappingFields[6].Descriptor()
+	// forksyncbranchmapping.DefaultStrategy holds the default value on creation for the strategy field.
+	forksyncbranchmapping.DefaultStrategy = forksyncbranchmappingDescStrategy.Default.(string)
+	// forksyncbranchmappingDescPeriodMinutes is the schema descriptor for period_minutes field.
+	forksyncbranchmappingDescPeriodMinutes := forksyncbranchmappingFields[7].Descriptor()
+	// forksyncbranchmapping.DefaultPeriodMinutes holds the default value on creation for the period_minutes field.
+	forksyncbranchmapping.DefaultPeriodMinutes = forksyncbranchmappingDescPeriodMinutes.Default.(int)
 	forksyncrunFields := schema.ForkSyncRun{}.Fields()
 	_ = forksyncrunFields
 	// forksyncrunDescTrigger is the schema descriptor for trigger field.
@@ -94,60 +109,76 @@ func init() {
 	forksyncrunitemDescGithubRepoID := forksyncrunitemFields[2].Descriptor()
 	// forksyncrunitem.GithubRepoIDValidator is a validator for the "github_repo_id" field. It is called by the builders before save.
 	forksyncrunitem.GithubRepoIDValidator = forksyncrunitemDescGithubRepoID.Validators[0].(func(int64) error)
+	// forksyncrunitemDescMappingID is the schema descriptor for mapping_id field.
+	forksyncrunitemDescMappingID := forksyncrunitemFields[3].Descriptor()
+	// forksyncrunitem.DefaultMappingID holds the default value on creation for the mapping_id field.
+	forksyncrunitem.DefaultMappingID = forksyncrunitemDescMappingID.Default.(string)
+	// forksyncrunitemDescMappingVersion is the schema descriptor for mapping_version field.
+	forksyncrunitemDescMappingVersion := forksyncrunitemFields[4].Descriptor()
+	// forksyncrunitem.DefaultMappingVersion holds the default value on creation for the mapping_version field.
+	forksyncrunitem.DefaultMappingVersion = forksyncrunitemDescMappingVersion.Default.(string)
+	// forksyncrunitemDescSourceBranch is the schema descriptor for source_branch field.
+	forksyncrunitemDescSourceBranch := forksyncrunitemFields[5].Descriptor()
+	// forksyncrunitem.DefaultSourceBranch holds the default value on creation for the source_branch field.
+	forksyncrunitem.DefaultSourceBranch = forksyncrunitemDescSourceBranch.Default.(string)
+	// forksyncrunitemDescTargetBranch is the schema descriptor for target_branch field.
+	forksyncrunitemDescTargetBranch := forksyncrunitemFields[6].Descriptor()
+	// forksyncrunitem.DefaultTargetBranch holds the default value on creation for the target_branch field.
+	forksyncrunitem.DefaultTargetBranch = forksyncrunitemDescTargetBranch.Default.(string)
 	// forksyncrunitemDescRepository is the schema descriptor for repository field.
-	forksyncrunitemDescRepository := forksyncrunitemFields[3].Descriptor()
+	forksyncrunitemDescRepository := forksyncrunitemFields[7].Descriptor()
 	// forksyncrunitem.DefaultRepository holds the default value on creation for the repository field.
 	forksyncrunitem.DefaultRepository = forksyncrunitemDescRepository.Default.(string)
 	// forksyncrunitemDescParentFullName is the schema descriptor for parent_full_name field.
-	forksyncrunitemDescParentFullName := forksyncrunitemFields[4].Descriptor()
+	forksyncrunitemDescParentFullName := forksyncrunitemFields[8].Descriptor()
 	// forksyncrunitem.DefaultParentFullName holds the default value on creation for the parent_full_name field.
 	forksyncrunitem.DefaultParentFullName = forksyncrunitemDescParentFullName.Default.(string)
 	// forksyncrunitemDescStrategy is the schema descriptor for strategy field.
-	forksyncrunitemDescStrategy := forksyncrunitemFields[5].Descriptor()
+	forksyncrunitemDescStrategy := forksyncrunitemFields[9].Descriptor()
 	// forksyncrunitem.DefaultStrategy holds the default value on creation for the strategy field.
 	forksyncrunitem.DefaultStrategy = forksyncrunitemDescStrategy.Default.(string)
 	// forksyncrunitemDescStatus is the schema descriptor for status field.
-	forksyncrunitemDescStatus := forksyncrunitemFields[6].Descriptor()
+	forksyncrunitemDescStatus := forksyncrunitemFields[10].Descriptor()
 	// forksyncrunitem.DefaultStatus holds the default value on creation for the status field.
 	forksyncrunitem.DefaultStatus = forksyncrunitemDescStatus.Default.(string)
 	// forksyncrunitemDescErrorCode is the schema descriptor for error_code field.
-	forksyncrunitemDescErrorCode := forksyncrunitemFields[7].Descriptor()
+	forksyncrunitemDescErrorCode := forksyncrunitemFields[11].Descriptor()
 	// forksyncrunitem.DefaultErrorCode holds the default value on creation for the error_code field.
 	forksyncrunitem.DefaultErrorCode = forksyncrunitemDescErrorCode.Default.(string)
 	// forksyncrunitemDescErrorMessage is the schema descriptor for error_message field.
-	forksyncrunitemDescErrorMessage := forksyncrunitemFields[8].Descriptor()
+	forksyncrunitemDescErrorMessage := forksyncrunitemFields[12].Descriptor()
 	// forksyncrunitem.DefaultErrorMessage holds the default value on creation for the error_message field.
 	forksyncrunitem.DefaultErrorMessage = forksyncrunitemDescErrorMessage.Default.(string)
 	// forksyncrunitemDescForkSha is the schema descriptor for fork_sha field.
-	forksyncrunitemDescForkSha := forksyncrunitemFields[9].Descriptor()
+	forksyncrunitemDescForkSha := forksyncrunitemFields[13].Descriptor()
 	// forksyncrunitem.DefaultForkSha holds the default value on creation for the fork_sha field.
 	forksyncrunitem.DefaultForkSha = forksyncrunitemDescForkSha.Default.(string)
 	// forksyncrunitemDescUpstreamSha is the schema descriptor for upstream_sha field.
-	forksyncrunitemDescUpstreamSha := forksyncrunitemFields[10].Descriptor()
+	forksyncrunitemDescUpstreamSha := forksyncrunitemFields[14].Descriptor()
 	// forksyncrunitem.DefaultUpstreamSha holds the default value on creation for the upstream_sha field.
 	forksyncrunitem.DefaultUpstreamSha = forksyncrunitemDescUpstreamSha.Default.(string)
 	// forksyncrunitemDescAfterSha is the schema descriptor for after_sha field.
-	forksyncrunitemDescAfterSha := forksyncrunitemFields[11].Descriptor()
+	forksyncrunitemDescAfterSha := forksyncrunitemFields[15].Descriptor()
 	// forksyncrunitem.DefaultAfterSha holds the default value on creation for the after_sha field.
 	forksyncrunitem.DefaultAfterSha = forksyncrunitemDescAfterSha.Default.(string)
 	// forksyncrunitemDescPrURL is the schema descriptor for pr_url field.
-	forksyncrunitemDescPrURL := forksyncrunitemFields[12].Descriptor()
+	forksyncrunitemDescPrURL := forksyncrunitemFields[16].Descriptor()
 	// forksyncrunitem.DefaultPrURL holds the default value on creation for the pr_url field.
 	forksyncrunitem.DefaultPrURL = forksyncrunitemDescPrURL.Default.(string)
 	// forksyncrunitemDescAttempts is the schema descriptor for attempts field.
-	forksyncrunitemDescAttempts := forksyncrunitemFields[13].Descriptor()
+	forksyncrunitemDescAttempts := forksyncrunitemFields[17].Descriptor()
 	// forksyncrunitem.DefaultAttempts holds the default value on creation for the attempts field.
 	forksyncrunitem.DefaultAttempts = forksyncrunitemDescAttempts.Default.(int)
 	// forksyncrunitemDescAhead is the schema descriptor for ahead field.
-	forksyncrunitemDescAhead := forksyncrunitemFields[15].Descriptor()
+	forksyncrunitemDescAhead := forksyncrunitemFields[19].Descriptor()
 	// forksyncrunitem.DefaultAhead holds the default value on creation for the ahead field.
 	forksyncrunitem.DefaultAhead = forksyncrunitemDescAhead.Default.(int)
 	// forksyncrunitemDescBehind is the schema descriptor for behind field.
-	forksyncrunitemDescBehind := forksyncrunitemFields[16].Descriptor()
+	forksyncrunitemDescBehind := forksyncrunitemFields[20].Descriptor()
 	// forksyncrunitem.DefaultBehind holds the default value on creation for the behind field.
 	forksyncrunitem.DefaultBehind = forksyncrunitemDescBehind.Default.(int)
 	// forksyncrunitemDescPrNumber is the schema descriptor for pr_number field.
-	forksyncrunitemDescPrNumber := forksyncrunitemFields[17].Descriptor()
+	forksyncrunitemDescPrNumber := forksyncrunitemFields[21].Descriptor()
 	// forksyncrunitem.DefaultPrNumber holds the default value on creation for the pr_number field.
 	forksyncrunitem.DefaultPrNumber = forksyncrunitemDescPrNumber.Default.(int)
 	forksyncstateFields := schema.ForkSyncState{}.Fields()

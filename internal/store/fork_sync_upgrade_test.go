@@ -16,16 +16,18 @@ import (
 )
 
 func TestForkSyncUpgrade(t *testing.T) {
-	t.Run("SQLite", func(t *testing.T) {
-		testForkSyncUpgrade(t, "sqlite", "file:"+filepath.Join(t.TempDir(), "fork-upgrade.db"))
-	})
-	t.Run("PostgreSQL", func(t *testing.T) {
-		dsn := os.Getenv("REPOSENTINEL_TEST_POSTGRES_URL")
-		if dsn == "" {
-			t.Skip("REPOSENTINEL_TEST_POSTGRES_URL is unset")
-		}
-		testForkSyncUpgrade(t, "postgres", newForkSyncUpgradeSchema(t, dsn))
-	})
+	for _, version := range []string{"20261205000100", "20261205000300"} {
+		t.Run("SQLite/"+version, func(t *testing.T) {
+			testForkSyncUpgrade(t, "sqlite", "file:"+filepath.Join(t.TempDir(), "fork-upgrade.db"), version)
+		})
+		t.Run("PostgreSQL/"+version, func(t *testing.T) {
+			dsn := os.Getenv("REPOSENTINEL_TEST_POSTGRES_URL")
+			if dsn == "" {
+				t.Skip("REPOSENTINEL_TEST_POSTGRES_URL is unset")
+			}
+			testForkSyncUpgrade(t, "postgres", newForkSyncUpgradeSchema(t, dsn), version)
+		})
+	}
 }
 
 func newForkSyncUpgradeSchema(t *testing.T, dsn string) string {
@@ -57,7 +59,7 @@ func newForkSyncUpgradeSchema(t *testing.T, dsn string) string {
 	return u.String()
 }
 
-func testForkSyncUpgrade(t *testing.T, dialect, dsn string) {
+func testForkSyncUpgrade(t *testing.T, dialect, dsn, version string) {
 	t.Helper()
 	ctx := t.Context()
 	cfg := config.DatabaseConfig{Driver: dialect, URL: dsn, MaxOpenConns: 4, MaxIdleConns: 2}
@@ -85,7 +87,7 @@ func testForkSyncUpgrade(t *testing.T, dialect, dsn string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := executor.ExecuteTo(ctx, "20261205000100"); err != nil {
+	if err := executor.ExecuteTo(ctx, version); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO system_settings (id, key, value_json, updated_at, updated_by)
@@ -94,6 +96,14 @@ func testForkSyncUpgrade(t *testing.T, dialect, dsn string) {
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO fork_sync_states (github_repo_id, installation_id, updated_at)
 		VALUES (42, 1, CURRENT_TIMESTAMP)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO fork_sync_runs (id, trigger, mode, status, config, created_at, updated_at)
+		VALUES ('legacy-run', 'manual', 'check', 'completed', '{}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO fork_sync_run_items (id, run_id, github_repo_id, created_at, updated_at)
+		VALUES ('legacy-item', 'legacy-run', 42, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO repositories
@@ -112,6 +122,24 @@ func testForkSyncUpgrade(t *testing.T, dialect, dsn string) {
 		t.Fatal(err)
 	}
 	defer opened.Close()
+	history, _, err := opened.ForkSyncRuns().ListItems(ctx, "legacy-run", ListFilter{})
+	if err != nil || len(history) != 1 || history[0].ID != "legacy-item" || history[0].MappingID != "" {
+		t.Fatalf("legacy history: %+v, %v", history, err)
+	}
+	mappings := opened.ForkSyncBranchMappings()
+	first := ForkSyncBranchMapping{SourceBranch: "dev", TargetBranch: "dev", Enabled: true}
+	second := ForkSyncBranchMapping{SourceBranch: "unstable", TargetBranch: "upstream-unstable", Enabled: true}
+	if err := mappings.Replace(ctx, 42, 1, []ForkSyncBranchMapping{first, second}); err != nil {
+		t.Fatal(err)
+	}
+	second.TargetBranch = first.TargetBranch
+	if err := mappings.Replace(ctx, 42, 1, []ForkSyncBranchMapping{first, second}); err == nil {
+		t.Fatal("duplicate enabled target was saved")
+	}
+	saved, err := mappings.List(ctx, 42)
+	if err != nil || len(saved) != 2 || saved[1].TargetBranch != "upstream-unstable" {
+		t.Fatalf("mapping replacement did not roll back: %+v, %v", saved, err)
+	}
 	setting, err := opened.Settings().Get(ctx, "test.upgrade")
 	if err != nil || setting.ID != "test-upgrade" {
 		t.Fatalf("previous setting returned %+v, %v", setting, err)

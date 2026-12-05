@@ -1556,6 +1556,10 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 		{"/settings", "get", "getForkSyncSettings", "200"},
 		{"/settings", "put", "updateForkSyncSettings", "200"},
 		{"/repositories", "get", "listForkSyncRepositories", "200"},
+		{"/repositories/{repoID}/branches", "get", "listForkSyncBranches", "200"},
+		{"/repositories/{repoID}/mappings", "get", "getForkSyncMappings", "200"},
+		{"/repositories/{repoID}/mappings", "put", "updateForkSyncMappings", "200"},
+		{"/repositories/{repoID}/mappings/{mappingID}/history", "get", "getForkSyncMappingHistory", "200"},
 		{"/repositories/policy", "put", "updateForkSyncPolicy", "200"},
 		{"/repositories/disable", "put", "disableForkSyncRepositories", "200"},
 		{"/repositories/restore", "put", "restoreForkSyncRepositories", "200"},
@@ -1577,8 +1581,14 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 		} else {
 			operation["description"] = "需要管理员 Cookie 会话与 CSRF 令牌。"
 		}
-		if strings.Contains(path, "{id}") {
-			operation["parameters"] = []any{map[string]any{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "string"}}}
+		var parameters []any
+		for _, name := range []string{"id", "repoID", "mappingID"} {
+			if strings.Contains(path, "{"+name+"}") {
+				parameters = append(parameters, map[string]any{"name": name, "in": "path", "required": true, "schema": map[string]any{"type": "string"}})
+			}
+		}
+		if len(parameters) > 0 {
+			operation["parameters"] = parameters
 		}
 		entry[endpoint.method] = operation
 	}

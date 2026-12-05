@@ -47,6 +47,10 @@ type ForkSyncRunItem struct {
 	ID             string            `json:"id"`
 	RunID          string            `json:"run_id"`
 	GitHubRepoID   int64             `json:"github_repo_id"`
+	MappingID      string            `json:"mapping_id,omitempty"`
+	MappingVersion string            `json:"mapping_version,omitempty"`
+	SourceBranch   string            `json:"source_branch,omitempty"`
+	TargetBranch   string            `json:"target_branch,omitempty"`
 	Repository     string            `json:"repository"`
 	ParentFullName string            `json:"parent_full_name"`
 	Strategy       string            `json:"strategy"`
@@ -82,6 +86,7 @@ type ForkSyncRunStore interface {
 	InterruptRunning(context.Context) (int, error)
 	AddItems(context.Context, string, string, []ForkSyncRunItem) error
 	ListItems(context.Context, string, ListFilter) ([]ForkSyncRunItem, PageResult, error)
+	ListMappingItems(context.Context, int64, string, ListFilter) ([]ForkSyncRunItem, PageResult, error)
 	ItemCounts(context.Context, string) (map[string]int, error)
 	StartItem(context.Context, string, string, string) error
 	SaveAttempts(context.Context, string, string, ForkSyncRunItem) error
@@ -261,6 +266,7 @@ func (s *forkSyncRunStore) AddItems(ctx context.Context, id, claim string, items
 				}
 				creates = append(creates, client.ForkSyncRunItem.Create().
 					SetID(item.ID).SetRunID(id).SetGithubRepoID(item.GitHubRepoID).
+					SetMappingID(item.MappingID).SetMappingVersion(item.MappingVersion).SetSourceBranch(item.SourceBranch).SetTargetBranch(item.TargetBranch).
 					SetRepository(item.Repository).SetParentFullName(item.ParentFullName).
 					SetStrategy(item.Strategy).SetStatus(forkSyncQueued).SetCreatedAt(now).SetUpdatedAt(now))
 			}
@@ -273,8 +279,19 @@ func (s *forkSyncRunStore) AddItems(ctx context.Context, id, claim string, items
 }
 
 func (s *forkSyncRunStore) ListItems(ctx context.Context, id string, f ListFilter) ([]ForkSyncRunItem, PageResult, error) {
-	f = NormalizeListFilter(f)
 	q := s.client.ForkSyncRunItem.Query().Where(forksyncrunitem.RunIDEQ(id))
+	q.Order(forksyncrunitem.ByGithubRepoID(), forksyncrunitem.ByID())
+	return listForkSyncRunItems(ctx, q, f)
+}
+
+func (s *forkSyncRunStore) ListMappingItems(ctx context.Context, repoID int64, mappingID string, f ListFilter) ([]ForkSyncRunItem, PageResult, error) {
+	q := s.client.ForkSyncRunItem.Query().Where(forksyncrunitem.GithubRepoIDEQ(repoID), forksyncrunitem.MappingIDEQ(mappingID)).
+		Order(entclient.Desc(forksyncrunitem.FieldCreatedAt), entclient.Desc(forksyncrunitem.FieldID))
+	return listForkSyncRunItems(ctx, q, f)
+}
+
+func listForkSyncRunItems(ctx context.Context, q *entclient.ForkSyncRunItemQuery, f ListFilter) ([]ForkSyncRunItem, PageResult, error) {
+	f = NormalizeListFilter(f)
 	if f.Status != "" {
 		q.Where(forksyncrunitem.StatusEQ(f.Status))
 	}
@@ -282,7 +299,7 @@ func (s *forkSyncRunStore) ListItems(ctx context.Context, id string, f ListFilte
 	if err != nil {
 		return nil, PageResult{}, mapStoreError(err)
 	}
-	rows, err := q.Order(forksyncrunitem.ByGithubRepoID()).Offset((f.Page - 1) * f.PerPage).Limit(f.PerPage).All(ctx)
+	rows, err := q.Offset((f.Page - 1) * f.PerPage).Limit(f.PerPage).All(ctx)
 	if err != nil {
 		return nil, PageResult{}, mapStoreError(err)
 	}
@@ -364,6 +381,7 @@ func (s *forkSyncRunStore) FinishItem(ctx context.Context, id, claim string, ite
 		update := client.ForkSyncRunItem.UpdateOneID(item.ID).
 			Where(forksyncrunitem.RunIDEQ(id), forksyncrunitem.StatusEQ(forkSyncRunning)).
 			SetRepository(item.Repository).SetParentFullName(item.ParentFullName).SetStatus(item.Status).SetErrorCode(item.ErrorCode).SetErrorMessage(item.ErrorMessage).
+			SetSourceBranch(item.SourceBranch).SetTargetBranch(item.TargetBranch).
 			SetForkSha(item.ForkSHA).SetUpstreamSha(item.UpstreamSHA).SetAfterSha(item.AfterSHA).
 			SetAhead(item.Ahead).SetBehind(item.Behind).SetAttempts(item.Attempts).
 			SetPrNumber(item.PRNumber).SetPrURL(item.PRURL).SetFinishedAt(now).SetUpdatedAt(now)
@@ -433,6 +451,8 @@ func forkSyncRunItemFromEntity(row *entclient.ForkSyncRunItem) (ForkSyncRunItem,
 	}
 	return ForkSyncRunItem{
 		ID: row.ID, RunID: row.RunID, GitHubRepoID: row.GithubRepoID, Repository: row.Repository,
+		MappingID: row.MappingID, SourceBranch: row.SourceBranch, TargetBranch: row.TargetBranch,
+		MappingVersion: row.MappingVersion,
 		ParentFullName: row.ParentFullName, Strategy: row.Strategy, Status: row.Status,
 		ErrorCode: row.ErrorCode, ErrorMessage: row.ErrorMessage, ForkSHA: row.ForkSha,
 		UpstreamSHA: row.UpstreamSha, AfterSHA: row.AfterSha, PRURL: row.PrURL, Attempts: row.Attempts, AttemptHistory: history,

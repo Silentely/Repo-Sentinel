@@ -29,19 +29,52 @@ type Inspection struct {
 	WorkflowChanged bool
 }
 
+type branchPair struct {
+	Source string
+	Target string
+}
+
+type branchReadError struct {
+	branch string
+	source bool
+	cause  error
+}
+
+func (err *branchReadError) Error() string {
+	side := "fork"
+	if err.source {
+		side = "parent"
+	}
+	return fmt.Sprintf("%s branch %q: %v", side, err.branch, err.cause)
+}
+
+func (err *branchReadError) Unwrap() error { return err.cause }
+
+func defaultBranches(fork githubx.ForkDetails) branchPair {
+	pair := branchPair{Target: fork.DefaultBranch}
+	if fork.Parent != nil {
+		pair.Source = fork.Parent.DefaultBranch
+	}
+	return pair
+}
+
 // Inspect reads the two default branch heads and compares the pinned commits.
 func Inspect(ctx context.Context, client *githubx.AppClient, token string, fork githubx.ForkDetails) (Inspection, error) {
+	return inspectBranches(ctx, client, token, fork, defaultBranches(fork))
+}
+
+func inspectBranches(ctx context.Context, client *githubx.AppClient, token string, fork githubx.ForkDetails, branches branchPair) (Inspection, error) {
 	if !fork.Fork || fork.ID <= 0 || fork.Parent == nil || fork.Parent.ID <= 0 || fork.Parent.ID == fork.ID {
 		return Inspection{}, errors.New("fork lacks a valid direct parent")
 	}
 
-	forkHead, err := client.GetBranchHead(ctx, token, fork.FullName, fork.DefaultBranch)
+	forkHead, err := client.GetBranchHead(ctx, token, fork.FullName, branches.Target)
 	if err != nil {
-		return Inspection{}, fmt.Errorf("fork branch: %w", err)
+		return Inspection{}, &branchReadError{branch: branches.Target, cause: err}
 	}
-	parentHead, err := client.GetBranchHead(ctx, token, fork.Parent.FullName, fork.Parent.DefaultBranch)
+	parentHead, err := client.GetBranchHead(ctx, token, fork.Parent.FullName, branches.Source)
 	if err != nil {
-		return Inspection{}, fmt.Errorf("parent branch: %w", err)
+		return Inspection{}, &branchReadError{branch: branches.Source, source: true, cause: err}
 	}
 	result := Inspection{
 		ForkSHA:         forkHead.Commit.SHA,

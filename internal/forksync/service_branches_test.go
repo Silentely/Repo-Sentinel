@@ -1,0 +1,192 @@
+package forksync
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Silentely/Repo-Sentinel/internal/config"
+	"github.com/Silentely/Repo-Sentinel/internal/githubx"
+	"github.com/Silentely/Repo-Sentinel/internal/store"
+)
+
+func TestMappedServiceExecutesAndRechecksConfiguration(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	privateKey := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
+	for _, change := range []string{"none", "mapping_disabled", "mapping_deleted", "mapping_edited", "repository_disabled", "installation_disabled", "mapping_disabled_after_write", "installation_revoked_after_write", "multi_partial", "multi_success"} {
+		t.Run(change, func(t *testing.T) {
+			ctx := t.Context()
+			data, err := store.Open(ctx, config.DatabaseConfig{Driver: "sqlite", URL: "file:" + filepath.Join(t.TempDir(), "service.db")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer data.Close()
+			if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 1}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := data.ForkSyncStates().Upsert(ctx, store.ForkSyncState{GitHubRepoID: 2, InstallationID: 1, FullName: "fork/repo", DefaultBranch: "main", Authorized: true}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := data.Settings().Upsert(ctx, store.SystemSetting{Key: SettingsKey, ValueJSON: json.RawMessage(`{"default_strategy":"direct","workers":1,"notify_failure":true}`)}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := data.Channels().Upsert(ctx, store.NotificationChannel{ID: "alerts", ChannelType: "telegram", Enabled: true}); err != nil {
+				t.Fatal(err)
+			}
+			mappings := data.ForkSyncBranchMappings()
+			input := []store.ForkSyncBranchMapping{{SourceBranch: "dev", TargetBranch: "dev", Enabled: true}}
+			if change == "multi_partial" || change == "multi_success" {
+				input = append(input, store.ForkSyncBranchMapping{SourceBranch: "unstable", TargetBranch: "upstream-unstable", Enabled: true})
+			}
+			if err := mappings.Replace(ctx, 2, 1, input); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := mappings.List(ctx, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			oldSHA, newSHA := strings.Repeat("a", 40), strings.Repeat("b", 40)
+			var once sync.Once
+			var mu sync.Mutex
+			writes := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodPost && r.URL.Path == "/app/installations/1/access_tokens":
+					fmt.Fprint(w, `{"token":"fixture","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":"write"}}`)
+				case r.Method == http.MethodGet && r.URL.Path == "/installation/repositories":
+					fmt.Fprint(w, `{"repositories":[{"id":2,"full_name":"fork/repo","default_branch":"main","fork":true}]}`)
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/fork/repo":
+					fmt.Fprint(w, `{"id":2,"full_name":"fork/repo","fork":true,"default_branch":"main","parent":{"id":3,"full_name":"parent/repo","default_branch":"main"}}`)
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/fork/repo/branches/dev":
+					fmt.Fprintf(w, `{"commit":{"sha":%q},"protected":false}`, oldSHA)
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/parent/repo/branches/dev":
+					once.Do(func() {
+						var err error
+						switch change {
+						case "mapping_disabled":
+							saved[0].Enabled = false
+							err = mappings.Replace(ctx, 2, 1, saved)
+						case "mapping_deleted":
+							err = mappings.Replace(ctx, 2, 1, nil)
+						case "mapping_edited":
+							saved[0].TargetBranch = "another-target"
+							err = mappings.Replace(ctx, 2, 1, saved)
+						case "repository_disabled":
+							_, err = data.Settings().Upsert(ctx, store.SystemSetting{Key: PolicyKey(2), ValueJSON: json.RawMessage(`{"strategy":"disabled"}`)})
+						case "installation_disabled":
+							err = data.Installations().SetModuleScope(ctx, 1, true, false)
+						}
+						if err != nil {
+							t.Errorf("change configuration: %v", err)
+						}
+					})
+					fmt.Fprintf(w, `{"commit":{"sha":%q}}`, newSHA)
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/parent/repo/branches/unstable" && change == "multi_success":
+					fmt.Fprintf(w, `{"commit":{"sha":%q}}`, newSHA)
+				case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/compare/"):
+					fmt.Fprint(w, `{"status":"ahead","ahead_by":2}`)
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/fork/repo/rules/branches/dev":
+					fmt.Fprint(w, `[]`)
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/fork/repo/rules/branches/upstream-unstable" && change == "multi_success":
+					fmt.Fprint(w, `[]`)
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/fork/repo/branches/upstream-unstable":
+					if change == "multi_success" {
+						fmt.Fprintf(w, `{"commit":{"sha":%q},"protected":false}`, oldSHA)
+						return
+					}
+					http.NotFound(w, r)
+				case r.Method == http.MethodPatch && (r.URL.Path == "/repos/fork/repo/git/refs/heads/dev" ||
+					(r.URL.Path == "/repos/fork/repo/git/refs/heads/upstream-unstable" && change == "multi_success")):
+					mu.Lock()
+					writes++
+					mu.Unlock()
+					if change == "mapping_disabled_after_write" {
+						saved[0].Enabled = false
+						if err := mappings.Replace(ctx, 2, 1, saved); err != nil {
+							t.Errorf("disable after submitted write: %v", err)
+						}
+					}
+					if change == "installation_revoked_after_write" {
+						if err := data.Installations().Uninstall(ctx, 1); err != nil {
+							t.Errorf("revoke after submitted write: %v", err)
+						}
+					}
+					fmt.Fprintf(w, `{"object":{"sha":%q}}`, newSHA)
+				default:
+					t.Errorf("unexpected GitHub operation: %s %s", r.Method, r.URL)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			service := &Service{Store: data, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+				GitHub: &githubx.AppClient{AppID: 42, PrivateKeyPEM: privateKey, HTTP: server.Client(), BaseURL: server.URL}}
+			run, err := data.ForkSyncRuns().Enqueue(ctx, store.ForkSyncRun{Mode: "sync", Trigger: "manual", Config: json.RawMessage(`{"mode":"sync","repository_ids":[2]}`)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := service.Tick(ctx); err != nil {
+				t.Fatal(err)
+			}
+			items, _, err := data.ForkSyncRuns().ListItems(ctx, run.ID, store.ListFilter{})
+			if err != nil || len(items) != len(input) {
+				t.Fatalf("items: %+v, %v", items, err)
+			}
+			success := change == "none" || change == "multi_partial" || change == "multi_success" || change == "mapping_disabled_after_write" || change == "installation_revoked_after_write"
+			mu.Lock()
+			gotWrites := writes
+			mu.Unlock()
+			wantWrites := 0
+			if success {
+				wantWrites = 1
+				if change == "multi_success" {
+					wantWrites = 2
+				}
+			}
+			if gotWrites != wantWrites {
+				t.Fatalf("unexpected writes after %s: %d", change, gotWrites)
+			}
+			for _, item := range items {
+				wantStatus := "skipped"
+				if success {
+					wantStatus = "synced"
+					if item.TargetBranch == "upstream-unstable" && change == "multi_partial" {
+						wantStatus = "failed"
+					}
+				}
+				if item.Status != wantStatus || item.MappingID == "" || item.MappingVersion == "" || item.SourceBranch == "main" || item.TargetBranch == "main" {
+					t.Fatalf("unexpected mapped history after %s: %+v", change, item)
+				}
+			}
+			if !success {
+				alerts, _, err := data.Outbox().List(ctx, store.ListFilter{})
+				if err != nil || len(alerts) != 0 {
+					t.Fatalf("obsolete task notified: %+v, %v", alerts, err)
+				}
+			}
+			if change == "multi_partial" {
+				finished, err := data.ForkSyncRuns().Get(ctx, run.ID)
+				if err != nil || finished.Status != "partial_success" {
+					t.Fatalf("one mapping blocked its sibling: %+v %v", finished, err)
+				}
+				state, err := data.ForkSyncStates().Get(ctx, 2)
+				if err != nil || state.Status != "failed" || state.ParentRepoID != 3 || state.ForkSHA != "" || state.LastSyncedAt == nil {
+					t.Fatalf("repository aggregate did not preserve branch states and canonical metadata: %+v %v", state, err)
+				}
+			}
+		})
+	}
+}

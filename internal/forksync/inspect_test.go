@@ -73,3 +73,43 @@ func TestInspect(t *testing.T) {
 		})
 	}
 }
+
+func TestInspectExplicitBranches(t *testing.T) {
+	for _, targetExists := range []bool{true, false} {
+		sha := strings.Repeat("a", 40)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.EscapedPath() {
+			case "/repos/fork/repo/branches/upstream-unstable":
+				if !targetExists {
+					http.NotFound(w, r)
+					return
+				}
+			case "/repos/parent/repo/branches/release%2Funstable":
+				if !targetExists {
+					t.Error("upstream requested after missing target")
+				}
+			default:
+				t.Errorf("unexpected path %s", r.URL.EscapedPath())
+				http.NotFound(w, r)
+				return
+			}
+			fmt.Fprintf(w, `{"commit":{"sha":%q},"protected":true}`, sha)
+		}))
+		client := &githubx.AppClient{HTTP: server.Client(), BaseURL: server.URL}
+		fork := githubx.ForkDetails{
+			Fork:               true,
+			RepositoryIdentity: githubx.RepositoryIdentity{ID: 1, FullName: "fork/repo", DefaultBranch: "main"},
+			Parent:             &githubx.RepositoryIdentity{ID: 2, FullName: "parent/repo", DefaultBranch: "main"},
+		}
+		got, err := inspectBranches(context.Background(), client, "fixture", fork,
+			branchPair{Source: "release/unstable", Target: "upstream-unstable"})
+		server.Close()
+		if targetExists {
+			if err != nil || got.Status != AlreadyCurrent || !got.Protected {
+				t.Fatalf("inspection: %+v, %v", got, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "upstream-unstable") {
+			t.Fatalf("expected named target error, got %v", err)
+		}
+	}
+}

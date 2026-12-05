@@ -18,6 +18,9 @@ type AuditLog func(*sql.Selector)
 // Event is the predicate function for event builders.
 type Event func(*sql.Selector)
 
+// ForkSyncBranchMapping is the predicate function for forksyncbranchmapping builders.
+type ForkSyncBranchMapping func(*sql.Selector)
+
 // ForkSyncRun is the predicate function for forksyncrun builders.
 type ForkSyncRun func(*sql.Selector)
 

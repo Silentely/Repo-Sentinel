@@ -34,6 +34,62 @@ func (_c *ForkSyncRunItemCreate) SetGithubRepoID(v int64) *ForkSyncRunItemCreate
 	return _c
 }
 
+// SetMappingID sets the "mapping_id" field.
+func (_c *ForkSyncRunItemCreate) SetMappingID(v string) *ForkSyncRunItemCreate {
+	_c.mutation.SetMappingID(v)
+	return _c
+}
+
+// SetNillableMappingID sets the "mapping_id" field if the given value is not nil.
+func (_c *ForkSyncRunItemCreate) SetNillableMappingID(v *string) *ForkSyncRunItemCreate {
+	if v != nil {
+		_c.SetMappingID(*v)
+	}
+	return _c
+}
+
+// SetMappingVersion sets the "mapping_version" field.
+func (_c *ForkSyncRunItemCreate) SetMappingVersion(v string) *ForkSyncRunItemCreate {
+	_c.mutation.SetMappingVersion(v)
+	return _c
+}
+
+// SetNillableMappingVersion sets the "mapping_version" field if the given value is not nil.
+func (_c *ForkSyncRunItemCreate) SetNillableMappingVersion(v *string) *ForkSyncRunItemCreate {
+	if v != nil {
+		_c.SetMappingVersion(*v)
+	}
+	return _c
+}
+
+// SetSourceBranch sets the "source_branch" field.
+func (_c *ForkSyncRunItemCreate) SetSourceBranch(v string) *ForkSyncRunItemCreate {
+	_c.mutation.SetSourceBranch(v)
+	return _c
+}
+
+// SetNillableSourceBranch sets the "source_branch" field if the given value is not nil.
+func (_c *ForkSyncRunItemCreate) SetNillableSourceBranch(v *string) *ForkSyncRunItemCreate {
+	if v != nil {
+		_c.SetSourceBranch(*v)
+	}
+	return _c
+}
+
+// SetTargetBranch sets the "target_branch" field.
+func (_c *ForkSyncRunItemCreate) SetTargetBranch(v string) *ForkSyncRunItemCreate {
+	_c.mutation.SetTargetBranch(v)
+	return _c
+}
+
+// SetNillableTargetBranch sets the "target_branch" field if the given value is not nil.
+func (_c *ForkSyncRunItemCreate) SetNillableTargetBranch(v *string) *ForkSyncRunItemCreate {
+	if v != nil {
+		_c.SetTargetBranch(*v)
+	}
+	return _c
+}
+
 // SetRepository sets the "repository" field.
 func (_c *ForkSyncRunItemCreate) SetRepository(v string) *ForkSyncRunItemCreate {
 	_c.mutation.SetRepository(v)
@@ -322,6 +378,22 @@ func (_c *ForkSyncRunItemCreate) ExecX(ctx context.Context) {
 
 // defaults sets the default values of the builder before save.
 func (_c *ForkSyncRunItemCreate) defaults() {
+	if _, ok := _c.mutation.MappingID(); !ok {
+		v := forksyncrunitem.DefaultMappingID
+		_c.mutation.SetMappingID(v)
+	}
+	if _, ok := _c.mutation.MappingVersion(); !ok {
+		v := forksyncrunitem.DefaultMappingVersion
+		_c.mutation.SetMappingVersion(v)
+	}
+	if _, ok := _c.mutation.SourceBranch(); !ok {
+		v := forksyncrunitem.DefaultSourceBranch
+		_c.mutation.SetSourceBranch(v)
+	}
+	if _, ok := _c.mutation.TargetBranch(); !ok {
+		v := forksyncrunitem.DefaultTargetBranch
+		_c.mutation.SetTargetBranch(v)
+	}
 	if _, ok := _c.mutation.Repository(); !ok {
 		v := forksyncrunitem.DefaultRepository
 		_c.mutation.SetRepository(v)
@@ -392,6 +464,18 @@ func (_c *ForkSyncRunItemCreate) check() error {
 		if err := forksyncrunitem.GithubRepoIDValidator(v); err != nil {
 			return &ValidationError{Name: "github_repo_id", err: fmt.Errorf(`ent: validator failed for field "ForkSyncRunItem.github_repo_id": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.MappingID(); !ok {
+		return &ValidationError{Name: "mapping_id", err: errors.New(`ent: missing required field "ForkSyncRunItem.mapping_id"`)}
+	}
+	if _, ok := _c.mutation.MappingVersion(); !ok {
+		return &ValidationError{Name: "mapping_version", err: errors.New(`ent: missing required field "ForkSyncRunItem.mapping_version"`)}
+	}
+	if _, ok := _c.mutation.SourceBranch(); !ok {
+		return &ValidationError{Name: "source_branch", err: errors.New(`ent: missing required field "ForkSyncRunItem.source_branch"`)}
+	}
+	if _, ok := _c.mutation.TargetBranch(); !ok {
+		return &ValidationError{Name: "target_branch", err: errors.New(`ent: missing required field "ForkSyncRunItem.target_branch"`)}
 	}
 	if _, ok := _c.mutation.Repository(); !ok {
 		return &ValidationError{Name: "repository", err: errors.New(`ent: missing required field "ForkSyncRunItem.repository"`)}
@@ -482,6 +566,22 @@ func (_c *ForkSyncRunItemCreate) createSpec() (*ForkSyncRunItem, *sqlgraph.Creat
 	if value, ok := _c.mutation.GithubRepoID(); ok {
 		_spec.SetField(forksyncrunitem.FieldGithubRepoID, field.TypeInt64, value)
 		_node.GithubRepoID = value
+	}
+	if value, ok := _c.mutation.MappingID(); ok {
+		_spec.SetField(forksyncrunitem.FieldMappingID, field.TypeString, value)
+		_node.MappingID = value
+	}
+	if value, ok := _c.mutation.MappingVersion(); ok {
+		_spec.SetField(forksyncrunitem.FieldMappingVersion, field.TypeString, value)
+		_node.MappingVersion = value
+	}
+	if value, ok := _c.mutation.SourceBranch(); ok {
+		_spec.SetField(forksyncrunitem.FieldSourceBranch, field.TypeString, value)
+		_node.SourceBranch = value
+	}
+	if value, ok := _c.mutation.TargetBranch(); ok {
+		_spec.SetField(forksyncrunitem.FieldTargetBranch, field.TypeString, value)
+		_node.TargetBranch = value
 	}
 	if value, ok := _c.mutation.Repository(); ok {
 		_spec.SetField(forksyncrunitem.FieldRepository, field.TypeString, value)

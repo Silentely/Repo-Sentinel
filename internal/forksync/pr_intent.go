@@ -3,8 +3,10 @@ package forksync
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -43,15 +45,28 @@ func syncPRIntentKey(repositoryID int64) string {
 	return "fork_sync.pr_intent." + strconv.FormatInt(repositoryID, 10)
 }
 
+func branchPRIntentKey(repositoryID int64, base, head string) string {
+	hash := sha256.Sum256([]byte(base + "\x00" + head))
+	return fmt.Sprintf("%s.%x", syncPRIntentKey(repositoryID), hash)
+}
+
+func loadPRIntent(ctx context.Context, settings store.SettingsStore, repositoryID int64, base, head string) (store.SystemSetting, error) {
+	row, err := settings.Get(ctx, branchPRIntentKey(repositoryID, base, head))
+	if errors.Is(err, store.ErrNotFound) {
+		return settings.Get(ctx, syncPRIntentKey(repositoryID))
+	}
+	return row, err
+}
+
 func (i syncPRIntent) marker() string {
 	return syncPRMarkerPrefix + i.Nonce + " -->"
 }
 
 // recordSyncPRIntent stores correlation state before the HTTP request so a
 // valid webhook can be recognized even if it arrives before the API response.
-func (s *Service) recordSyncPRIntent(ctx context.Context, installationID int64, fork githubx.ForkDetails, inspection Inspection) (string, error) {
+func (s *Service) recordSyncPRIntent(ctx context.Context, installationID int64, fork githubx.ForkDetails, branches branchPair, inspection Inspection) (string, error) {
 	if fork.Parent == nil || fork.ID <= 0 || fork.Parent.ID <= 0 || installationID <= 0 ||
-		fork.DefaultBranch == "" || fork.Parent.DefaultBranch == "" || inspection.ForkSHA == "" || inspection.ParentSHA == "" {
+		branches.Target == "" || branches.Source == "" || inspection.ForkSHA == "" || inspection.ParentSHA == "" {
 		return "", errors.New("invalid Fork Sync PR intent")
 	}
 	token, err := s.GitHub.AppJWT()
@@ -70,11 +85,11 @@ func (s *Service) recordSyncPRIntent(ctx context.Context, installationID int64, 
 	}
 	intent := syncPRIntent{
 		Nonce: ulid.Make().String(), AppID: app.ID, BotLogin: app.Slug + "[bot]", InstallationID: installationID,
-		RepositoryID: fork.ID, ParentID: fork.Parent.ID, BaseRef: fork.DefaultBranch, BaseSHA: inspection.ForkSHA,
-		HeadRef: fork.Parent.DefaultBranch, HeadSHA: inspection.ParentSHA, ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+		RepositoryID: fork.ID, ParentID: fork.Parent.ID, BaseRef: branches.Target, BaseSHA: inspection.ForkSHA,
+		HeadRef: branches.Source, HeadSHA: inspection.ParentSHA, ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
 	}
 	input := githubx.ForkSyncPullRequestInput{Repository: fork.FullName, ParentRepository: fork.Parent.FullName,
-		Base: fork.DefaultBranch, Head: fork.Parent.DefaultBranch}
+		Base: branches.Target, Head: branches.Source}
 	intent.Generated = &syncPRText{Title: "Sync upstream " + fork.Parent.FullName,
 		Body: syncPRBody(input, inspection.ForkSHA, inspection.ParentSHA) + "\n\n" + intent.marker()}
 	if err := s.saveSyncPRIntent(ctx, intent); err != nil {
@@ -89,14 +104,14 @@ func (s *Service) saveSyncPRIntent(ctx context.Context, intent syncPRIntent) err
 		return err
 	}
 	_, err = s.Store.Settings().Upsert(ctx, store.SystemSetting{
-		Key: syncPRIntentKey(intent.RepositoryID), ValueJSON: body, UpdatedBy: NotificationKind,
+		Key: branchPRIntentKey(intent.RepositoryID, intent.BaseRef, intent.HeadRef), ValueJSON: body, UpdatedBy: NotificationKind,
 	})
 	return err
 }
 
 func (s *Service) refreshSyncPR(ctx context.Context, installationID int64, readToken string, fork githubx.ForkDetails,
 	inspection Inspection, pr githubx.ForkSyncPullRequest, input githubx.ForkSyncPullRequestInput, authorize writeAccess, beforeWrite func(context.Context) error) error {
-	row, err := s.Store.Settings().Get(ctx, syncPRIntentKey(fork.ID))
+	row, err := loadPRIntent(ctx, s.Store.Settings(), fork.ID, input.Base, input.Head)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
 	}
@@ -134,7 +149,7 @@ func (s *Service) refreshSyncPR(ctx context.Context, installationID int64, readT
 	if err != nil || token == "" {
 		return err
 	}
-	if err := verifyHeads(ctx, s.GitHub, readToken, fork, inspection); err != nil {
+	if err := verifyHeads(ctx, s.GitHub, readToken, fork, branchPair{Source: input.Head, Target: input.Base}, inspection); err != nil {
 		return err
 	}
 	// Keep both snapshots so a lost PATCH response can be reconciled next run.
@@ -198,7 +213,7 @@ func IsSyncPROpened(ctx context.Context, settings store.SettingsStore, eventType
 		webhook.Sender.Type != "Bot" || webhook.PullRequest.User.Type != "Bot" {
 		return false
 	}
-	row, err := settings.Get(ctx, syncPRIntentKey(webhook.Repository.ID))
+	row, err := loadPRIntent(ctx, settings, webhook.Repository.ID, webhook.PullRequest.Base.Ref, webhook.PullRequest.Head.Ref)
 	if err != nil {
 		return false
 	}

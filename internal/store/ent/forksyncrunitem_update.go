@@ -30,6 +30,34 @@ func (_u *ForkSyncRunItemUpdate) Where(ps ...predicate.ForkSyncRunItem) *ForkSyn
 	return _u
 }
 
+// SetSourceBranch sets the "source_branch" field.
+func (_u *ForkSyncRunItemUpdate) SetSourceBranch(v string) *ForkSyncRunItemUpdate {
+	_u.mutation.SetSourceBranch(v)
+	return _u
+}
+
+// SetNillableSourceBranch sets the "source_branch" field if the given value is not nil.
+func (_u *ForkSyncRunItemUpdate) SetNillableSourceBranch(v *string) *ForkSyncRunItemUpdate {
+	if v != nil {
+		_u.SetSourceBranch(*v)
+	}
+	return _u
+}
+
+// SetTargetBranch sets the "target_branch" field.
+func (_u *ForkSyncRunItemUpdate) SetTargetBranch(v string) *ForkSyncRunItemUpdate {
+	_u.mutation.SetTargetBranch(v)
+	return _u
+}
+
+// SetNillableTargetBranch sets the "target_branch" field if the given value is not nil.
+func (_u *ForkSyncRunItemUpdate) SetNillableTargetBranch(v *string) *ForkSyncRunItemUpdate {
+	if v != nil {
+		_u.SetTargetBranch(*v)
+	}
+	return _u
+}
+
 // SetRepository sets the "repository" field.
 func (_u *ForkSyncRunItemUpdate) SetRepository(v string) *ForkSyncRunItemUpdate {
 	_u.mutation.SetRepository(v)
@@ -378,6 +406,12 @@ func (_u *ForkSyncRunItemUpdate) sqlSave(ctx context.Context) (_node int, err er
 			}
 		}
 	}
+	if value, ok := _u.mutation.SourceBranch(); ok {
+		_spec.SetField(forksyncrunitem.FieldSourceBranch, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.TargetBranch(); ok {
+		_spec.SetField(forksyncrunitem.FieldTargetBranch, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.Repository(); ok {
 		_spec.SetField(forksyncrunitem.FieldRepository, field.TypeString, value)
 	}
@@ -476,6 +510,34 @@ type ForkSyncRunItemUpdateOne struct {
 	fields   []string
 	hooks    []Hook
 	mutation *ForkSyncRunItemMutation
+}
+
+// SetSourceBranch sets the "source_branch" field.
+func (_u *ForkSyncRunItemUpdateOne) SetSourceBranch(v string) *ForkSyncRunItemUpdateOne {
+	_u.mutation.SetSourceBranch(v)
+	return _u
+}
+
+// SetNillableSourceBranch sets the "source_branch" field if the given value is not nil.
+func (_u *ForkSyncRunItemUpdateOne) SetNillableSourceBranch(v *string) *ForkSyncRunItemUpdateOne {
+	if v != nil {
+		_u.SetSourceBranch(*v)
+	}
+	return _u
+}
+
+// SetTargetBranch sets the "target_branch" field.
+func (_u *ForkSyncRunItemUpdateOne) SetTargetBranch(v string) *ForkSyncRunItemUpdateOne {
+	_u.mutation.SetTargetBranch(v)
+	return _u
+}
+
+// SetNillableTargetBranch sets the "target_branch" field if the given value is not nil.
+func (_u *ForkSyncRunItemUpdateOne) SetNillableTargetBranch(v *string) *ForkSyncRunItemUpdateOne {
+	if v != nil {
+		_u.SetTargetBranch(*v)
+	}
+	return _u
 }
 
 // SetRepository sets the "repository" field.
@@ -855,6 +917,12 @@ func (_u *ForkSyncRunItemUpdateOne) sqlSave(ctx context.Context) (_node *ForkSyn
 				ps[i](selector)
 			}
 		}
+	}
+	if value, ok := _u.mutation.SourceBranch(); ok {
+		_spec.SetField(forksyncrunitem.FieldSourceBranch, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.TargetBranch(); ok {
+		_spec.SetField(forksyncrunitem.FieldTargetBranch, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Repository(); ok {
 		_spec.SetField(forksyncrunitem.FieldRepository, field.TypeString, value)

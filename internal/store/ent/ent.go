@@ -16,6 +16,7 @@ import (
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/adminsession"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/auditlog"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/event"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncbranchmapping"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncrun"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncrunitem"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncstate"
@@ -92,26 +93,27 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			adminaccount.Table:        adminaccount.ValidColumn,
-			adminsession.Table:        adminsession.ValidColumn,
-			auditlog.Table:            auditlog.ValidColumn,
-			event.Table:               event.ValidColumn,
-			forksyncrun.Table:         forksyncrun.ValidColumn,
-			forksyncrunitem.Table:     forksyncrunitem.ValidColumn,
-			forksyncstate.Table:       forksyncstate.ValidColumn,
-			githubinstallation.Table:  githubinstallation.ValidColumn,
-			notificationchannel.Table: notificationchannel.ValidColumn,
-			notificationoutbox.Table:  notificationoutbox.ValidColumn,
-			repostatsnapshot.Table:    repostatsnapshot.ValidColumn,
-			repository.Table:          repository.ValidColumn,
-			securityalert.Table:       securityalert.ValidColumn,
-			starredrepotracker.Table:  starredrepotracker.ValidColumn,
-			synccursor.Table:          synccursor.ValidColumn,
-			systemlease.Table:         systemlease.ValidColumn,
-			systemsetting.Table:       systemsetting.ValidColumn,
-			webhookdelivery.Table:     webhookdelivery.ValidColumn,
-			workitem.Table:            workitem.ValidColumn,
-			workflowrun.Table:         workflowrun.ValidColumn,
+			adminaccount.Table:          adminaccount.ValidColumn,
+			adminsession.Table:          adminsession.ValidColumn,
+			auditlog.Table:              auditlog.ValidColumn,
+			event.Table:                 event.ValidColumn,
+			forksyncbranchmapping.Table: forksyncbranchmapping.ValidColumn,
+			forksyncrun.Table:           forksyncrun.ValidColumn,
+			forksyncrunitem.Table:       forksyncrunitem.ValidColumn,
+			forksyncstate.Table:         forksyncstate.ValidColumn,
+			githubinstallation.Table:    githubinstallation.ValidColumn,
+			notificationchannel.Table:   notificationchannel.ValidColumn,
+			notificationoutbox.Table:    notificationoutbox.ValidColumn,
+			repostatsnapshot.Table:      repostatsnapshot.ValidColumn,
+			repository.Table:            repository.ValidColumn,
+			securityalert.Table:         securityalert.ValidColumn,
+			starredrepotracker.Table:    starredrepotracker.ValidColumn,
+			synccursor.Table:            synccursor.ValidColumn,
+			systemlease.Table:           systemlease.ValidColumn,
+			systemsetting.Table:         systemsetting.ValidColumn,
+			webhookdelivery.Table:       webhookdelivery.ValidColumn,
+			workitem.Table:              workitem.ValidColumn,
+			workflowrun.Table:           workflowrun.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

@@ -1,0 +1,265 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/Silentely/Repo-Sentinel/internal/auth"
+	"github.com/Silentely/Repo-Sentinel/internal/forksync"
+	"github.com/Silentely/Repo-Sentinel/internal/githubx"
+	"github.com/Silentely/Repo-Sentinel/internal/store"
+)
+
+func mappingRequest(t *testing.T, method, body string, params map[string]string) *http.Request {
+	t.Helper()
+	route := chi.NewRouteContext()
+	for key, value := range params {
+		route.URLParams.Add(key, value)
+	}
+	ctx := context.WithValue(t.Context(), chi.RouteCtxKey, route)
+	ctx = context.WithValue(ctx, sessionContextKey, auth.Session{AdminID: "admin"})
+	request := httptest.NewRequest(method, "/api/v1/fork-sync", strings.NewReader(body)).WithContext(ctx)
+	request.Header.Set("Content-Type", "application/json")
+	return request
+}
+
+func TestForkSyncBranchListPaginationSearchAndCache(t *testing.T) {
+	fixture := newHTTPTestFixture(t, httpTestOptions{})
+	ctx := t.Context()
+	if _, err := fixture.store.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 91}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.store.ForkSyncStates().Upsert(ctx, store.ForkSyncState{GitHubRepoID: 910, InstallationID: 91, FullName: "fork/repo", Authorized: true}); err != nil {
+		t.Fatal(err)
+	}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app/installations/91/access_tokens":
+			var request struct {
+				Permissions map[string]string `json:"permissions"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Permissions["contents"] != "read" {
+				t.Errorf("branch list requested a write credential: %+v %v", request, err)
+			}
+			fmt.Fprint(w, `{"token":"read","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":"read"}}`)
+		case "/repos/fork/repo":
+			fmt.Fprint(w, `{"id":910,"full_name":"fork/repo","fork":true,"parent":{"id":911,"full_name":"parent/repo"}}`)
+		case "/repos/parent/repo/branches":
+			calls++
+			if r.URL.Query().Get("per_page") != "100" {
+				t.Errorf("unbounded branch request: %s", r.URL)
+			}
+			type branch struct {
+				Name string `json:"name"`
+			}
+			rows := []branch{{Name: "release/next"}}
+			if r.URL.Query().Get("page") == "1" {
+				for i := 1; i < 100; i++ {
+					rows = append(rows, branch{Name: fmt.Sprintf("dev-%d", i)})
+				}
+			}
+			_ = json.NewEncoder(w).Encode(rows)
+		case "/repos/fork/repo/branches":
+			http.Error(w, "untrusted credential material", http.StatusForbidden)
+		default:
+			t.Errorf("unexpected branch-list request %s", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+	client := &githubx.AppClient{AppID: 42, PrivateKeyPEM: string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})), BaseURL: upstream.URL, HTTP: upstream.Client()}
+	srv := &server{dependencies: Dependencies{Store: fixture.store, AppClient: client}}
+	get := func(query string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := mappingRequest(t, http.MethodGet, "", map[string]string{"repoID": "910"})
+		r.URL.RawQuery = query
+		w := httptest.NewRecorder()
+		srv.listForkSyncBranches(w, r)
+		if w.Code != status {
+			t.Fatalf("branch list status=%d body=%s", w.Code, w.Body.String())
+		}
+		return w
+	}
+	for _, page := range []int{1, 2, 1} {
+		w := get(fmt.Sprintf("side=source&page=%d&q=release", page), http.StatusOK)
+		var result struct {
+			Items    []string `json:"items"`
+			NextPage int      `json:"next_page"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || !reflect.DeepEqual(result.Items, []string{"release/next"}) ||
+			(page == 1 && result.NextPage != 2) || (page == 2 && result.NextPage != 0) {
+			t.Fatalf("branch search: %+v %v", result, err)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("branch pages were not cached: %d requests", calls)
+	}
+	w := get("side=target", http.StatusBadGateway)
+	if strings.Contains(w.Body.String(), "untrusted credential") || !strings.Contains(w.Body.String(), "fork_sync_branches_unavailable") {
+		t.Fatalf("unsafe upstream error: %s", w.Body.String())
+	}
+	if err := fixture.store.Installations().SetModuleScope(ctx, 91, true, false); err != nil {
+		t.Fatal(err)
+	}
+	get("side=source", http.StatusNotFound)
+}
+
+func TestForkSyncMappingConfigurationAPI(t *testing.T) {
+	fixture := newHTTPTestFixture(t, httpTestOptions{})
+	ctx := t.Context()
+	if _, err := fixture.store.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 91}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.store.ForkSyncStates().Upsert(ctx, store.ForkSyncState{GitHubRepoID: 910, InstallationID: 91, Authorized: true}); err != nil {
+		t.Fatal(err)
+	}
+	srv := &server{dependencies: Dependencies{Store: fixture.store}}
+	put := func(body string, status int) []store.ForkSyncBranchMapping {
+		t.Helper()
+		r := mappingRequest(t, http.MethodPut, body, map[string]string{"repoID": "910"})
+		w := httptest.NewRecorder()
+		srv.putForkSyncMappings(w, r)
+		if w.Code != status {
+			t.Fatalf("PUT status=%d body=%s, want %d", w.Code, w.Body.String(), status)
+		}
+		if status != http.StatusOK {
+			return nil
+		}
+		var output struct {
+			Mappings []store.ForkSyncBranchMapping `json:"mappings"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &output); err != nil {
+			t.Fatal(err)
+		}
+		return output.Mappings
+	}
+	for _, body := range []string{
+		`{}`, `{"mappings":null}`,
+		`{"mappings":[{"source_branch":"../main","target_branch":"dev","enabled":true}]}`,
+		`{"mappings":[{"source_branch":"main","target_branch":"dev","enabled":true},{"source_branch":"dev","target_branch":"dev","enabled":true}]}`,
+		`{"mappings":[{"source_branch":"dev","target_branch":"dev","enabled":true,"strategy":"invalid"}]}`,
+	} {
+		put(body, http.StatusBadRequest)
+	}
+	rows := put(`{"mappings":[{"source_branch":"dev","target_branch":"dev","enabled":true,"strategy":"pr"},{"source_branch":"release/next","target_branch":"upstream/next","enabled":false}]}`, http.StatusOK)
+	if len(rows) != 2 || rows[0].ID == "" || rows[0].ConfigVersion == "" || rows[0].InstallationID != 91 {
+		t.Fatalf("saved mappings: %+v", rows)
+	}
+	stale, _ := json.Marshal(map[string]any{"mappings": rows})
+	rows[0].SourceBranch = "unstable"
+	rows[0].TargetBranch = "upstream-unstable"
+	body, _ := json.Marshal(map[string]any{"mappings": rows})
+	edited := put(string(body), http.StatusOK)
+	if edited[0].ID != rows[0].ID || edited[0].ConfigVersion == rows[0].ConfigVersion {
+		t.Fatalf("mapping edit lost identity or version: %+v", edited)
+	}
+	put(string(stale), http.StatusConflict)
+	for _, operation := range []string{"disable", "restore"} {
+		r := mappingRequest(t, http.MethodPut, `{"repository_ids":[910]}`, nil)
+		w := httptest.NewRecorder()
+		srv.setForkSyncRepositoriesUserDisabled(w, r, operation == "disable")
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s status=%d body=%s", operation, w.Code, w.Body.String())
+		}
+	}
+	retained, err := fixture.store.ForkSyncBranchMappings().List(ctx, 910)
+	if err != nil || !reflect.DeepEqual(retained, edited) {
+		t.Fatalf("pause/restore changed branch settings: %+v %v", retained, err)
+	}
+	if rows := put(`{"mappings":[]}`, http.StatusOK); len(rows) != 0 {
+		t.Fatalf("restore default did not clear mappings: %+v", rows)
+	}
+	audits, err := fixture.store.Audits().List(ctx, 10, 0)
+	if err != nil || len(audits) != 5 {
+		t.Fatalf("mapping audit: %+v %v", audits, err)
+	}
+	if err := fixture.store.Installations().SetModuleScope(ctx, 91, true, false); err != nil {
+		t.Fatal(err)
+	}
+	put(`{"mappings":[]}`, http.StatusNotFound)
+}
+
+func TestForkSyncRetryKeepsMappingSelection(t *testing.T) {
+	fixture := newHTTPTestFixture(t, httpTestOptions{})
+	ctx := t.Context()
+	data := fixture.store
+	if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 91}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.ForkSyncStates().Upsert(ctx, store.ForkSyncState{GitHubRepoID: 910, InstallationID: 91, Authorized: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := data.ForkSyncBranchMappings().Replace(ctx, 910, 91, []store.ForkSyncBranchMapping{
+		{SourceBranch: "main", TargetBranch: "main", Enabled: true},
+		{SourceBranch: "dev", TargetBranch: "dev", Enabled: true},
+		{SourceBranch: "unstable", TargetBranch: "upstream-unstable", Enabled: false},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mappings, err := data.ForkSyncBranchMappings().List(ctx, 910)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := data.ForkSyncRuns()
+	if _, err := runs.Enqueue(ctx, store.ForkSyncRun{Mode: "sync", Trigger: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	run, err := runs.ClaimNext(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := []store.ForkSyncRunItem{
+		{ID: "success", GitHubRepoID: 910, MappingID: mappings[0].ID, Status: "synced"},
+		{ID: "failure", GitHubRepoID: 910, MappingID: mappings[1].ID, Status: "failed"},
+		{ID: "disabled", GitHubRepoID: 910, MappingID: mappings[2].ID, Status: "failed"},
+	}
+	if err := runs.AddItems(ctx, run.ID, run.ClaimToken, items); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range items {
+		if err := runs.StartItem(ctx, run.ID, run.ClaimToken, item.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := runs.FinishItem(ctx, run.ID, run.ClaimToken, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := runs.Finish(ctx, run.ID, run.ClaimToken, "partial_success"); err != nil {
+		t.Fatal(err)
+	}
+	srv := &server{dependencies: Dependencies{Store: data}}
+	w := httptest.NewRecorder()
+	srv.retryForkSyncRun(w, mappingRequest(t, http.MethodPost, "{}", map[string]string{"id": run.ID}))
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("retry status=%d body=%s", w.Code, w.Body.String())
+	}
+	queued, err := runs.ClaimNext(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var request forksync.RunRequest
+	if err := json.Unmarshal(queued.Config, &request); err != nil {
+		t.Fatal(err)
+	}
+	want := []forksync.RunTarget{{RepositoryID: 910, MappingID: mappings[1].ID}}
+	if !request.Valid() || !reflect.DeepEqual(request.Targets, want) {
+		t.Fatalf("retry selected other mappings: %+v", request)
+	}
+}

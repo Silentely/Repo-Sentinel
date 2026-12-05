@@ -58,6 +58,22 @@ func (s *Service) notifyItem(ctx context.Context, config Settings, run store.For
 		}
 		return err
 	}
+	if item.MappingID != "" {
+		mappings, err := s.Store.ForkSyncBranchMappings().List(ctx, item.GitHubRepoID)
+		if err != nil {
+			return err
+		}
+		current := false
+		for _, mapping := range mappings {
+			if mapping.ID == item.MappingID && mapping.Enabled && mapping.ConfigVersion == item.MappingVersion {
+				current = true
+				break
+			}
+		}
+		if !current {
+			return nil
+		}
+	}
 	channels, err := s.Store.Channels().List(ctx)
 	if err != nil {
 		return err
@@ -73,10 +89,25 @@ func (s *Service) notifyItem(ctx context.Context, config Settings, run store.For
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
-	if current, err := s.Store.ForkSyncStates().Get(ctx, item.GitHubRepoID); err == nil && current.DefaultBranch != "" {
-		branch = current.DefaultBranch
+	if current, err := s.Store.ForkSyncStates().Get(ctx, item.GitHubRepoID); err == nil {
+		if !current.Authorized || current.Archived || current.Disabled {
+			return nil
+		}
+		installation, err := s.Store.Installations().GetByInstallationID(ctx, current.InstallationID)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && !installation.AllowsForkSync()) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if current.DefaultBranch != "" {
+			branch = current.DefaultBranch
+		}
 	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
+	}
+	if item.TargetBranch != "" {
+		branch = item.TargetBranch
 	}
 	muted, _ := rules.CheckEmergencyMute(ctx, s.Store, trackedID)
 	repositoryKey := strconv.FormatInt(item.GitHubRepoID, 10)
@@ -85,6 +116,9 @@ func (s *Service) notifyItem(ctx context.Context, config Settings, run store.For
 		if item.ParentFullName != "" {
 			body += "\n上游 " + html.EscapeString(item.ParentFullName)
 		}
+		if item.SourceBranch != "" && item.TargetBranch != "" {
+			body += "\n分支 " + html.EscapeString(item.SourceBranch) + " → " + html.EscapeString(item.TargetBranch)
+		}
 		if item.ErrorCode != "" {
 			body += "\n错误代码 <code>" + html.EscapeString(item.ErrorCode) + "</code>"
 		}
@@ -92,6 +126,9 @@ func (s *Service) notifyItem(ctx context.Context, config Settings, run store.For
 			body += "\nPull Request #" + strconv.Itoa(item.PRNumber)
 		}
 		key := repositoryKey + ":" + alert.kind + ":" + alert.key
+		if item.MappingID != "" {
+			key += ":" + item.MappingID
+		}
 		event := &store.Event{Kind: NotificationKind, Action: alert.kind, Severity: alert.severity}
 		for _, channel := range channels {
 			if !channel.Enabled || !channel.AcceptsKind(NotificationKind) ||
@@ -103,6 +140,7 @@ func (s *Service) notifyItem(ctx context.Context, config Settings, run store.For
 				"kind": NotificationKind, "action": alert.kind, "run_id": run.ID,
 				"repository": item.Repository, "github_repo_id": repositoryKey,
 				"status": item.Status, "error_code": item.ErrorCode, "pr_number": item.PRNumber,
+				"mapping_id": item.MappingID, "source_branch": item.SourceBranch, "target_branch": item.TargetBranch,
 			}
 			if err := s.enqueueForkAlert(ctx, channel, event, key, alert.title, body, safeForkPRURL(item.PRURL), payload, now, muted); err != nil {
 				return err

@@ -19,6 +19,7 @@ import (
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/adminsession"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/auditlog"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/event"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncbranchmapping"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncrun"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncrunitem"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncstate"
@@ -50,6 +51,8 @@ type Client struct {
 	AuditLog *AuditLogClient
 	// Event is the client for interacting with the Event builders.
 	Event *EventClient
+	// ForkSyncBranchMapping is the client for interacting with the ForkSyncBranchMapping builders.
+	ForkSyncBranchMapping *ForkSyncBranchMappingClient
 	// ForkSyncRun is the client for interacting with the ForkSyncRun builders.
 	ForkSyncRun *ForkSyncRunClient
 	// ForkSyncRunItem is the client for interacting with the ForkSyncRunItem builders.
@@ -97,6 +100,7 @@ func (c *Client) init() {
 	c.AdminSession = NewAdminSessionClient(c.config)
 	c.AuditLog = NewAuditLogClient(c.config)
 	c.Event = NewEventClient(c.config)
+	c.ForkSyncBranchMapping = NewForkSyncBranchMappingClient(c.config)
 	c.ForkSyncRun = NewForkSyncRunClient(c.config)
 	c.ForkSyncRunItem = NewForkSyncRunItemClient(c.config)
 	c.ForkSyncState = NewForkSyncStateClient(c.config)
@@ -203,28 +207,29 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	cfg := c.config
 	cfg.driver = tx
 	return &Tx{
-		ctx:                 ctx,
-		config:              cfg,
-		AdminAccount:        NewAdminAccountClient(cfg),
-		AdminSession:        NewAdminSessionClient(cfg),
-		AuditLog:            NewAuditLogClient(cfg),
-		Event:               NewEventClient(cfg),
-		ForkSyncRun:         NewForkSyncRunClient(cfg),
-		ForkSyncRunItem:     NewForkSyncRunItemClient(cfg),
-		ForkSyncState:       NewForkSyncStateClient(cfg),
-		GitHubInstallation:  NewGitHubInstallationClient(cfg),
-		NotificationChannel: NewNotificationChannelClient(cfg),
-		NotificationOutbox:  NewNotificationOutboxClient(cfg),
-		RepoStatSnapshot:    NewRepoStatSnapshotClient(cfg),
-		Repository:          NewRepositoryClient(cfg),
-		SecurityAlert:       NewSecurityAlertClient(cfg),
-		StarredRepoTracker:  NewStarredRepoTrackerClient(cfg),
-		SyncCursor:          NewSyncCursorClient(cfg),
-		SystemLease:         NewSystemLeaseClient(cfg),
-		SystemSetting:       NewSystemSettingClient(cfg),
-		WebhookDelivery:     NewWebhookDeliveryClient(cfg),
-		WorkItem:            NewWorkItemClient(cfg),
-		WorkflowRun:         NewWorkflowRunClient(cfg),
+		ctx:                   ctx,
+		config:                cfg,
+		AdminAccount:          NewAdminAccountClient(cfg),
+		AdminSession:          NewAdminSessionClient(cfg),
+		AuditLog:              NewAuditLogClient(cfg),
+		Event:                 NewEventClient(cfg),
+		ForkSyncBranchMapping: NewForkSyncBranchMappingClient(cfg),
+		ForkSyncRun:           NewForkSyncRunClient(cfg),
+		ForkSyncRunItem:       NewForkSyncRunItemClient(cfg),
+		ForkSyncState:         NewForkSyncStateClient(cfg),
+		GitHubInstallation:    NewGitHubInstallationClient(cfg),
+		NotificationChannel:   NewNotificationChannelClient(cfg),
+		NotificationOutbox:    NewNotificationOutboxClient(cfg),
+		RepoStatSnapshot:      NewRepoStatSnapshotClient(cfg),
+		Repository:            NewRepositoryClient(cfg),
+		SecurityAlert:         NewSecurityAlertClient(cfg),
+		StarredRepoTracker:    NewStarredRepoTrackerClient(cfg),
+		SyncCursor:            NewSyncCursorClient(cfg),
+		SystemLease:           NewSystemLeaseClient(cfg),
+		SystemSetting:         NewSystemSettingClient(cfg),
+		WebhookDelivery:       NewWebhookDeliveryClient(cfg),
+		WorkItem:              NewWorkItemClient(cfg),
+		WorkflowRun:           NewWorkflowRunClient(cfg),
 	}, nil
 }
 
@@ -242,28 +247,29 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	cfg := c.config
 	cfg.driver = &txDriver{tx: tx, drv: c.driver}
 	return &Tx{
-		ctx:                 ctx,
-		config:              cfg,
-		AdminAccount:        NewAdminAccountClient(cfg),
-		AdminSession:        NewAdminSessionClient(cfg),
-		AuditLog:            NewAuditLogClient(cfg),
-		Event:               NewEventClient(cfg),
-		ForkSyncRun:         NewForkSyncRunClient(cfg),
-		ForkSyncRunItem:     NewForkSyncRunItemClient(cfg),
-		ForkSyncState:       NewForkSyncStateClient(cfg),
-		GitHubInstallation:  NewGitHubInstallationClient(cfg),
-		NotificationChannel: NewNotificationChannelClient(cfg),
-		NotificationOutbox:  NewNotificationOutboxClient(cfg),
-		RepoStatSnapshot:    NewRepoStatSnapshotClient(cfg),
-		Repository:          NewRepositoryClient(cfg),
-		SecurityAlert:       NewSecurityAlertClient(cfg),
-		StarredRepoTracker:  NewStarredRepoTrackerClient(cfg),
-		SyncCursor:          NewSyncCursorClient(cfg),
-		SystemLease:         NewSystemLeaseClient(cfg),
-		SystemSetting:       NewSystemSettingClient(cfg),
-		WebhookDelivery:     NewWebhookDeliveryClient(cfg),
-		WorkItem:            NewWorkItemClient(cfg),
-		WorkflowRun:         NewWorkflowRunClient(cfg),
+		ctx:                   ctx,
+		config:                cfg,
+		AdminAccount:          NewAdminAccountClient(cfg),
+		AdminSession:          NewAdminSessionClient(cfg),
+		AuditLog:              NewAuditLogClient(cfg),
+		Event:                 NewEventClient(cfg),
+		ForkSyncBranchMapping: NewForkSyncBranchMappingClient(cfg),
+		ForkSyncRun:           NewForkSyncRunClient(cfg),
+		ForkSyncRunItem:       NewForkSyncRunItemClient(cfg),
+		ForkSyncState:         NewForkSyncStateClient(cfg),
+		GitHubInstallation:    NewGitHubInstallationClient(cfg),
+		NotificationChannel:   NewNotificationChannelClient(cfg),
+		NotificationOutbox:    NewNotificationOutboxClient(cfg),
+		RepoStatSnapshot:      NewRepoStatSnapshotClient(cfg),
+		Repository:            NewRepositoryClient(cfg),
+		SecurityAlert:         NewSecurityAlertClient(cfg),
+		StarredRepoTracker:    NewStarredRepoTrackerClient(cfg),
+		SyncCursor:            NewSyncCursorClient(cfg),
+		SystemLease:           NewSystemLeaseClient(cfg),
+		SystemSetting:         NewSystemSettingClient(cfg),
+		WebhookDelivery:       NewWebhookDeliveryClient(cfg),
+		WorkItem:              NewWorkItemClient(cfg),
+		WorkflowRun:           NewWorkflowRunClient(cfg),
 	}, nil
 }
 
@@ -293,8 +299,8 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.AdminAccount, c.AdminSession, c.AuditLog, c.Event, c.ForkSyncRun,
-		c.ForkSyncRunItem, c.ForkSyncState, c.GitHubInstallation,
+		c.AdminAccount, c.AdminSession, c.AuditLog, c.Event, c.ForkSyncBranchMapping,
+		c.ForkSyncRun, c.ForkSyncRunItem, c.ForkSyncState, c.GitHubInstallation,
 		c.NotificationChannel, c.NotificationOutbox, c.RepoStatSnapshot, c.Repository,
 		c.SecurityAlert, c.StarredRepoTracker, c.SyncCursor, c.SystemLease,
 		c.SystemSetting, c.WebhookDelivery, c.WorkItem, c.WorkflowRun,
@@ -307,8 +313,8 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.AdminAccount, c.AdminSession, c.AuditLog, c.Event, c.ForkSyncRun,
-		c.ForkSyncRunItem, c.ForkSyncState, c.GitHubInstallation,
+		c.AdminAccount, c.AdminSession, c.AuditLog, c.Event, c.ForkSyncBranchMapping,
+		c.ForkSyncRun, c.ForkSyncRunItem, c.ForkSyncState, c.GitHubInstallation,
 		c.NotificationChannel, c.NotificationOutbox, c.RepoStatSnapshot, c.Repository,
 		c.SecurityAlert, c.StarredRepoTracker, c.SyncCursor, c.SystemLease,
 		c.SystemSetting, c.WebhookDelivery, c.WorkItem, c.WorkflowRun,
@@ -328,6 +334,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.AuditLog.mutate(ctx, m)
 	case *EventMutation:
 		return c.Event.mutate(ctx, m)
+	case *ForkSyncBranchMappingMutation:
+		return c.ForkSyncBranchMapping.mutate(ctx, m)
 	case *ForkSyncRunMutation:
 		return c.ForkSyncRun.mutate(ctx, m)
 	case *ForkSyncRunItemMutation:
@@ -926,6 +934,139 @@ func (c *EventClient) mutate(ctx context.Context, m *EventMutation) (Value, erro
 		return (&EventDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown Event mutation op: %q", m.Op())
+	}
+}
+
+// ForkSyncBranchMappingClient is a client for the ForkSyncBranchMapping schema.
+type ForkSyncBranchMappingClient struct {
+	config
+}
+
+// NewForkSyncBranchMappingClient returns a client for the ForkSyncBranchMapping from the given config.
+func NewForkSyncBranchMappingClient(c config) *ForkSyncBranchMappingClient {
+	return &ForkSyncBranchMappingClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `forksyncbranchmapping.Hooks(f(g(h())))`.
+func (c *ForkSyncBranchMappingClient) Use(hooks ...Hook) {
+	c.hooks.ForkSyncBranchMapping = append(c.hooks.ForkSyncBranchMapping, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `forksyncbranchmapping.Intercept(f(g(h())))`.
+func (c *ForkSyncBranchMappingClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ForkSyncBranchMapping = append(c.inters.ForkSyncBranchMapping, interceptors...)
+}
+
+// Create returns a builder for creating a ForkSyncBranchMapping entity.
+func (c *ForkSyncBranchMappingClient) Create() *ForkSyncBranchMappingCreate {
+	mutation := newForkSyncBranchMappingMutation(c.config, OpCreate)
+	return &ForkSyncBranchMappingCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ForkSyncBranchMapping entities.
+func (c *ForkSyncBranchMappingClient) CreateBulk(builders ...*ForkSyncBranchMappingCreate) *ForkSyncBranchMappingCreateBulk {
+	return &ForkSyncBranchMappingCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ForkSyncBranchMappingClient) MapCreateBulk(slice any, setFunc func(*ForkSyncBranchMappingCreate, int)) *ForkSyncBranchMappingCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ForkSyncBranchMappingCreateBulk{err: fmt.Errorf("calling to ForkSyncBranchMappingClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ForkSyncBranchMappingCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ForkSyncBranchMappingCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ForkSyncBranchMapping.
+func (c *ForkSyncBranchMappingClient) Update() *ForkSyncBranchMappingUpdate {
+	mutation := newForkSyncBranchMappingMutation(c.config, OpUpdate)
+	return &ForkSyncBranchMappingUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ForkSyncBranchMappingClient) UpdateOne(_m *ForkSyncBranchMapping) *ForkSyncBranchMappingUpdateOne {
+	mutation := newForkSyncBranchMappingMutation(c.config, OpUpdateOne, withForkSyncBranchMapping(_m))
+	return &ForkSyncBranchMappingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ForkSyncBranchMappingClient) UpdateOneID(id string) *ForkSyncBranchMappingUpdateOne {
+	mutation := newForkSyncBranchMappingMutation(c.config, OpUpdateOne, withForkSyncBranchMappingID(id))
+	return &ForkSyncBranchMappingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ForkSyncBranchMapping.
+func (c *ForkSyncBranchMappingClient) Delete() *ForkSyncBranchMappingDelete {
+	mutation := newForkSyncBranchMappingMutation(c.config, OpDelete)
+	return &ForkSyncBranchMappingDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ForkSyncBranchMappingClient) DeleteOne(_m *ForkSyncBranchMapping) *ForkSyncBranchMappingDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ForkSyncBranchMappingClient) DeleteOneID(id string) *ForkSyncBranchMappingDeleteOne {
+	builder := c.Delete().Where(forksyncbranchmapping.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ForkSyncBranchMappingDeleteOne{builder}
+}
+
+// Query returns a query builder for ForkSyncBranchMapping.
+func (c *ForkSyncBranchMappingClient) Query() *ForkSyncBranchMappingQuery {
+	return &ForkSyncBranchMappingQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeForkSyncBranchMapping},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ForkSyncBranchMapping entity by its id.
+func (c *ForkSyncBranchMappingClient) Get(ctx context.Context, id string) (*ForkSyncBranchMapping, error) {
+	return c.Query().Where(forksyncbranchmapping.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ForkSyncBranchMappingClient) GetX(ctx context.Context, id string) *ForkSyncBranchMapping {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *ForkSyncBranchMappingClient) Hooks() []Hook {
+	return c.hooks.ForkSyncBranchMapping
+}
+
+// Interceptors returns the client interceptors.
+func (c *ForkSyncBranchMappingClient) Interceptors() []Interceptor {
+	return c.inters.ForkSyncBranchMapping
+}
+
+func (c *ForkSyncBranchMappingClient) mutate(ctx context.Context, m *ForkSyncBranchMappingMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ForkSyncBranchMappingCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ForkSyncBranchMappingUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ForkSyncBranchMappingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ForkSyncBranchMappingDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ForkSyncBranchMapping mutation op: %q", m.Op())
 	}
 }
 
@@ -3092,16 +3233,17 @@ func (c *WorkflowRunClient) mutate(ctx context.Context, m *WorkflowRunMutation) 
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		AdminAccount, AdminSession, AuditLog, Event, ForkSyncRun, ForkSyncRunItem,
-		ForkSyncState, GitHubInstallation, NotificationChannel, NotificationOutbox,
-		RepoStatSnapshot, Repository, SecurityAlert, StarredRepoTracker, SyncCursor,
-		SystemLease, SystemSetting, WebhookDelivery, WorkItem, WorkflowRun []ent.Hook
+		AdminAccount, AdminSession, AuditLog, Event, ForkSyncBranchMapping, ForkSyncRun,
+		ForkSyncRunItem, ForkSyncState, GitHubInstallation, NotificationChannel,
+		NotificationOutbox, RepoStatSnapshot, Repository, SecurityAlert,
+		StarredRepoTracker, SyncCursor, SystemLease, SystemSetting, WebhookDelivery,
+		WorkItem, WorkflowRun []ent.Hook
 	}
 	inters struct {
-		AdminAccount, AdminSession, AuditLog, Event, ForkSyncRun, ForkSyncRunItem,
-		ForkSyncState, GitHubInstallation, NotificationChannel, NotificationOutbox,
-		RepoStatSnapshot, Repository, SecurityAlert, StarredRepoTracker, SyncCursor,
-		SystemLease, SystemSetting, WebhookDelivery, WorkItem,
-		WorkflowRun []ent.Interceptor
+		AdminAccount, AdminSession, AuditLog, Event, ForkSyncBranchMapping, ForkSyncRun,
+		ForkSyncRunItem, ForkSyncState, GitHubInstallation, NotificationChannel,
+		NotificationOutbox, RepoStatSnapshot, Repository, SecurityAlert,
+		StarredRepoTracker, SyncCursor, SystemLease, SystemSetting, WebhookDelivery,
+		WorkItem, WorkflowRun []ent.Interceptor
 	}
 )

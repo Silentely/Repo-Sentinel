@@ -75,6 +75,26 @@ func GithubRepoID(v int64) predicate.ForkSyncRunItem {
 	return predicate.ForkSyncRunItem(sql.FieldEQ(FieldGithubRepoID, v))
 }
 
+// MappingID applies equality check predicate on the "mapping_id" field. It's identical to MappingIDEQ.
+func MappingID(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldEQ(FieldMappingID, v))
+}
+
+// MappingVersion applies equality check predicate on the "mapping_version" field. It's identical to MappingVersionEQ.
+func MappingVersion(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldEQ(FieldMappingVersion, v))
+}
+
+// SourceBranch applies equality check predicate on the "source_branch" field. It's identical to SourceBranchEQ.
+func SourceBranch(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldEQ(FieldSourceBranch, v))
+}
+
+// TargetBranch applies equality check predicate on the "target_branch" field. It's identical to TargetBranchEQ.
+func TargetBranch(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldEQ(FieldTargetBranch, v))
+}
+
 // Repository applies equality check predicate on the "repository" field. It's identical to RepositoryEQ.
 func Repository(v string) predicate.ForkSyncRunItem {
 	return predicate.ForkSyncRunItem(sql.FieldEQ(FieldRepository, v))
@@ -268,6 +288,266 @@ func GithubRepoIDLT(v int64) predicate.ForkSyncRunItem {
 // GithubRepoIDLTE applies the LTE predicate on the "github_repo_id" field.
 func GithubRepoIDLTE(v int64) predicate.ForkSyncRunItem {
 	return predicate.ForkSyncRunItem(sql.FieldLTE(FieldGithubRepoID, v))
+}
+
+// MappingIDEQ applies the EQ predicate on the "mapping_id" field.
+func MappingIDEQ(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldEQ(FieldMappingID, v))
+}
+
+// MappingIDNEQ applies the NEQ predicate on the "mapping_id" field.
+func MappingIDNEQ(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldNEQ(FieldMappingID, v))
+}
+
+// MappingIDIn applies the In predicate on the "mapping_id" field.
+func MappingIDIn(vs ...string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldIn(FieldMappingID, vs...))
+}
+
+// MappingIDNotIn applies the NotIn predicate on the "mapping_id" field.
+func MappingIDNotIn(vs ...string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldNotIn(FieldMappingID, vs...))
+}
+
+// MappingIDGT applies the GT predicate on the "mapping_id" field.
+func MappingIDGT(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldGT(FieldMappingID, v))
+}
+
+// MappingIDGTE applies the GTE predicate on the "mapping_id" field.
+func MappingIDGTE(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldGTE(FieldMappingID, v))
+}
+
+// MappingIDLT applies the LT predicate on the "mapping_id" field.
+func MappingIDLT(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldLT(FieldMappingID, v))
+}
+
+// MappingIDLTE applies the LTE predicate on the "mapping_id" field.
+func MappingIDLTE(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldLTE(FieldMappingID, v))
+}
+
+// MappingIDContains applies the Contains predicate on the "mapping_id" field.
+func MappingIDContains(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldContains(FieldMappingID, v))
+}
+
+// MappingIDHasPrefix applies the HasPrefix predicate on the "mapping_id" field.
+func MappingIDHasPrefix(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldHasPrefix(FieldMappingID, v))
+}
+
+// MappingIDHasSuffix applies the HasSuffix predicate on the "mapping_id" field.
+func MappingIDHasSuffix(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldHasSuffix(FieldMappingID, v))
+}
+
+// MappingIDEqualFold applies the EqualFold predicate on the "mapping_id" field.
+func MappingIDEqualFold(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldEqualFold(FieldMappingID, v))
+}
+
+// MappingIDContainsFold applies the ContainsFold predicate on the "mapping_id" field.
+func MappingIDContainsFold(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldContainsFold(FieldMappingID, v))
+}
+
+// MappingVersionEQ applies the EQ predicate on the "mapping_version" field.
+func MappingVersionEQ(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldEQ(FieldMappingVersion, v))
+}
+
+// MappingVersionNEQ applies the NEQ predicate on the "mapping_version" field.
+func MappingVersionNEQ(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldNEQ(FieldMappingVersion, v))
+}
+
+// MappingVersionIn applies the In predicate on the "mapping_version" field.
+func MappingVersionIn(vs ...string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldIn(FieldMappingVersion, vs...))
+}
+
+// MappingVersionNotIn applies the NotIn predicate on the "mapping_version" field.
+func MappingVersionNotIn(vs ...string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldNotIn(FieldMappingVersion, vs...))
+}
+
+// MappingVersionGT applies the GT predicate on the "mapping_version" field.
+func MappingVersionGT(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldGT(FieldMappingVersion, v))
+}
+
+// MappingVersionGTE applies the GTE predicate on the "mapping_version" field.
+func MappingVersionGTE(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldGTE(FieldMappingVersion, v))
+}
+
+// MappingVersionLT applies the LT predicate on the "mapping_version" field.
+func MappingVersionLT(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldLT(FieldMappingVersion, v))
+}
+
+// MappingVersionLTE applies the LTE predicate on the "mapping_version" field.
+func MappingVersionLTE(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldLTE(FieldMappingVersion, v))
+}
+
+// MappingVersionContains applies the Contains predicate on the "mapping_version" field.
+func MappingVersionContains(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldContains(FieldMappingVersion, v))
+}
+
+// MappingVersionHasPrefix applies the HasPrefix predicate on the "mapping_version" field.
+func MappingVersionHasPrefix(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldHasPrefix(FieldMappingVersion, v))
+}
+
+// MappingVersionHasSuffix applies the HasSuffix predicate on the "mapping_version" field.
+func MappingVersionHasSuffix(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldHasSuffix(FieldMappingVersion, v))
+}
+
+// MappingVersionEqualFold applies the EqualFold predicate on the "mapping_version" field.
+func MappingVersionEqualFold(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldEqualFold(FieldMappingVersion, v))
+}
+
+// MappingVersionContainsFold applies the ContainsFold predicate on the "mapping_version" field.
+func MappingVersionContainsFold(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldContainsFold(FieldMappingVersion, v))
+}
+
+// SourceBranchEQ applies the EQ predicate on the "source_branch" field.
+func SourceBranchEQ(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldEQ(FieldSourceBranch, v))
+}
+
+// SourceBranchNEQ applies the NEQ predicate on the "source_branch" field.
+func SourceBranchNEQ(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldNEQ(FieldSourceBranch, v))
+}
+
+// SourceBranchIn applies the In predicate on the "source_branch" field.
+func SourceBranchIn(vs ...string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldIn(FieldSourceBranch, vs...))
+}
+
+// SourceBranchNotIn applies the NotIn predicate on the "source_branch" field.
+func SourceBranchNotIn(vs ...string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldNotIn(FieldSourceBranch, vs...))
+}
+
+// SourceBranchGT applies the GT predicate on the "source_branch" field.
+func SourceBranchGT(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldGT(FieldSourceBranch, v))
+}
+
+// SourceBranchGTE applies the GTE predicate on the "source_branch" field.
+func SourceBranchGTE(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldGTE(FieldSourceBranch, v))
+}
+
+// SourceBranchLT applies the LT predicate on the "source_branch" field.
+func SourceBranchLT(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldLT(FieldSourceBranch, v))
+}
+
+// SourceBranchLTE applies the LTE predicate on the "source_branch" field.
+func SourceBranchLTE(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldLTE(FieldSourceBranch, v))
+}
+
+// SourceBranchContains applies the Contains predicate on the "source_branch" field.
+func SourceBranchContains(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldContains(FieldSourceBranch, v))
+}
+
+// SourceBranchHasPrefix applies the HasPrefix predicate on the "source_branch" field.
+func SourceBranchHasPrefix(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldHasPrefix(FieldSourceBranch, v))
+}
+
+// SourceBranchHasSuffix applies the HasSuffix predicate on the "source_branch" field.
+func SourceBranchHasSuffix(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldHasSuffix(FieldSourceBranch, v))
+}
+
+// SourceBranchEqualFold applies the EqualFold predicate on the "source_branch" field.
+func SourceBranchEqualFold(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldEqualFold(FieldSourceBranch, v))
+}
+
+// SourceBranchContainsFold applies the ContainsFold predicate on the "source_branch" field.
+func SourceBranchContainsFold(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldContainsFold(FieldSourceBranch, v))
+}
+
+// TargetBranchEQ applies the EQ predicate on the "target_branch" field.
+func TargetBranchEQ(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldEQ(FieldTargetBranch, v))
+}
+
+// TargetBranchNEQ applies the NEQ predicate on the "target_branch" field.
+func TargetBranchNEQ(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldNEQ(FieldTargetBranch, v))
+}
+
+// TargetBranchIn applies the In predicate on the "target_branch" field.
+func TargetBranchIn(vs ...string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldIn(FieldTargetBranch, vs...))
+}
+
+// TargetBranchNotIn applies the NotIn predicate on the "target_branch" field.
+func TargetBranchNotIn(vs ...string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldNotIn(FieldTargetBranch, vs...))
+}
+
+// TargetBranchGT applies the GT predicate on the "target_branch" field.
+func TargetBranchGT(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldGT(FieldTargetBranch, v))
+}
+
+// TargetBranchGTE applies the GTE predicate on the "target_branch" field.
+func TargetBranchGTE(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldGTE(FieldTargetBranch, v))
+}
+
+// TargetBranchLT applies the LT predicate on the "target_branch" field.
+func TargetBranchLT(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldLT(FieldTargetBranch, v))
+}
+
+// TargetBranchLTE applies the LTE predicate on the "target_branch" field.
+func TargetBranchLTE(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldLTE(FieldTargetBranch, v))
+}
+
+// TargetBranchContains applies the Contains predicate on the "target_branch" field.
+func TargetBranchContains(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldContains(FieldTargetBranch, v))
+}
+
+// TargetBranchHasPrefix applies the HasPrefix predicate on the "target_branch" field.
+func TargetBranchHasPrefix(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldHasPrefix(FieldTargetBranch, v))
+}
+
+// TargetBranchHasSuffix applies the HasSuffix predicate on the "target_branch" field.
+func TargetBranchHasSuffix(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldHasSuffix(FieldTargetBranch, v))
+}
+
+// TargetBranchEqualFold applies the EqualFold predicate on the "target_branch" field.
+func TargetBranchEqualFold(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldEqualFold(FieldTargetBranch, v))
+}
+
+// TargetBranchContainsFold applies the ContainsFold predicate on the "target_branch" field.
+func TargetBranchContainsFold(v string) predicate.ForkSyncRunItem {
+	return predicate.ForkSyncRunItem(sql.FieldContainsFold(FieldTargetBranch, v))
 }
 
 // RepositoryEQ applies the EQ predicate on the "repository" field.

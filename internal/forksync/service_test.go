@@ -87,7 +87,13 @@ func TestSyncWithAutomaticSchedulingDisabled(t *testing.T) {
 			fmt.Fprint(w, `{"id":2,"full_name":"fork/repo","fork":true,"default_branch":"main","parent":{"id":3,"full_name":"parent/repo","default_branch":"main"}}`)
 		case r.URL.Path == "/repos/fork/repo/branches/main":
 			fmt.Fprintf(w, `{"commit":{"sha":%q},"protected":false}`, forkSHA)
+		case r.URL.Path == "/repos/fork/repo/branches/dev":
+			fmt.Fprintf(w, `{"commit":{"sha":%q},"protected":true}`, forkSHA)
+		case r.URL.Path == "/repos/fork/repo/branches/upstream-unstable":
+			http.NotFound(w, r)
 		case r.URL.Path == "/repos/parent/repo/branches/main":
+			fmt.Fprintf(w, `{"commit":{"sha":%q}}`, parentSHA)
+		case r.URL.Path == "/repos/parent/repo/branches/dev":
 			fmt.Fprintf(w, `{"commit":{"sha":%q}}`, parentSHA)
 		case strings.Contains(r.URL.Path, "/compare/"):
 			if readFailures.Load() > 0 {
@@ -213,6 +219,46 @@ func TestSyncWithAutomaticSchedulingDisabled(t *testing.T) {
 	if scheduled, _, err := data.ForkSyncRuns().List(ctx, store.ListFilter{Kind: "scheduled"}); err != nil || len(scheduled) != 1 || scheduled[0].FinishedAt == nil {
 		t.Fatalf("recent manual run prevented due scheduled run: %+v (%v)", scheduled, err)
 	}
+	mappings := data.ForkSyncBranchMappings()
+	if err := mappings.Replace(ctx, 2, 1, []store.ForkSyncBranchMapping{
+		{SourceBranch: "dev", TargetBranch: "dev", Enabled: true, Strategy: "direct"},
+		{SourceBranch: "unstable", TargetBranch: "upstream-unstable", Enabled: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"dry_run", "check"} {
+		before := nonGET.Load()
+		run, err := data.ForkSyncRuns().Enqueue(ctx, store.ForkSyncRun{
+			Trigger: "manual", Mode: mode, Config: json.RawMessage(fmt.Sprintf(`{"mode":%q,"repository_ids":[2]}`, mode)),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := service.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+		items, _, err := data.ForkSyncRuns().ListItems(ctx, run.ID, store.ListFilter{})
+		if err != nil || len(items) != 2 || nonGET.Load() != before {
+			t.Fatalf("mapped %s: %+v, %v", mode, items, err)
+		}
+		for _, item := range items {
+			want := "failed"
+			if item.TargetBranch == "dev" {
+				want = "behind"
+				if mode == "dry_run" {
+					want = "would_open_pr"
+				}
+			}
+			if item.MappingID == "" || item.Status != want {
+				t.Fatalf("mapped %s item: %+v", mode, item)
+			}
+		}
+	}
+	rows, err := mappings.List(ctx, 2)
+	if err != nil || len(rows) != 2 || rows[0].LastResult == nil || rows[1].LastResult == nil ||
+		rows[0].LastResult.Status != "behind" || rows[1].LastResult.Status != "failed" {
+		t.Fatalf("independent mapping state: %+v, %v", rows, err)
+	}
 }
 
 type abortRunCommitStore struct {
@@ -336,7 +382,7 @@ func TestReuseSyncPRRefreshesOnlyGeneratedText(t *testing.T) {
 	beforeWrite := func(context.Context) error { return nil }
 	reuse := func() {
 		t.Helper()
-		out, err := openSyncPR(ctx, client, "read-token", fork, Outcome{Inspection: inspection}, authorize, beforeWrite, nil,
+		out, err := openSyncPR(ctx, client, "read-token", fork, defaultBranches(fork), Outcome{Inspection: inspection}, authorize, beforeWrite, nil,
 			func(ctx context.Context, pr githubx.ForkSyncPullRequest, input githubx.ForkSyncPullRequestInput, inspection Inspection) error {
 				return svc.refreshSyncPR(ctx, 1, "read-token", fork, inspection, pr, input, authorize, beforeWrite)
 			})

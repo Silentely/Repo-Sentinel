@@ -16,6 +16,14 @@ const (
 	FieldRunID = "run_id"
 	// FieldGithubRepoID holds the string denoting the github_repo_id field in the database.
 	FieldGithubRepoID = "github_repo_id"
+	// FieldMappingID holds the string denoting the mapping_id field in the database.
+	FieldMappingID = "mapping_id"
+	// FieldMappingVersion holds the string denoting the mapping_version field in the database.
+	FieldMappingVersion = "mapping_version"
+	// FieldSourceBranch holds the string denoting the source_branch field in the database.
+	FieldSourceBranch = "source_branch"
+	// FieldTargetBranch holds the string denoting the target_branch field in the database.
+	FieldTargetBranch = "target_branch"
 	// FieldRepository holds the string denoting the repository field in the database.
 	FieldRepository = "repository"
 	// FieldParentFullName holds the string denoting the parent_full_name field in the database.
@@ -72,6 +80,10 @@ var Columns = []string{
 	FieldID,
 	FieldRunID,
 	FieldGithubRepoID,
+	FieldMappingID,
+	FieldMappingVersion,
+	FieldSourceBranch,
+	FieldTargetBranch,
 	FieldRepository,
 	FieldParentFullName,
 	FieldStrategy,
@@ -106,6 +118,14 @@ func ValidColumn(column string) bool {
 var (
 	// GithubRepoIDValidator is a validator for the "github_repo_id" field. It is called by the builders before save.
 	GithubRepoIDValidator func(int64) error
+	// DefaultMappingID holds the default value on creation for the "mapping_id" field.
+	DefaultMappingID string
+	// DefaultMappingVersion holds the default value on creation for the "mapping_version" field.
+	DefaultMappingVersion string
+	// DefaultSourceBranch holds the default value on creation for the "source_branch" field.
+	DefaultSourceBranch string
+	// DefaultTargetBranch holds the default value on creation for the "target_branch" field.
+	DefaultTargetBranch string
 	// DefaultRepository holds the default value on creation for the "repository" field.
 	DefaultRepository string
 	// DefaultParentFullName holds the default value on creation for the "parent_full_name" field.
@@ -152,6 +172,26 @@ func ByRunID(opts ...sql.OrderTermOption) OrderOption {
 // ByGithubRepoID orders the results by the github_repo_id field.
 func ByGithubRepoID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldGithubRepoID, opts...).ToFunc()
+}
+
+// ByMappingID orders the results by the mapping_id field.
+func ByMappingID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldMappingID, opts...).ToFunc()
+}
+
+// ByMappingVersion orders the results by the mapping_version field.
+func ByMappingVersion(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldMappingVersion, opts...).ToFunc()
+}
+
+// BySourceBranch orders the results by the source_branch field.
+func BySourceBranch(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSourceBranch, opts...).ToFunc()
+}
+
+// ByTargetBranch orders the results by the target_branch field.
+func ByTargetBranch(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldTargetBranch, opts...).ToFunc()
 }
 
 // ByRepository orders the results by the repository field.

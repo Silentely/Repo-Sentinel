@@ -23,6 +23,14 @@ type ForkSyncRunItem struct {
 	RunID string `json:"run_id,omitempty"`
 	// GithubRepoID holds the value of the "github_repo_id" field.
 	GithubRepoID int64 `json:"github_repo_id,omitempty"`
+	// MappingID holds the value of the "mapping_id" field.
+	MappingID string `json:"mapping_id,omitempty"`
+	// MappingVersion holds the value of the "mapping_version" field.
+	MappingVersion string `json:"mapping_version,omitempty"`
+	// SourceBranch holds the value of the "source_branch" field.
+	SourceBranch string `json:"source_branch,omitempty"`
+	// TargetBranch holds the value of the "target_branch" field.
+	TargetBranch string `json:"target_branch,omitempty"`
 	// Repository holds the value of the "repository" field.
 	Repository string `json:"repository,omitempty"`
 	// ParentFullName holds the value of the "parent_full_name" field.
@@ -96,7 +104,7 @@ func (*ForkSyncRunItem) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case forksyncrunitem.FieldGithubRepoID, forksyncrunitem.FieldAttempts, forksyncrunitem.FieldAhead, forksyncrunitem.FieldBehind, forksyncrunitem.FieldPrNumber:
 			values[i] = new(sql.NullInt64)
-		case forksyncrunitem.FieldID, forksyncrunitem.FieldRunID, forksyncrunitem.FieldRepository, forksyncrunitem.FieldParentFullName, forksyncrunitem.FieldStrategy, forksyncrunitem.FieldStatus, forksyncrunitem.FieldErrorCode, forksyncrunitem.FieldErrorMessage, forksyncrunitem.FieldForkSha, forksyncrunitem.FieldUpstreamSha, forksyncrunitem.FieldAfterSha, forksyncrunitem.FieldPrURL:
+		case forksyncrunitem.FieldID, forksyncrunitem.FieldRunID, forksyncrunitem.FieldMappingID, forksyncrunitem.FieldMappingVersion, forksyncrunitem.FieldSourceBranch, forksyncrunitem.FieldTargetBranch, forksyncrunitem.FieldRepository, forksyncrunitem.FieldParentFullName, forksyncrunitem.FieldStrategy, forksyncrunitem.FieldStatus, forksyncrunitem.FieldErrorCode, forksyncrunitem.FieldErrorMessage, forksyncrunitem.FieldForkSha, forksyncrunitem.FieldUpstreamSha, forksyncrunitem.FieldAfterSha, forksyncrunitem.FieldPrURL:
 			values[i] = new(sql.NullString)
 		case forksyncrunitem.FieldStartedAt, forksyncrunitem.FieldFinishedAt, forksyncrunitem.FieldCreatedAt, forksyncrunitem.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -132,6 +140,30 @@ func (_m *ForkSyncRunItem) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field github_repo_id", values[i])
 			} else if value.Valid {
 				_m.GithubRepoID = value.Int64
+			}
+		case forksyncrunitem.FieldMappingID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field mapping_id", values[i])
+			} else if value.Valid {
+				_m.MappingID = value.String
+			}
+		case forksyncrunitem.FieldMappingVersion:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field mapping_version", values[i])
+			} else if value.Valid {
+				_m.MappingVersion = value.String
+			}
+		case forksyncrunitem.FieldSourceBranch:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field source_branch", values[i])
+			} else if value.Valid {
+				_m.SourceBranch = value.String
+			}
+		case forksyncrunitem.FieldTargetBranch:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field target_branch", values[i])
+			} else if value.Valid {
+				_m.TargetBranch = value.String
 			}
 		case forksyncrunitem.FieldRepository:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -297,6 +329,18 @@ func (_m *ForkSyncRunItem) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("github_repo_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.GithubRepoID))
+	builder.WriteString(", ")
+	builder.WriteString("mapping_id=")
+	builder.WriteString(_m.MappingID)
+	builder.WriteString(", ")
+	builder.WriteString("mapping_version=")
+	builder.WriteString(_m.MappingVersion)
+	builder.WriteString(", ")
+	builder.WriteString("source_branch=")
+	builder.WriteString(_m.SourceBranch)
+	builder.WriteString(", ")
+	builder.WriteString("target_branch=")
+	builder.WriteString(_m.TargetBranch)
 	builder.WriteString(", ")
 	builder.WriteString("repository=")
 	builder.WriteString(_m.Repository)

@@ -30,6 +30,10 @@ func validForkBranch(branch string) bool {
 	return true
 }
 
+func ValidForkBranch(branch string) bool {
+	return len(branch) <= 255 && validForkBranch(branch)
+}
+
 // UpdateBranchFastForward moves an existing branch using GitHub's non-forced
 // ref update. GitHub checks fast-forward ancestry against the current ref at
 // write time. The endpoint does not accept an expected old SHA.
@@ -42,7 +46,15 @@ func (c *AppClient) UpdateBranchFastForward(ctx context.Context, token, reposito
 		Force bool   `json:"force"`
 	}{SHA: sha, Force: false}
 	path := "/repos/" + repository + "/git/refs/heads/" + url.PathEscape(branch)
-	_, _, _, err := c.doJSONWithBody(ctx, http.MethodPatch, path, token, "", input, nil)
+	var updated struct {
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
+	}
+	_, _, _, err := c.doJSONWithBody(ctx, http.MethodPatch, path, token, "", input, &updated)
+	if err == nil && updated.Object.SHA != sha {
+		return errors.New("GitHub did not confirm the requested branch SHA")
+	}
 	return err
 }
 

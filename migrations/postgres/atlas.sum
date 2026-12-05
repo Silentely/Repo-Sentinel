@@ -1,4 +1,4 @@
-h1:vo5SP+0s1SHnMZo/3sRX/P7e7NwmEIRKgzMkJyTEsrc=
+h1:Ml6XOgK6pJgc6y2u/Atz5gWrVL62AlMc07SWL+AgZMk=
 20260727000100_initial.sql h1:flTt/4EIbVVbivWtwkV6G8WDC6zLDOE9jCd2zvrlRBo=
 20260728000100_domain_core.sql h1:MHOJX9iFWZGdoa92CJbhfOydpQcb/HW9BSXS+oPnpKU=
 20260729000100_repo_capability_toggles.sql h1:F00DXUB6k5F9Pi7eQ9wELVPUwCDIEkmw0gUpJp4RmeI=
@@ -26,3 +26,4 @@ h1:vo5SP+0s1SHnMZo/3sRX/P7e7NwmEIRKgzMkJyTEsrc=
 20261205000100_fork_sync.sql h1:uREm7RMfGPKpbqIU+SV8Oxri7AMF1MHVoH6lXqUnRi8=
 20261205000200_fork_sync_permissions.sql h1:ObFWObUqUU3P/G681o52dWV+GsUGmYr8YrwFaPNyRA0=
 20261205000300_installation_scope.sql h1:yCAWWqXyjxeqMxh5h74QlYqs8cdCHjybtfR7pjDIXXs=
+20261205000400_fork_sync_branch_mappings.sql h1:lMt/MrV1yGhd/ruS742kGUCjwVtIN+RereYSWRfoaPI=

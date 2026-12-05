@@ -16,6 +16,7 @@ import (
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/adminsession"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/auditlog"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/event"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncbranchmapping"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncrun"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncrunitem"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncstate"
@@ -44,26 +45,27 @@ const (
 	OpUpdateOne = ent.OpUpdateOne
 
 	// Node types.
-	TypeAdminAccount        = "AdminAccount"
-	TypeAdminSession        = "AdminSession"
-	TypeAuditLog            = "AuditLog"
-	TypeEvent               = "Event"
-	TypeForkSyncRun         = "ForkSyncRun"
-	TypeForkSyncRunItem     = "ForkSyncRunItem"
-	TypeForkSyncState       = "ForkSyncState"
-	TypeGitHubInstallation  = "GitHubInstallation"
-	TypeNotificationChannel = "NotificationChannel"
-	TypeNotificationOutbox  = "NotificationOutbox"
-	TypeRepoStatSnapshot    = "RepoStatSnapshot"
-	TypeRepository          = "Repository"
-	TypeSecurityAlert       = "SecurityAlert"
-	TypeStarredRepoTracker  = "StarredRepoTracker"
-	TypeSyncCursor          = "SyncCursor"
-	TypeSystemLease         = "SystemLease"
-	TypeSystemSetting       = "SystemSetting"
-	TypeWebhookDelivery     = "WebhookDelivery"
-	TypeWorkItem            = "WorkItem"
-	TypeWorkflowRun         = "WorkflowRun"
+	TypeAdminAccount          = "AdminAccount"
+	TypeAdminSession          = "AdminSession"
+	TypeAuditLog              = "AuditLog"
+	TypeEvent                 = "Event"
+	TypeForkSyncBranchMapping = "ForkSyncBranchMapping"
+	TypeForkSyncRun           = "ForkSyncRun"
+	TypeForkSyncRunItem       = "ForkSyncRunItem"
+	TypeForkSyncState         = "ForkSyncState"
+	TypeGitHubInstallation    = "GitHubInstallation"
+	TypeNotificationChannel   = "NotificationChannel"
+	TypeNotificationOutbox    = "NotificationOutbox"
+	TypeRepoStatSnapshot      = "RepoStatSnapshot"
+	TypeRepository            = "Repository"
+	TypeSecurityAlert         = "SecurityAlert"
+	TypeStarredRepoTracker    = "StarredRepoTracker"
+	TypeSyncCursor            = "SyncCursor"
+	TypeSystemLease           = "SystemLease"
+	TypeSystemSetting         = "SystemSetting"
+	TypeWebhookDelivery       = "WebhookDelivery"
+	TypeWorkItem              = "WorkItem"
+	TypeWorkflowRun           = "WorkflowRun"
 )
 
 // AdminAccountMutation represents an operation that mutates the AdminAccount nodes in the graph.
@@ -3814,6 +3816,1092 @@ func (m *EventMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown Event edge %s", name)
 }
 
+// ForkSyncBranchMappingMutation represents an operation that mutates the ForkSyncBranchMapping nodes in the graph.
+type ForkSyncBranchMappingMutation struct {
+	config
+	op                 Op
+	typ                string
+	id                 *string
+	installation_id    *int64
+	addinstallation_id *int64
+	github_repo_id     *int64
+	addgithub_repo_id  *int64
+	source_branch      *string
+	target_branch      *string
+	enabled            *bool
+	strategy           *string
+	period_minutes     *int
+	addperiod_minutes  *int
+	config_version     *string
+	last_result        *json.RawMessage
+	appendlast_result  json.RawMessage
+	last_synced_at     *time.Time
+	created_at         *time.Time
+	updated_at         *time.Time
+	clearedFields      map[string]struct{}
+	done               bool
+	oldValue           func(context.Context) (*ForkSyncBranchMapping, error)
+	predicates         []predicate.ForkSyncBranchMapping
+}
+
+var _ ent.Mutation = (*ForkSyncBranchMappingMutation)(nil)
+
+// forksyncbranchmappingOption allows management of the mutation configuration using functional options.
+type forksyncbranchmappingOption func(*ForkSyncBranchMappingMutation)
+
+// newForkSyncBranchMappingMutation creates new mutation for the ForkSyncBranchMapping entity.
+func newForkSyncBranchMappingMutation(c config, op Op, opts ...forksyncbranchmappingOption) *ForkSyncBranchMappingMutation {
+	m := &ForkSyncBranchMappingMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeForkSyncBranchMapping,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withForkSyncBranchMappingID sets the ID field of the mutation.
+func withForkSyncBranchMappingID(id string) forksyncbranchmappingOption {
+	return func(m *ForkSyncBranchMappingMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *ForkSyncBranchMapping
+		)
+		m.oldValue = func(ctx context.Context) (*ForkSyncBranchMapping, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().ForkSyncBranchMapping.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withForkSyncBranchMapping sets the old ForkSyncBranchMapping of the mutation.
+func withForkSyncBranchMapping(node *ForkSyncBranchMapping) forksyncbranchmappingOption {
+	return func(m *ForkSyncBranchMappingMutation) {
+		m.oldValue = func(context.Context) (*ForkSyncBranchMapping, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ForkSyncBranchMappingMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ForkSyncBranchMappingMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of ForkSyncBranchMapping entities.
+func (m *ForkSyncBranchMappingMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ForkSyncBranchMappingMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ForkSyncBranchMappingMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().ForkSyncBranchMapping.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetInstallationID sets the "installation_id" field.
+func (m *ForkSyncBranchMappingMutation) SetInstallationID(i int64) {
+	m.installation_id = &i
+	m.addinstallation_id = nil
+}
+
+// InstallationID returns the value of the "installation_id" field in the mutation.
+func (m *ForkSyncBranchMappingMutation) InstallationID() (r int64, exists bool) {
+	v := m.installation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldInstallationID returns the old "installation_id" field's value of the ForkSyncBranchMapping entity.
+// If the ForkSyncBranchMapping object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForkSyncBranchMappingMutation) OldInstallationID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldInstallationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldInstallationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldInstallationID: %w", err)
+	}
+	return oldValue.InstallationID, nil
+}
+
+// AddInstallationID adds i to the "installation_id" field.
+func (m *ForkSyncBranchMappingMutation) AddInstallationID(i int64) {
+	if m.addinstallation_id != nil {
+		*m.addinstallation_id += i
+	} else {
+		m.addinstallation_id = &i
+	}
+}
+
+// AddedInstallationID returns the value that was added to the "installation_id" field in this mutation.
+func (m *ForkSyncBranchMappingMutation) AddedInstallationID() (r int64, exists bool) {
+	v := m.addinstallation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetInstallationID resets all changes to the "installation_id" field.
+func (m *ForkSyncBranchMappingMutation) ResetInstallationID() {
+	m.installation_id = nil
+	m.addinstallation_id = nil
+}
+
+// SetGithubRepoID sets the "github_repo_id" field.
+func (m *ForkSyncBranchMappingMutation) SetGithubRepoID(i int64) {
+	m.github_repo_id = &i
+	m.addgithub_repo_id = nil
+}
+
+// GithubRepoID returns the value of the "github_repo_id" field in the mutation.
+func (m *ForkSyncBranchMappingMutation) GithubRepoID() (r int64, exists bool) {
+	v := m.github_repo_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGithubRepoID returns the old "github_repo_id" field's value of the ForkSyncBranchMapping entity.
+// If the ForkSyncBranchMapping object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForkSyncBranchMappingMutation) OldGithubRepoID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGithubRepoID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGithubRepoID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGithubRepoID: %w", err)
+	}
+	return oldValue.GithubRepoID, nil
+}
+
+// AddGithubRepoID adds i to the "github_repo_id" field.
+func (m *ForkSyncBranchMappingMutation) AddGithubRepoID(i int64) {
+	if m.addgithub_repo_id != nil {
+		*m.addgithub_repo_id += i
+	} else {
+		m.addgithub_repo_id = &i
+	}
+}
+
+// AddedGithubRepoID returns the value that was added to the "github_repo_id" field in this mutation.
+func (m *ForkSyncBranchMappingMutation) AddedGithubRepoID() (r int64, exists bool) {
+	v := m.addgithub_repo_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetGithubRepoID resets all changes to the "github_repo_id" field.
+func (m *ForkSyncBranchMappingMutation) ResetGithubRepoID() {
+	m.github_repo_id = nil
+	m.addgithub_repo_id = nil
+}
+
+// SetSourceBranch sets the "source_branch" field.
+func (m *ForkSyncBranchMappingMutation) SetSourceBranch(s string) {
+	m.source_branch = &s
+}
+
+// SourceBranch returns the value of the "source_branch" field in the mutation.
+func (m *ForkSyncBranchMappingMutation) SourceBranch() (r string, exists bool) {
+	v := m.source_branch
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSourceBranch returns the old "source_branch" field's value of the ForkSyncBranchMapping entity.
+// If the ForkSyncBranchMapping object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForkSyncBranchMappingMutation) OldSourceBranch(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSourceBranch is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSourceBranch requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSourceBranch: %w", err)
+	}
+	return oldValue.SourceBranch, nil
+}
+
+// ResetSourceBranch resets all changes to the "source_branch" field.
+func (m *ForkSyncBranchMappingMutation) ResetSourceBranch() {
+	m.source_branch = nil
+}
+
+// SetTargetBranch sets the "target_branch" field.
+func (m *ForkSyncBranchMappingMutation) SetTargetBranch(s string) {
+	m.target_branch = &s
+}
+
+// TargetBranch returns the value of the "target_branch" field in the mutation.
+func (m *ForkSyncBranchMappingMutation) TargetBranch() (r string, exists bool) {
+	v := m.target_branch
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTargetBranch returns the old "target_branch" field's value of the ForkSyncBranchMapping entity.
+// If the ForkSyncBranchMapping object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForkSyncBranchMappingMutation) OldTargetBranch(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTargetBranch is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTargetBranch requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTargetBranch: %w", err)
+	}
+	return oldValue.TargetBranch, nil
+}
+
+// ResetTargetBranch resets all changes to the "target_branch" field.
+func (m *ForkSyncBranchMappingMutation) ResetTargetBranch() {
+	m.target_branch = nil
+}
+
+// SetEnabled sets the "enabled" field.
+func (m *ForkSyncBranchMappingMutation) SetEnabled(b bool) {
+	m.enabled = &b
+}
+
+// Enabled returns the value of the "enabled" field in the mutation.
+func (m *ForkSyncBranchMappingMutation) Enabled() (r bool, exists bool) {
+	v := m.enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnabled returns the old "enabled" field's value of the ForkSyncBranchMapping entity.
+// If the ForkSyncBranchMapping object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForkSyncBranchMappingMutation) OldEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnabled: %w", err)
+	}
+	return oldValue.Enabled, nil
+}
+
+// ResetEnabled resets all changes to the "enabled" field.
+func (m *ForkSyncBranchMappingMutation) ResetEnabled() {
+	m.enabled = nil
+}
+
+// SetStrategy sets the "strategy" field.
+func (m *ForkSyncBranchMappingMutation) SetStrategy(s string) {
+	m.strategy = &s
+}
+
+// Strategy returns the value of the "strategy" field in the mutation.
+func (m *ForkSyncBranchMappingMutation) Strategy() (r string, exists bool) {
+	v := m.strategy
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStrategy returns the old "strategy" field's value of the ForkSyncBranchMapping entity.
+// If the ForkSyncBranchMapping object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForkSyncBranchMappingMutation) OldStrategy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStrategy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStrategy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStrategy: %w", err)
+	}
+	return oldValue.Strategy, nil
+}
+
+// ResetStrategy resets all changes to the "strategy" field.
+func (m *ForkSyncBranchMappingMutation) ResetStrategy() {
+	m.strategy = nil
+}
+
+// SetPeriodMinutes sets the "period_minutes" field.
+func (m *ForkSyncBranchMappingMutation) SetPeriodMinutes(i int) {
+	m.period_minutes = &i
+	m.addperiod_minutes = nil
+}
+
+// PeriodMinutes returns the value of the "period_minutes" field in the mutation.
+func (m *ForkSyncBranchMappingMutation) PeriodMinutes() (r int, exists bool) {
+	v := m.period_minutes
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPeriodMinutes returns the old "period_minutes" field's value of the ForkSyncBranchMapping entity.
+// If the ForkSyncBranchMapping object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForkSyncBranchMappingMutation) OldPeriodMinutes(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPeriodMinutes is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPeriodMinutes requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPeriodMinutes: %w", err)
+	}
+	return oldValue.PeriodMinutes, nil
+}
+
+// AddPeriodMinutes adds i to the "period_minutes" field.
+func (m *ForkSyncBranchMappingMutation) AddPeriodMinutes(i int) {
+	if m.addperiod_minutes != nil {
+		*m.addperiod_minutes += i
+	} else {
+		m.addperiod_minutes = &i
+	}
+}
+
+// AddedPeriodMinutes returns the value that was added to the "period_minutes" field in this mutation.
+func (m *ForkSyncBranchMappingMutation) AddedPeriodMinutes() (r int, exists bool) {
+	v := m.addperiod_minutes
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetPeriodMinutes resets all changes to the "period_minutes" field.
+func (m *ForkSyncBranchMappingMutation) ResetPeriodMinutes() {
+	m.period_minutes = nil
+	m.addperiod_minutes = nil
+}
+
+// SetConfigVersion sets the "config_version" field.
+func (m *ForkSyncBranchMappingMutation) SetConfigVersion(s string) {
+	m.config_version = &s
+}
+
+// ConfigVersion returns the value of the "config_version" field in the mutation.
+func (m *ForkSyncBranchMappingMutation) ConfigVersion() (r string, exists bool) {
+	v := m.config_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConfigVersion returns the old "config_version" field's value of the ForkSyncBranchMapping entity.
+// If the ForkSyncBranchMapping object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForkSyncBranchMappingMutation) OldConfigVersion(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConfigVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConfigVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConfigVersion: %w", err)
+	}
+	return oldValue.ConfigVersion, nil
+}
+
+// ResetConfigVersion resets all changes to the "config_version" field.
+func (m *ForkSyncBranchMappingMutation) ResetConfigVersion() {
+	m.config_version = nil
+}
+
+// SetLastResult sets the "last_result" field.
+func (m *ForkSyncBranchMappingMutation) SetLastResult(jm json.RawMessage) {
+	m.last_result = &jm
+	m.appendlast_result = nil
+}
+
+// LastResult returns the value of the "last_result" field in the mutation.
+func (m *ForkSyncBranchMappingMutation) LastResult() (r json.RawMessage, exists bool) {
+	v := m.last_result
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastResult returns the old "last_result" field's value of the ForkSyncBranchMapping entity.
+// If the ForkSyncBranchMapping object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForkSyncBranchMappingMutation) OldLastResult(ctx context.Context) (v json.RawMessage, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastResult is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastResult requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastResult: %w", err)
+	}
+	return oldValue.LastResult, nil
+}
+
+// AppendLastResult adds jm to the "last_result" field.
+func (m *ForkSyncBranchMappingMutation) AppendLastResult(jm json.RawMessage) {
+	m.appendlast_result = append(m.appendlast_result, jm...)
+}
+
+// AppendedLastResult returns the list of values that were appended to the "last_result" field in this mutation.
+func (m *ForkSyncBranchMappingMutation) AppendedLastResult() (json.RawMessage, bool) {
+	if len(m.appendlast_result) == 0 {
+		return nil, false
+	}
+	return m.appendlast_result, true
+}
+
+// ClearLastResult clears the value of the "last_result" field.
+func (m *ForkSyncBranchMappingMutation) ClearLastResult() {
+	m.last_result = nil
+	m.appendlast_result = nil
+	m.clearedFields[forksyncbranchmapping.FieldLastResult] = struct{}{}
+}
+
+// LastResultCleared returns if the "last_result" field was cleared in this mutation.
+func (m *ForkSyncBranchMappingMutation) LastResultCleared() bool {
+	_, ok := m.clearedFields[forksyncbranchmapping.FieldLastResult]
+	return ok
+}
+
+// ResetLastResult resets all changes to the "last_result" field.
+func (m *ForkSyncBranchMappingMutation) ResetLastResult() {
+	m.last_result = nil
+	m.appendlast_result = nil
+	delete(m.clearedFields, forksyncbranchmapping.FieldLastResult)
+}
+
+// SetLastSyncedAt sets the "last_synced_at" field.
+func (m *ForkSyncBranchMappingMutation) SetLastSyncedAt(t time.Time) {
+	m.last_synced_at = &t
+}
+
+// LastSyncedAt returns the value of the "last_synced_at" field in the mutation.
+func (m *ForkSyncBranchMappingMutation) LastSyncedAt() (r time.Time, exists bool) {
+	v := m.last_synced_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastSyncedAt returns the old "last_synced_at" field's value of the ForkSyncBranchMapping entity.
+// If the ForkSyncBranchMapping object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForkSyncBranchMappingMutation) OldLastSyncedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastSyncedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastSyncedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastSyncedAt: %w", err)
+	}
+	return oldValue.LastSyncedAt, nil
+}
+
+// ClearLastSyncedAt clears the value of the "last_synced_at" field.
+func (m *ForkSyncBranchMappingMutation) ClearLastSyncedAt() {
+	m.last_synced_at = nil
+	m.clearedFields[forksyncbranchmapping.FieldLastSyncedAt] = struct{}{}
+}
+
+// LastSyncedAtCleared returns if the "last_synced_at" field was cleared in this mutation.
+func (m *ForkSyncBranchMappingMutation) LastSyncedAtCleared() bool {
+	_, ok := m.clearedFields[forksyncbranchmapping.FieldLastSyncedAt]
+	return ok
+}
+
+// ResetLastSyncedAt resets all changes to the "last_synced_at" field.
+func (m *ForkSyncBranchMappingMutation) ResetLastSyncedAt() {
+	m.last_synced_at = nil
+	delete(m.clearedFields, forksyncbranchmapping.FieldLastSyncedAt)
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *ForkSyncBranchMappingMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *ForkSyncBranchMappingMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the ForkSyncBranchMapping entity.
+// If the ForkSyncBranchMapping object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForkSyncBranchMappingMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *ForkSyncBranchMappingMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *ForkSyncBranchMappingMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *ForkSyncBranchMappingMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the ForkSyncBranchMapping entity.
+// If the ForkSyncBranchMapping object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForkSyncBranchMappingMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *ForkSyncBranchMappingMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// Where appends a list predicates to the ForkSyncBranchMappingMutation builder.
+func (m *ForkSyncBranchMappingMutation) Where(ps ...predicate.ForkSyncBranchMapping) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ForkSyncBranchMappingMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ForkSyncBranchMappingMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.ForkSyncBranchMapping, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ForkSyncBranchMappingMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ForkSyncBranchMappingMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (ForkSyncBranchMapping).
+func (m *ForkSyncBranchMappingMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ForkSyncBranchMappingMutation) Fields() []string {
+	fields := make([]string, 0, 12)
+	if m.installation_id != nil {
+		fields = append(fields, forksyncbranchmapping.FieldInstallationID)
+	}
+	if m.github_repo_id != nil {
+		fields = append(fields, forksyncbranchmapping.FieldGithubRepoID)
+	}
+	if m.source_branch != nil {
+		fields = append(fields, forksyncbranchmapping.FieldSourceBranch)
+	}
+	if m.target_branch != nil {
+		fields = append(fields, forksyncbranchmapping.FieldTargetBranch)
+	}
+	if m.enabled != nil {
+		fields = append(fields, forksyncbranchmapping.FieldEnabled)
+	}
+	if m.strategy != nil {
+		fields = append(fields, forksyncbranchmapping.FieldStrategy)
+	}
+	if m.period_minutes != nil {
+		fields = append(fields, forksyncbranchmapping.FieldPeriodMinutes)
+	}
+	if m.config_version != nil {
+		fields = append(fields, forksyncbranchmapping.FieldConfigVersion)
+	}
+	if m.last_result != nil {
+		fields = append(fields, forksyncbranchmapping.FieldLastResult)
+	}
+	if m.last_synced_at != nil {
+		fields = append(fields, forksyncbranchmapping.FieldLastSyncedAt)
+	}
+	if m.created_at != nil {
+		fields = append(fields, forksyncbranchmapping.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, forksyncbranchmapping.FieldUpdatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ForkSyncBranchMappingMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case forksyncbranchmapping.FieldInstallationID:
+		return m.InstallationID()
+	case forksyncbranchmapping.FieldGithubRepoID:
+		return m.GithubRepoID()
+	case forksyncbranchmapping.FieldSourceBranch:
+		return m.SourceBranch()
+	case forksyncbranchmapping.FieldTargetBranch:
+		return m.TargetBranch()
+	case forksyncbranchmapping.FieldEnabled:
+		return m.Enabled()
+	case forksyncbranchmapping.FieldStrategy:
+		return m.Strategy()
+	case forksyncbranchmapping.FieldPeriodMinutes:
+		return m.PeriodMinutes()
+	case forksyncbranchmapping.FieldConfigVersion:
+		return m.ConfigVersion()
+	case forksyncbranchmapping.FieldLastResult:
+		return m.LastResult()
+	case forksyncbranchmapping.FieldLastSyncedAt:
+		return m.LastSyncedAt()
+	case forksyncbranchmapping.FieldCreatedAt:
+		return m.CreatedAt()
+	case forksyncbranchmapping.FieldUpdatedAt:
+		return m.UpdatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ForkSyncBranchMappingMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case forksyncbranchmapping.FieldInstallationID:
+		return m.OldInstallationID(ctx)
+	case forksyncbranchmapping.FieldGithubRepoID:
+		return m.OldGithubRepoID(ctx)
+	case forksyncbranchmapping.FieldSourceBranch:
+		return m.OldSourceBranch(ctx)
+	case forksyncbranchmapping.FieldTargetBranch:
+		return m.OldTargetBranch(ctx)
+	case forksyncbranchmapping.FieldEnabled:
+		return m.OldEnabled(ctx)
+	case forksyncbranchmapping.FieldStrategy:
+		return m.OldStrategy(ctx)
+	case forksyncbranchmapping.FieldPeriodMinutes:
+		return m.OldPeriodMinutes(ctx)
+	case forksyncbranchmapping.FieldConfigVersion:
+		return m.OldConfigVersion(ctx)
+	case forksyncbranchmapping.FieldLastResult:
+		return m.OldLastResult(ctx)
+	case forksyncbranchmapping.FieldLastSyncedAt:
+		return m.OldLastSyncedAt(ctx)
+	case forksyncbranchmapping.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case forksyncbranchmapping.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown ForkSyncBranchMapping field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ForkSyncBranchMappingMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case forksyncbranchmapping.FieldInstallationID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetInstallationID(v)
+		return nil
+	case forksyncbranchmapping.FieldGithubRepoID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGithubRepoID(v)
+		return nil
+	case forksyncbranchmapping.FieldSourceBranch:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSourceBranch(v)
+		return nil
+	case forksyncbranchmapping.FieldTargetBranch:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTargetBranch(v)
+		return nil
+	case forksyncbranchmapping.FieldEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnabled(v)
+		return nil
+	case forksyncbranchmapping.FieldStrategy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStrategy(v)
+		return nil
+	case forksyncbranchmapping.FieldPeriodMinutes:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPeriodMinutes(v)
+		return nil
+	case forksyncbranchmapping.FieldConfigVersion:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConfigVersion(v)
+		return nil
+	case forksyncbranchmapping.FieldLastResult:
+		v, ok := value.(json.RawMessage)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastResult(v)
+		return nil
+	case forksyncbranchmapping.FieldLastSyncedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastSyncedAt(v)
+		return nil
+	case forksyncbranchmapping.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case forksyncbranchmapping.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ForkSyncBranchMapping field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ForkSyncBranchMappingMutation) AddedFields() []string {
+	var fields []string
+	if m.addinstallation_id != nil {
+		fields = append(fields, forksyncbranchmapping.FieldInstallationID)
+	}
+	if m.addgithub_repo_id != nil {
+		fields = append(fields, forksyncbranchmapping.FieldGithubRepoID)
+	}
+	if m.addperiod_minutes != nil {
+		fields = append(fields, forksyncbranchmapping.FieldPeriodMinutes)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ForkSyncBranchMappingMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case forksyncbranchmapping.FieldInstallationID:
+		return m.AddedInstallationID()
+	case forksyncbranchmapping.FieldGithubRepoID:
+		return m.AddedGithubRepoID()
+	case forksyncbranchmapping.FieldPeriodMinutes:
+		return m.AddedPeriodMinutes()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ForkSyncBranchMappingMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case forksyncbranchmapping.FieldInstallationID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddInstallationID(v)
+		return nil
+	case forksyncbranchmapping.FieldGithubRepoID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddGithubRepoID(v)
+		return nil
+	case forksyncbranchmapping.FieldPeriodMinutes:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPeriodMinutes(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ForkSyncBranchMapping numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ForkSyncBranchMappingMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(forksyncbranchmapping.FieldLastResult) {
+		fields = append(fields, forksyncbranchmapping.FieldLastResult)
+	}
+	if m.FieldCleared(forksyncbranchmapping.FieldLastSyncedAt) {
+		fields = append(fields, forksyncbranchmapping.FieldLastSyncedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ForkSyncBranchMappingMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ForkSyncBranchMappingMutation) ClearField(name string) error {
+	switch name {
+	case forksyncbranchmapping.FieldLastResult:
+		m.ClearLastResult()
+		return nil
+	case forksyncbranchmapping.FieldLastSyncedAt:
+		m.ClearLastSyncedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown ForkSyncBranchMapping nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ForkSyncBranchMappingMutation) ResetField(name string) error {
+	switch name {
+	case forksyncbranchmapping.FieldInstallationID:
+		m.ResetInstallationID()
+		return nil
+	case forksyncbranchmapping.FieldGithubRepoID:
+		m.ResetGithubRepoID()
+		return nil
+	case forksyncbranchmapping.FieldSourceBranch:
+		m.ResetSourceBranch()
+		return nil
+	case forksyncbranchmapping.FieldTargetBranch:
+		m.ResetTargetBranch()
+		return nil
+	case forksyncbranchmapping.FieldEnabled:
+		m.ResetEnabled()
+		return nil
+	case forksyncbranchmapping.FieldStrategy:
+		m.ResetStrategy()
+		return nil
+	case forksyncbranchmapping.FieldPeriodMinutes:
+		m.ResetPeriodMinutes()
+		return nil
+	case forksyncbranchmapping.FieldConfigVersion:
+		m.ResetConfigVersion()
+		return nil
+	case forksyncbranchmapping.FieldLastResult:
+		m.ResetLastResult()
+		return nil
+	case forksyncbranchmapping.FieldLastSyncedAt:
+		m.ResetLastSyncedAt()
+		return nil
+	case forksyncbranchmapping.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case forksyncbranchmapping.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown ForkSyncBranchMapping field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ForkSyncBranchMappingMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ForkSyncBranchMappingMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ForkSyncBranchMappingMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ForkSyncBranchMappingMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ForkSyncBranchMappingMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ForkSyncBranchMappingMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ForkSyncBranchMappingMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown ForkSyncBranchMapping unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ForkSyncBranchMappingMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown ForkSyncBranchMapping edge %s", name)
+}
+
 // ForkSyncRunMutation represents an operation that mutates the ForkSyncRun nodes in the graph.
 type ForkSyncRunMutation struct {
 	config
@@ -4863,6 +5951,10 @@ type ForkSyncRunItemMutation struct {
 	id                    *string
 	github_repo_id        *int64
 	addgithub_repo_id     *int64
+	mapping_id            *string
+	mapping_version       *string
+	source_branch         *string
+	target_branch         *string
 	repository            *string
 	parent_full_name      *string
 	strategy              *string
@@ -5089,6 +6181,150 @@ func (m *ForkSyncRunItemMutation) AddedGithubRepoID() (r int64, exists bool) {
 func (m *ForkSyncRunItemMutation) ResetGithubRepoID() {
 	m.github_repo_id = nil
 	m.addgithub_repo_id = nil
+}
+
+// SetMappingID sets the "mapping_id" field.
+func (m *ForkSyncRunItemMutation) SetMappingID(s string) {
+	m.mapping_id = &s
+}
+
+// MappingID returns the value of the "mapping_id" field in the mutation.
+func (m *ForkSyncRunItemMutation) MappingID() (r string, exists bool) {
+	v := m.mapping_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMappingID returns the old "mapping_id" field's value of the ForkSyncRunItem entity.
+// If the ForkSyncRunItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForkSyncRunItemMutation) OldMappingID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMappingID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMappingID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMappingID: %w", err)
+	}
+	return oldValue.MappingID, nil
+}
+
+// ResetMappingID resets all changes to the "mapping_id" field.
+func (m *ForkSyncRunItemMutation) ResetMappingID() {
+	m.mapping_id = nil
+}
+
+// SetMappingVersion sets the "mapping_version" field.
+func (m *ForkSyncRunItemMutation) SetMappingVersion(s string) {
+	m.mapping_version = &s
+}
+
+// MappingVersion returns the value of the "mapping_version" field in the mutation.
+func (m *ForkSyncRunItemMutation) MappingVersion() (r string, exists bool) {
+	v := m.mapping_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMappingVersion returns the old "mapping_version" field's value of the ForkSyncRunItem entity.
+// If the ForkSyncRunItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForkSyncRunItemMutation) OldMappingVersion(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMappingVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMappingVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMappingVersion: %w", err)
+	}
+	return oldValue.MappingVersion, nil
+}
+
+// ResetMappingVersion resets all changes to the "mapping_version" field.
+func (m *ForkSyncRunItemMutation) ResetMappingVersion() {
+	m.mapping_version = nil
+}
+
+// SetSourceBranch sets the "source_branch" field.
+func (m *ForkSyncRunItemMutation) SetSourceBranch(s string) {
+	m.source_branch = &s
+}
+
+// SourceBranch returns the value of the "source_branch" field in the mutation.
+func (m *ForkSyncRunItemMutation) SourceBranch() (r string, exists bool) {
+	v := m.source_branch
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSourceBranch returns the old "source_branch" field's value of the ForkSyncRunItem entity.
+// If the ForkSyncRunItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForkSyncRunItemMutation) OldSourceBranch(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSourceBranch is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSourceBranch requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSourceBranch: %w", err)
+	}
+	return oldValue.SourceBranch, nil
+}
+
+// ResetSourceBranch resets all changes to the "source_branch" field.
+func (m *ForkSyncRunItemMutation) ResetSourceBranch() {
+	m.source_branch = nil
+}
+
+// SetTargetBranch sets the "target_branch" field.
+func (m *ForkSyncRunItemMutation) SetTargetBranch(s string) {
+	m.target_branch = &s
+}
+
+// TargetBranch returns the value of the "target_branch" field in the mutation.
+func (m *ForkSyncRunItemMutation) TargetBranch() (r string, exists bool) {
+	v := m.target_branch
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTargetBranch returns the old "target_branch" field's value of the ForkSyncRunItem entity.
+// If the ForkSyncRunItem object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ForkSyncRunItemMutation) OldTargetBranch(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTargetBranch is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTargetBranch requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTargetBranch: %w", err)
+	}
+	return oldValue.TargetBranch, nil
+}
+
+// ResetTargetBranch resets all changes to the "target_branch" field.
+func (m *ForkSyncRunItemMutation) ResetTargetBranch() {
+	m.target_branch = nil
 }
 
 // SetRepository sets the "repository" field.
@@ -5971,12 +7207,24 @@ func (m *ForkSyncRunItemMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ForkSyncRunItemMutation) Fields() []string {
-	fields := make([]string, 0, 21)
+	fields := make([]string, 0, 25)
 	if m.run != nil {
 		fields = append(fields, forksyncrunitem.FieldRunID)
 	}
 	if m.github_repo_id != nil {
 		fields = append(fields, forksyncrunitem.FieldGithubRepoID)
+	}
+	if m.mapping_id != nil {
+		fields = append(fields, forksyncrunitem.FieldMappingID)
+	}
+	if m.mapping_version != nil {
+		fields = append(fields, forksyncrunitem.FieldMappingVersion)
+	}
+	if m.source_branch != nil {
+		fields = append(fields, forksyncrunitem.FieldSourceBranch)
+	}
+	if m.target_branch != nil {
+		fields = append(fields, forksyncrunitem.FieldTargetBranch)
 	}
 	if m.repository != nil {
 		fields = append(fields, forksyncrunitem.FieldRepository)
@@ -6047,6 +7295,14 @@ func (m *ForkSyncRunItemMutation) Field(name string) (ent.Value, bool) {
 		return m.RunID()
 	case forksyncrunitem.FieldGithubRepoID:
 		return m.GithubRepoID()
+	case forksyncrunitem.FieldMappingID:
+		return m.MappingID()
+	case forksyncrunitem.FieldMappingVersion:
+		return m.MappingVersion()
+	case forksyncrunitem.FieldSourceBranch:
+		return m.SourceBranch()
+	case forksyncrunitem.FieldTargetBranch:
+		return m.TargetBranch()
 	case forksyncrunitem.FieldRepository:
 		return m.Repository()
 	case forksyncrunitem.FieldParentFullName:
@@ -6098,6 +7354,14 @@ func (m *ForkSyncRunItemMutation) OldField(ctx context.Context, name string) (en
 		return m.OldRunID(ctx)
 	case forksyncrunitem.FieldGithubRepoID:
 		return m.OldGithubRepoID(ctx)
+	case forksyncrunitem.FieldMappingID:
+		return m.OldMappingID(ctx)
+	case forksyncrunitem.FieldMappingVersion:
+		return m.OldMappingVersion(ctx)
+	case forksyncrunitem.FieldSourceBranch:
+		return m.OldSourceBranch(ctx)
+	case forksyncrunitem.FieldTargetBranch:
+		return m.OldTargetBranch(ctx)
 	case forksyncrunitem.FieldRepository:
 		return m.OldRepository(ctx)
 	case forksyncrunitem.FieldParentFullName:
@@ -6158,6 +7422,34 @@ func (m *ForkSyncRunItemMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetGithubRepoID(v)
+		return nil
+	case forksyncrunitem.FieldMappingID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMappingID(v)
+		return nil
+	case forksyncrunitem.FieldMappingVersion:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMappingVersion(v)
+		return nil
+	case forksyncrunitem.FieldSourceBranch:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSourceBranch(v)
+		return nil
+	case forksyncrunitem.FieldTargetBranch:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTargetBranch(v)
 		return nil
 	case forksyncrunitem.FieldRepository:
 		v, ok := value.(string)
@@ -6430,6 +7722,18 @@ func (m *ForkSyncRunItemMutation) ResetField(name string) error {
 		return nil
 	case forksyncrunitem.FieldGithubRepoID:
 		m.ResetGithubRepoID()
+		return nil
+	case forksyncrunitem.FieldMappingID:
+		m.ResetMappingID()
+		return nil
+	case forksyncrunitem.FieldMappingVersion:
+		m.ResetMappingVersion()
+		return nil
+	case forksyncrunitem.FieldSourceBranch:
+		m.ResetSourceBranch()
+		return nil
+	case forksyncrunitem.FieldTargetBranch:
+		m.ResetTargetBranch()
 		return nil
 	case forksyncrunitem.FieldRepository:
 		m.ResetRepository()

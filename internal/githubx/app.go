@@ -35,10 +35,11 @@ type AppClient struct {
 	HTTP          *http.Client
 	BaseURL       string // 默认 https://api.github.com
 
-	mu        sync.Mutex
-	key       *rsa.PrivateKey
-	cache     map[int64]cachedToken
-	readCache map[int64]cachedToken
+	mu          sync.Mutex
+	key         *rsa.PrivateKey
+	cache       map[int64]cachedToken
+	readCache   map[int64]cachedToken
+	branchPages map[branchPageKey]cachedBranchPage
 	// inflight 合并同一 installation 的并发 token 获取，避免对签发端点惊群请求。
 	inflight map[int64]*tokenCall
 }
@@ -94,6 +95,7 @@ func (c *AppClient) Configure(appID int64, privateKeyPath, privateKeyPEM string)
 	c.key = nil
 	c.cache = make(map[int64]cachedToken)
 	c.readCache = nil
+	c.branchPages = nil
 	c.inflight = make(map[int64]*tokenCall)
 }
 

@@ -179,6 +179,8 @@ func apiErrorMessage(errorCode string) string {
 		return "该字段已由环境变量设置，管理台不能覆盖；请修改部署配置后重启。"
 	case errorCodeGitHubAppNotConfigured:
 		return "尚未配置 GitHub App ID 与私钥，无法调用 GitHub API。"
+	case "fork_sync_branches_unavailable":
+		return "无法从 GitHub 读取分支列表，请检查仓库、上游、App 授权及限流状态。"
 	case errorCodeGitHubNoInstallation:
 		return "本地尚无 Installation 记录。请先在 GitHub 安装 App，或等待 installation 事件到达。"
 	case errorCodeReconcileInProgress:
