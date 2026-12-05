@@ -14,7 +14,8 @@ import (
 	"github.com/Silentely/Repo-Sentinel/internal/store"
 )
 
-const NotificationKind = "fork_sync"
+// NotificationKind 复用 store 领域常量，确保订阅白名单、前端可选项与通知发送三处同源。
+const NotificationKind = store.ForkSyncKind
 
 type forkAlert struct {
 	kind, severity, title, key string

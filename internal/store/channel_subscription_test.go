@@ -105,6 +105,14 @@ func TestAcceptsKind三态(t *testing.T) {
 	}
 }
 
+// TestForkSyncKindSubscribable 守护前后端契约：前端订阅 UI 默认勾选「上游同步」，
+// 保存渠道时会把 fork_sync 放进 event_kinds；若后端白名单缺失，所有渠道保存都会 400。
+func TestForkSyncKindSubscribable(t *testing.T) {
+	if !store.IsSubscribableKind(store.ForkSyncKind) {
+		t.Fatalf("fork_sync 应在渠道订阅白名单内（got %q）", store.ForkSyncKind)
+	}
+}
+
 func TestNotificationChannelGetByType(t *testing.T) {
 	ctx := t.Context()
 	data := openTestStore(t)

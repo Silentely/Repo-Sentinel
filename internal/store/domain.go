@@ -32,6 +32,11 @@ const (
 	// PushKind 仓库直接推送（绕过 PR 审核）事件类型。
 	PushKind = "push"
 
+	// ForkSyncKind Fork 上游同步告警事件类型（failure/conflict/new_pr/recovery/summary）。
+	// 前端订阅 UI（web/src/features/monitor/notify-subscription.ts）已暴露该类型，后端
+	// 通知与订阅校验必须同源引用，否则保存渠道时 event_kinds 校验会把 fork_sync 判为非法。
+	ForkSyncKind = "fork_sync"
+
 	// MetricStargazers 快照指标名（与 normalizer 包 starCountMetric 常量字符串一致，
 	// 两处固定为 "stargazers"；store 聚合、syncx 对账与 normalizer 写入共用该值）。
 	MetricStargazers = "stargazers"
@@ -461,6 +466,7 @@ var subscribableKinds = map[string]struct{}{
 	WatchKind:               {},
 	ReleaseKind:             {},
 	PushKind:                {},
+	ForkSyncKind:            {},
 }
 
 // IsSubscribableKind 判定 kind 是否在订阅白名单内。
