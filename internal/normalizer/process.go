@@ -89,6 +89,7 @@ type ghRepository struct {
 	DefaultBranch   string `json:"default_branch"`
 	StargazersCount int64  `json:"stargazers_count"`
 	Archived        bool   `json:"archived"`
+	Disabled        bool   `json:"disabled"`
 	Owner           struct {
 		Login string `json:"login"`
 	} `json:"owner"`
@@ -220,8 +221,18 @@ func (p *Processor) Process(ctx context.Context, eventType, deliveryID string, p
 
 	switch eventType {
 	case "installation", "installation_repositories":
+		if eventType == "installation_repositories" && env.Action == "removed" {
+			return p.processRepositoryScopeChange(ctx, func(tx *Processor) (Result, error) {
+				return tx.processInstallation(ctx, eventType, env, payload)
+			})
+		}
 		return p.processInstallation(ctx, eventType, env, payload)
 	case "repository":
+		if env.Repository != nil && (env.Action == "archived" || (env.Repository.Disabled && env.Action != "deleted")) {
+			return p.processRepositoryScopeChange(ctx, func(tx *Processor) (Result, error) {
+				return tx.processRepositoryEvent(ctx, env)
+			})
+		}
 		return p.processRepositoryEvent(ctx, env)
 	case "star":
 		return p.processStar(ctx, env, deliveryID)
@@ -246,6 +257,18 @@ func (p *Processor) Process(ctx context.Context, eventType, deliveryID string, p
 	default:
 		return Result{UnhandledAction: true}, nil
 	}
+}
+
+func (p *Processor) processRepositoryScopeChange(ctx context.Context, process func(*Processor) (Result, error)) (Result, error) {
+	var result Result
+	err := p.Store.WithTx(ctx, func(tx store.Store) error {
+		scoped := *p
+		scoped.Store = tx
+		var err error
+		result, err = process(&scoped)
+		return err
+	})
+	return result, err
 }
 
 func (p *Processor) ensureRepository(ctx context.Context, gh *ghRepository, installationID *string) (store.Repository, error) {
@@ -343,22 +366,29 @@ func (p *Processor) processInstallation(ctx context.Context, eventType string, e
 	// repositories_removed：仓库被移出安装（授权收回）。GitHub 侧仓库仍存在，保留历史数据
 	// 但暂停采集，等待重新授权后经对账或 added 事件恢复；本地不存在的条目属正常（未同步过），
 	// Debug 留痕便于确认移除事件确实被消费而非漏处理。
-	for i := range extra.RepositoriesRemoved {
-		name := strings.TrimSpace(extra.RepositoriesRemoved[i].FullName)
-		if name == "" {
+	for _, removed := range extra.RepositoriesRemoved {
+		if err := p.Store.ForkSyncStates().Invalidate(ctx, removed.ID, env.Installation.ID, false, false); err != nil {
+			return Result{}, err
+		}
+		r, err := p.Store.Repositories().GetByGitHubRepoID(ctx, removed.ID)
+		if errors.Is(err, store.ErrNotFound) && strings.TrimSpace(removed.FullName) != "" {
+			r, err = p.Store.Repositories().GetByFullName(ctx, removed.FullName)
+		}
+		if errors.Is(err, store.ErrNotFound) {
 			continue
 		}
-		if r, err := p.Store.Repositories().GetByFullName(ctx, name); err == nil {
-			if err := p.Store.Repositories().UpdateSyncStatus(ctx, r.ID, store.SyncStatusUnavailable); err != nil && p.Logger != nil {
-				// 状态推进失败会留下「GitHub 已收回授权但本地仍正常采集」的不一致，Warn 留痕。
-				p.Logger.Warn("installation repository removed state update failed",
-					"repo", r.FullName, "error_code", "repo_state_update_failed", "error", err.Error())
-			}
-			if p.Logger != nil {
-				p.Logger.Debug("installation repository removed", "repo", r.FullName)
-			}
-		} else if p.Logger != nil {
-			p.Logger.Debug("installation repository removed unknown locally", "repo", name)
+		if err != nil {
+			return Result{}, err
+		}
+		if (r.GitHubRepoID != nil && removed.ID > 0 && *r.GitHubRepoID != removed.ID) ||
+			(r.InstallationID != nil && *r.InstallationID != instID) {
+			continue
+		}
+		if err := p.Store.Repositories().UpdateSyncStatus(ctx, r.ID, store.SyncStatusUnavailable); err != nil {
+			return Result{}, err
+		}
+		if p.Logger != nil {
+			p.Logger.Debug("installation repository removed", "repo", r.FullName)
 		}
 	}
 	return Result{Repository: repo, Updated: true, SuppressNotify: true}, nil
@@ -373,6 +403,15 @@ func (p *Processor) processRepositoryEvent(ctx context.Context, env envelope) (R
 		inst, err := p.Store.Installations().GetByInstallationID(ctx, env.Installation.ID)
 		if err == nil {
 			instID = &inst.ID
+		}
+	}
+	if env.Action == "archived" || (env.Repository.Disabled && env.Action != "deleted") {
+		var installationID int64
+		if env.Installation != nil {
+			installationID = env.Installation.ID
+		}
+		if err := p.Store.ForkSyncStates().Invalidate(ctx, env.Repository.ID, installationID, env.Action == "archived", env.Repository.Disabled); err != nil {
+			return Result{}, err
 		}
 	}
 	repo, err := p.ensureRepository(ctx, env.Repository, instID)
@@ -390,9 +429,8 @@ func (p *Processor) processRepositoryEvent(ctx context.Context, env envelope) (R
 		// 归档走 UpdateSettings 联动：sync_status、is_archived 与全部能力开关一起收口，
 		// 与设置页手动归档的结果完全一致。
 		archived := true
-		if err := p.Store.Repositories().UpdateSettings(ctx, repo.ID, store.RepositorySettings{IsArchived: &archived}); err != nil && p.Logger != nil {
-			p.Logger.Warn("repository lifecycle state update failed",
-				"repo", repo.FullName, "action", env.Action, "error_code", "repo_state_update_failed", "error", err.Error())
+		if err := p.Store.Repositories().UpdateSettings(ctx, repo.ID, store.RepositorySettings{IsArchived: &archived}); err != nil {
+			return Result{}, err
 		}
 		repo.SyncStatus = store.SyncStatusArchived
 		repo.IsArchived = true

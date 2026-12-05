@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -49,9 +50,18 @@ type ForkSyncState struct {
 	UpdatedAt           time.Time  `json:"updated_at"`
 }
 
+// ForkSyncObservation identifies the state read before collecting GitHub data.
+type ForkSyncObservation struct {
+	StateUpdatedAt        time.Time
+	InstallationUpdatedAt time.Time
+}
+
 type ForkSyncStateStore interface {
 	// Upsert replaces the snapshot for a GitHub repository ID.
 	Upsert(context.Context, ForkSyncState) (ForkSyncState, error)
+	// UpsertObserved writes only if no newer repository state has been persisted.
+	UpsertObserved(context.Context, ForkSyncState, ForkSyncObservation) (ForkSyncState, error)
+	Invalidate(context.Context, int64, int64, bool, bool) error
 	Get(context.Context, int64) (ForkSyncState, error)
 	List(context.Context, ListFilter) ([]ForkSyncState, PageResult, error)
 }
@@ -67,18 +77,27 @@ func (s *storeImpl) ForkSyncStates() ForkSyncStateStore {
 }
 
 func (s *forkSyncStateStore) Upsert(ctx context.Context, in ForkSyncState) (ForkSyncState, error) {
+	return s.upsert(ctx, in, nil)
+}
+
+func (s *forkSyncStateStore) UpsertObserved(ctx context.Context, in ForkSyncState, expected ForkSyncObservation) (ForkSyncState, error) {
+	return s.upsert(ctx, in, &expected)
+}
+
+func (s *forkSyncStateStore) upsert(ctx context.Context, in ForkSyncState, expected *ForkSyncObservation) (ForkSyncState, error) {
 	if in.GitHubRepoID <= 0 || in.InstallationID <= 0 {
 		return ForkSyncState{}, fmt.Errorf("fork sync state requires positive repository and installation IDs")
 	}
-	if in.Authorized && !s.store.inTx {
+	if (in.Authorized || expected != nil) && !s.store.inTx {
 		var saved ForkSyncState
 		err := s.store.WithTx(ctx, func(tx Store) error {
 			var err error
-			saved, err = tx.ForkSyncStates().Upsert(ctx, in)
+			saved, err = tx.ForkSyncStates().(*forkSyncStateStore).upsert(ctx, in, expected)
 			return err
 		})
 		return saved, err
 	}
+	invalidInstallation := false
 	if in.Authorized {
 		// Lock the installation before writing its snapshot, in the same order
 		// as Uninstall. SQLite serializes the write transactions.
@@ -87,22 +106,71 @@ func (s *forkSyncStateStore) Upsert(ctx context.Context, in ForkSyncState) (Fork
 		if s.driver.Dialect() == dialect.Postgres {
 			installation.Where(func(selector *entsql.Selector) { selector.ForUpdate() })
 		}
-		active, err := installation.Exist(ctx)
-		if err != nil {
+		active, err := installation.Only(ctx)
+		if err != nil && !entclient.IsNotFound(err) {
 			return ForkSyncState{}, mapStoreError(err)
 		}
-		if !active {
+		invalidInstallation = active == nil || (expected != nil && !active.UpdatedAt.Equal(expected.InstallationUpdatedAt))
+		if invalidInstallation {
+			if expected != nil && expected.StateUpdatedAt.IsZero() {
+				return ForkSyncState{}, ErrConflict
+			}
 			in.Authorized, in.Status = false, "unauthorized"
 		}
 	}
-	in.UpdatedAt = time.Now().UTC()
+	// PostgreSQL stores timestamps at microsecond precision.
+	in.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
 	if !in.Authorized || in.Archived || in.Disabled {
 		in.ContentsRead, in.ContentsWrite = false, false
 		in.PullRequestsRead, in.PullRequestsWrite = false, false
 		in.WorkflowsRead, in.WorkflowsWrite = false, false
 	}
+	dialectSQL := entsql.Dialect(s.driver.Dialect())
+	table := dialectSQL.Table(forksyncstate.Table)
+	conflict := []entsql.ConflictOption{entsql.ConflictColumns(forksyncstate.FieldID), entsql.ResolveWithNewValues()}
+	if expected != nil {
+		if expected.StateUpdatedAt.IsZero() {
+			// An absent row cannot be locked in PostgreSQL. A competing insert wins.
+			conflict = []entsql.ConflictOption{entsql.ConflictColumns(forksyncstate.FieldID), entsql.DoNothing()}
+		} else {
+			query := s.client.ForkSyncState.Query().Where(forksyncstate.IDEQ(in.GitHubRepoID))
+			if s.driver.Dialect() == dialect.Postgres {
+				query.Where(func(selector *entsql.Selector) { selector.ForUpdate() })
+			}
+			current, err := query.Only(ctx)
+			if entclient.IsNotFound(err) || (err == nil && !current.UpdatedAt.Equal(expected.StateUpdatedAt)) {
+				return ForkSyncState{}, ErrConflict
+			}
+			if err != nil {
+				return ForkSyncState{}, mapStoreError(err)
+			}
+			if invalidInstallation {
+				// Keep the original binding and inspection data when the target is stale.
+				if err := s.Invalidate(ctx, in.GitHubRepoID, 0, false, false); err != nil {
+					return ForkSyncState{}, err
+				}
+				return s.Get(ctx, in.GitHubRepoID)
+			}
+			if !in.Authorized && current.InstallationID != in.InstallationID {
+				return ForkSyncState{}, ErrConflict
+			}
+		}
+	} else {
+		// Rebinding requires an observation of the target installation version.
+		eligible := entsql.EQ(table.C(forksyncstate.FieldInstallationID), in.InstallationID)
+		if in.Authorized {
+			eligible = entsql.And(eligible, entsql.NEQ(table.C(forksyncstate.FieldStatus), "unauthorized"))
+			if !in.Archived && !in.Disabled {
+				eligible = entsql.And(eligible,
+					entsql.EQ(table.C(forksyncstate.FieldArchived), false),
+					entsql.EQ(table.C(forksyncstate.FieldDisabled), false),
+				)
+			}
+		}
+		conflict = append(conflict, entsql.UpdateWhere(eligible))
+	}
 	// An atomic upsert preserves the stable GitHub ID across discovery and retries.
-	query, args := entsql.Dialect(s.driver.Dialect()).Insert(forksyncstate.Table).Columns(
+	query, args := dialectSQL.Insert(forksyncstate.Table).Columns(
 		forksyncstate.FieldID, forksyncstate.FieldInstallationID, forksyncstate.FieldFullName,
 		forksyncstate.FieldDefaultBranch, forksyncstate.FieldParentRepoID,
 		forksyncstate.FieldParentFullName, forksyncstate.FieldParentDefaultBranch,
@@ -119,11 +187,53 @@ func (s *forkSyncStateStore) Upsert(ctx context.Context, in ForkSyncState) (Fork
 		in.SourceFullName, in.SourceDefaultBranch, in.Visibility, in.Archived, in.Disabled,
 		in.Authorized, in.ContentsRead, in.ContentsWrite, in.PullRequestsRead, in.PullRequestsWrite, in.WorkflowsRead, in.WorkflowsWrite, in.Status, in.ErrorCode, in.ErrorMessage, in.ForkSHA, in.UpstreamSHA, in.Ahead, in.Behind, in.PRNumber, in.PRURL,
 		in.LastCheckedAt, in.LastSyncedAt, in.UpdatedAt,
-	).OnConflict(entsql.ConflictColumns(forksyncstate.FieldID), entsql.ResolveWithNewValues()).Query()
-	if err := s.driver.Exec(ctx, query, args, nil); err != nil {
+	).OnConflict(conflict...).Query()
+	var result sql.Result
+	if err := s.driver.Exec(ctx, query, args, &result); err != nil {
 		return ForkSyncState{}, mapStoreError(err)
 	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return ForkSyncState{}, mapStoreError(err)
+	}
+	if n == 0 {
+		return ForkSyncState{}, ErrConflict
+	}
 	return in, nil
+}
+
+// Invalidate clears effective permissions while preserving inspection history.
+// A repository removal applies to its GitHub ID even when its snapshot has an older binding.
+func (s *forkSyncStateStore) Invalidate(ctx context.Context, repoID, installationID int64, archived, disabled bool) error {
+	if repoID <= 0 {
+		return nil
+	}
+	// For a fork with no state yet, changing the installation revision fences
+	// inventory already in flight without creating rows for ordinary repositories.
+	if installationID > 0 && (archived || disabled) {
+		if err := s.client.GitHubInstallation.Update().Where(githubinstallation.InstallationIDEQ(installationID)).
+			SetUpdatedAt(time.Now().UTC()).Exec(ctx); err != nil {
+			return mapStoreError(err)
+		}
+	}
+	update := s.client.ForkSyncState.Update().Where(forksyncstate.IDEQ(repoID)).
+		SetContentsRead(false).SetContentsWrite(false).
+		SetPullRequestsRead(false).SetPullRequestsWrite(false).
+		SetWorkflowsRead(false).SetWorkflowsWrite(false).
+		SetUpdatedAt(time.Now().UTC())
+	if archived || disabled {
+		update.SetStatus("skipped")
+		if archived {
+			update.SetArchived(true)
+		}
+		if disabled {
+			update.SetDisabled(true)
+		}
+	} else {
+		update.SetAuthorized(false).SetStatus("unauthorized")
+	}
+	_, err := update.Save(ctx)
+	return mapStoreError(err)
 }
 
 func (s *forkSyncStateStore) Get(ctx context.Context, githubRepoID int64) (ForkSyncState, error) {

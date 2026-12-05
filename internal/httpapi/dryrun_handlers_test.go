@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/Silentely/Repo-Sentinel/internal/normalizer"
 	"github.com/Silentely/Repo-Sentinel/internal/store"
 )
 
@@ -161,4 +162,26 @@ func TestDryRun_ValidationFailed(t *testing.T) {
 	// Missing event_type
 	rec := fixture.request(t, http.MethodPost, "/api/v1/rules/dry-run", `{"event_type":""}`, "127.0.0.1:45100", cookies, headers)
 	assertAPIError(t, rec, http.StatusBadRequest, errorCodeValidationFailed)
+}
+
+func TestDryRun_RepositoryArchivePreservesForkPermissions(t *testing.T) {
+	fixture := newHTTPTestFixture(t, httpTestOptions{})
+	ctx := t.Context()
+	if _, err := fixture.store.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 42}); err != nil {
+		t.Fatal(err)
+	}
+	states := fixture.store.ForkSyncStates()
+	if _, err := states.Upsert(ctx, store.ForkSyncState{
+		GitHubRepoID: 2, InstallationID: 42, Authorized: true, ContentsWrite: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	proc := &normalizer.Processor{Store: &dryRunStoreWrapper{Store: fixture.store}}
+	if _, err := proc.Process(ctx, "repository", "dry-run", []byte(`{"action":"archived","installation":{"id":42},"repository":{"id":2,"full_name":"fork/repo","archived":true}}`)); err != nil {
+		t.Fatal(err)
+	}
+	state, err := states.Get(ctx, 2)
+	if err != nil || !state.Authorized || !state.ContentsWrite || state.Archived {
+		t.Fatalf("simulated archive changed persisted permissions: %+v (%v)", state, err)
+	}
 }

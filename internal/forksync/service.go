@@ -45,6 +45,7 @@ type Service struct {
 
 type candidate struct {
 	discoveryErr error
+	observation  store.ForkSyncObservation
 	inventory    githubx.InstallationRepo
 	install      store.GitHubInstallation
 	token        string
@@ -250,11 +251,29 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 		selected[id] = true
 	}
 	states := s.Store.ForkSyncStates()
+	existing := make(map[int64]store.ForkSyncState)
+	for page := 1; ; page++ {
+		rows, pagination, err := states.List(ctx, store.ListFilter{Page: page, PerPage: 100})
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, row := range rows {
+			existing[row.GitHubRepoID] = row
+			if row.LastSyncedAt != nil {
+				observeLastSync(row.LastSyncedAt.Unix())
+			}
+		}
+		if page*pagination.PerPage >= pagination.Total || len(rows) == 0 {
+			break
+		}
+	}
 	discovered := make(map[int64]candidate)
 	discoveryErrors := make(map[int64]error)
+	installationVersions := make(map[int64]time.Time, len(installations))
 	failures := 0
 	sort.Slice(installations, func(i, j int) bool { return installations[i].InstallationID < installations[j].InstallationID })
 	for _, install := range installations {
+		installationVersions[install.InstallationID] = install.UpdatedAt
 		if install.Suspended == "true" {
 			continue
 		}
@@ -289,31 +308,20 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 		}
 		for id, row := range rows {
 			if previous, seen := discovered[id]; !seen || (previous.discoveryErr != nil && err == nil) {
-				discovered[id] = candidate{inventory: row.Inventory, install: install, token: token, discoveryErr: err}
+				discovered[id] = candidate{
+					inventory: row.Inventory, install: install, token: token, discoveryErr: err,
+					observation: store.ForkSyncObservation{
+						StateUpdatedAt: existing[id].UpdatedAt, InstallationUpdatedAt: install.UpdatedAt,
+					},
+				}
 			}
-		}
-	}
-	existing := make(map[int64]store.ForkSyncState)
-	for page := 1; ; page++ {
-		rows, pagination, err := states.List(ctx, store.ListFilter{Page: page, PerPage: 100})
-		if err != nil {
-			return nil, failures, err
-		}
-		for _, row := range rows {
-			existing[row.GitHubRepoID] = row
-			if row.LastSyncedAt != nil {
-				observeLastSync(row.LastSyncedAt.Unix())
-			}
-		}
-		if page*pagination.PerPage >= pagination.Total || len(rows) == 0 {
-			break
 		}
 	}
 	for id, row := range existing {
-		task, found := discovered[id]
-		found = found && task.discoveryErr == nil
+		task, listed := discovered[id]
+		found := listed && task.discoveryErr == nil
 		updated := row
-		if !found && discoveryErrors[row.InstallationID] == nil {
+		if !found && (listed || discoveryErrors[row.InstallationID] == nil) {
 			updated.Authorized, updated.Status = false, "unauthorized"
 		}
 		if found {
@@ -324,12 +332,18 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 		}
 		s.updatePermissions(&updated, found)
 		if updated != row {
-			saved, err := states.Upsert(ctx, updated)
-			if err != nil {
+			saved, err := states.UpsertObserved(ctx, updated, store.ForkSyncObservation{
+				StateUpdatedAt: row.UpdatedAt, InstallationUpdatedAt: installationVersions[updated.InstallationID],
+			})
+			if err != nil && !errors.Is(err, store.ErrConflict) {
 				return nil, failures, err
 			}
-			if found && !saved.Authorized {
-				task.discoveryErr = errNoAuthorization
+			if found {
+				if err != nil || !saved.Authorized {
+					task.discoveryErr = errNoAuthorization
+				} else {
+					task.observation.StateUpdatedAt = saved.UpdatedAt
+				}
 				discovered[id] = task
 			}
 		}
@@ -411,7 +425,7 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 		if live.ClaimToken != run.ClaimToken || live.CancelRequestedAt != nil || live.Status != "running" {
 			return context.Canceled
 		}
-		if err := checkInstallation(ctx, s.Store.Installations(), task.install); err != nil {
+		if err := checkRepositoryObservation(ctx, s.Store, task); err != nil {
 			return err
 		}
 		settings, err := LoadSettings(ctx, s.Store.Settings())
@@ -453,6 +467,9 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 	var outcome Outcome
 	var details githubx.ForkDetails
 	err := task.discoveryErr
+	if err == nil {
+		err = checkRepositoryObservation(repoCtx, s.Store, task)
+	}
 	if err == nil {
 		for attempt := 1; ; attempt++ {
 			item.Attempts = attempt
@@ -527,9 +544,14 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 	defer stop()
 	finishErr := s.Store.WithTx(finalCtx, func(tx store.Store) error {
 		if task.token != "" && item.Status != "cancelled" {
-			authErr := checkInstallation(finalCtx, tx.Installations(), task.install)
+			authErr := checkRepositoryObservation(finalCtx, tx, task)
 			if authErr == nil && run.Mode != "dry_run" {
 				authErr = s.saveState(finalCtx, tx.ForkSyncStates(), task, details, item)
+			}
+			if errors.Is(authErr, errInstallationChanged) {
+				if err := downgradeRepositoryObservation(finalCtx, tx.ForkSyncStates(), task); err != nil {
+					return err
+				}
 			}
 			if errors.Is(authErr, errNoAuthorization) {
 				item.Status, item.ErrorCode, item.ErrorMessage = "failed", errorCode(authErr), errorMessage(authErr)
@@ -582,22 +604,69 @@ func (s *Service) saveState(ctx context.Context, states store.ForkSyncStateStore
 		state.PRNumber, state.PRURL = item.PRNumber, item.PRURL
 	}
 	s.updatePermissions(&state, true)
-	saved, err := states.Upsert(ctx, state)
-	if err == nil && !saved.Authorized {
+	saved, err := states.UpsertObserved(ctx, state, task.observation)
+	if errors.Is(err, store.ErrConflict) || (err == nil && !saved.Authorized) {
 		return errNoAuthorization
 	}
 	return err
 }
 
+// Clear permissions only on the snapshot this item observed. A newer binding wins.
+func downgradeRepositoryObservation(ctx context.Context, states store.ForkSyncStateStore, task candidate) error {
+	state, err := states.Get(ctx, task.item.GitHubRepoID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if state.InstallationID != task.install.InstallationID || !state.UpdatedAt.Equal(task.observation.StateUpdatedAt) || !state.Authorized {
+		return nil
+	}
+	state.Authorized, state.Status = false, "unauthorized"
+	_, err = states.UpsertObserved(ctx, state, task.observation)
+	if errors.Is(err, store.ErrConflict) {
+		return nil
+	}
+	return err
+}
+
+// Revalidate the local scope before processing, any GitHub write, and at item completion.
+func checkRepositoryObservation(ctx context.Context, data store.Store, task candidate) error {
+	current, err := data.Installations().GetByInstallationID(ctx, task.install.InstallationID)
+	if err = checkInstallationIdentity(current, err, task.install); err != nil {
+		return err
+	}
+	state, err := data.ForkSyncStates().Get(ctx, task.item.GitHubRepoID)
+	if errors.Is(err, store.ErrNotFound) {
+		if !task.observation.StateUpdatedAt.IsZero() {
+			return errNoAuthorization
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if state.InstallationID != task.install.InstallationID || !state.UpdatedAt.Equal(task.observation.StateUpdatedAt) {
+		return errNoAuthorization
+	}
+	return nil
+}
+
 func checkInstallation(ctx context.Context, installations store.InstallationStore, expected store.GitHubInstallation) error {
 	current, err := installations.GetByInstallationID(ctx, expected.InstallationID)
-	if errors.Is(err, store.ErrNotFound) || (err == nil && (current.ID != expected.ID || current.Suspended == "true")) {
-		return errNoAuthorization
+	return checkInstallationIdentity(current, err, expected)
+}
+
+func checkInstallationIdentity(current store.GitHubInstallation, err error, expected store.GitHubInstallation) error {
+	if errors.Is(err, store.ErrNotFound) || (err == nil && (current.ID != expected.ID || current.Suspended == "true" || !current.UpdatedAt.Equal(expected.UpdatedAt))) {
+		return errInstallationChanged
 	}
 	return err
 }
 
 var errNoAuthorization = errors.New("repository not present in an authorized installation")
+var errInstallationChanged = fmt.Errorf("installation changed: %w", errNoAuthorization)
 var errTokenUnavailable = errors.New("installation token unavailable")
 var errInventoryUnavailable = errors.New("installation inventory unavailable")
 

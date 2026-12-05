@@ -14,7 +14,8 @@ import (
 type installationStore struct{ client *entclient.Client }
 
 func (s *installationStore) Upsert(ctx context.Context, in GitHubInstallation) (GitHubInstallation, error) {
-	now := time.Now().UTC()
+	// Use the persisted precision so callers can compare the returned installation version.
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	existing, err := s.client.GitHubInstallation.Query().
 		Where(githubinstallation.InstallationIDEQ(in.InstallationID)).
 		Only(ctx)

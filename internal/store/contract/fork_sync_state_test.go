@@ -40,11 +40,73 @@ func testForkSyncState(t *testing.T, factory ContractFactory) {
 		Status: "diverged", ForkSHA: "old", UpstreamSHA: "new", Ahead: 2, Behind: 3,
 		LastCheckedAt: &checked, LastSyncedAt: &checked,
 	}
-	if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: id}); err != nil {
+	installation, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: id})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if saved, err := states.Upsert(ctx, in); err != nil || !saved.Authorized {
 		t.Fatalf("expected initially authorized snapshot: %+v (%v)", saved, err)
+	}
+	before, err := states.Get(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := states.Invalidate(ctx, id, id+1, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := states.UpsertObserved(ctx, in, store.ForkSyncObservation{StateUpdatedAt: before.UpdatedAt, InstallationUpdatedAt: installation.UpdatedAt}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("stale discovery update: %v", err)
+	}
+	if _, err := states.Upsert(ctx, in); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("unverified update to a revoked fork: %v", err)
+	}
+	revoked, err := states.Get(ctx, id)
+	if err != nil || revoked.Authorized || revoked.Status != "unauthorized" {
+		t.Fatalf("revoked state: %+v (%v)", revoked, err)
+	}
+	if saved, err := states.UpsertObserved(ctx, in, store.ForkSyncObservation{StateUpdatedAt: revoked.UpdatedAt, InstallationUpdatedAt: installation.UpdatedAt}); err != nil || !saved.Authorized {
+		t.Fatalf("fresh inventory should restore authorized scope: %+v (%v)", saved, err)
+	}
+	target, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: id + 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, invalidateTarget := range []func() error{
+		func() error {
+			_, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: target.InstallationID, AccountLogin: "updated"})
+			return err
+		},
+		func() error { return data.Installations().Uninstall(ctx, target.InstallationID) },
+	} {
+		current, err := states.Get(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := invalidateTarget(); err != nil {
+			t.Fatal(err)
+		}
+		rebind := in
+		rebind.InstallationID = target.InstallationID
+		rebind.ContentsRead, rebind.ContentsWrite = true, true
+		rebind.PullRequestsRead, rebind.PullRequestsWrite = true, true
+		rebind.WorkflowsRead, rebind.WorkflowsWrite = true, true
+		saved, err := states.UpsertObserved(ctx, rebind, store.ForkSyncObservation{
+			StateUpdatedAt: current.UpdatedAt, InstallationUpdatedAt: target.UpdatedAt,
+		})
+		if err != nil || saved.InstallationID != id || saved.Authorized || saved.Status != "unauthorized" ||
+			saved.ContentsRead || saved.ContentsWrite || saved.PullRequestsRead || saved.PullRequestsWrite || saved.WorkflowsRead || saved.WorkflowsWrite {
+			t.Fatalf("invalid target installation rebound the fork or retained permissions: %+v (%v)", saved, err)
+		}
+		persisted, err := states.Get(ctx, id)
+		if err != nil || persisted.InstallationID != id || persisted.Authorized || persisted.Status != "unauthorized" ||
+			persisted.ContentsRead || persisted.ContentsWrite || persisted.PullRequestsRead || persisted.PullRequestsWrite || persisted.WorkflowsRead || persisted.WorkflowsWrite {
+			t.Fatalf("persisted state differs from revocation: %+v (%v)", persisted, err)
+		}
+		if _, err := states.UpsertObserved(ctx, in, store.ForkSyncObservation{
+			StateUpdatedAt: saved.UpdatedAt, InstallationUpdatedAt: installation.UpdatedAt,
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := data.Installations().Uninstall(ctx, id); err != nil {
 		t.Fatal(err)

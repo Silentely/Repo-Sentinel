@@ -211,6 +211,18 @@ func (w *dryRunStoreWrapper) Audits() store.AuditStore {
 	return &dryRunAuditStore{AuditStore: w.Store.Audits()}
 }
 
+type dryRunForkSyncStateStore struct {
+	store.ForkSyncStateStore
+}
+
+func (*dryRunForkSyncStateStore) Invalidate(context.Context, int64, int64, bool, bool) error {
+	return nil
+}
+
+func (*dryRunStoreWrapper) ForkSyncStates() store.ForkSyncStateStore {
+	return &dryRunForkSyncStateStore{}
+}
+
 func (w *dryRunStoreWrapper) WithTx(ctx context.Context, fn func(store.Store) error) error {
 	return fn(w)
 }

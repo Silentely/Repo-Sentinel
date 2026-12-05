@@ -112,12 +112,13 @@ func testForkSyncUpgrade(t *testing.T, dialect, dsn string) {
 	if err != nil || state.InstallationID != 1 || state.ContentsRead || state.ContentsWrite {
 		t.Fatalf("prior state returned %+v, %v", state, err)
 	}
-	if _, err := opened.Installations().Upsert(ctx, GitHubInstallation{InstallationID: state.InstallationID}); err != nil {
+	installation, err := opened.Installations().Upsert(ctx, GitHubInstallation{InstallationID: state.InstallationID})
+	if err != nil {
 		t.Fatal(err)
 	}
 	state.Authorized = true
 	state.ContentsRead, state.ContentsWrite, state.PullRequestsRead, state.WorkflowsRead = true, true, true, true
-	if _, err := opened.ForkSyncStates().Upsert(ctx, state); err != nil {
+	if _, err := opened.ForkSyncStates().UpsertObserved(ctx, state, ForkSyncObservation{StateUpdatedAt: state.UpdatedAt, InstallationUpdatedAt: installation.UpdatedAt}); err != nil {
 		t.Fatal(err)
 	}
 	state, err = opened.ForkSyncStates().Get(ctx, 42)

@@ -461,7 +461,62 @@ func TestCollectClearsInactivePermissionsOutsideRunSelection(t *testing.T) {
 }
 
 func TestUninstallWhileForkBatchIsRunning(t *testing.T) {
-	for _, pauseAt := range []string{"/installation/repositories", "/repos/fork/repo"} {
+	testRevocationWhileForkBatchIsRunning(t, "installation", `{"action":"deleted","installation":{"id":42}}`, "unauthorized", true)
+}
+
+func TestRepositoryRemovalWhileForkBatchIsRunning(t *testing.T) {
+	const payload = `{"action":"removed","installation":{"id":42},"repositories_removed":[{"id":2,"full_name":"fork/repo"}]}`
+	t.Run("known fork", func(t *testing.T) {
+		testRevocationWhileForkBatchIsRunning(t, "installation_repositories", payload, "unauthorized", true)
+	})
+	t.Run("state still bound to previous installation", func(t *testing.T) {
+		testRevocationWhileForkBatchIsRunning(t, "installation_repositories",
+			`{"action":"removed","installation":{"id":43},"repositories_removed":[{"id":2,"full_name":"fork/repo"}]}`, "unauthorized", true)
+	})
+	t.Run("first discovery", func(t *testing.T) {
+		testRevocationWhileForkBatchIsRunning(t, "installation_repositories", payload, "unauthorized", false)
+	})
+}
+
+func TestTargetInstallationChangesWhileForkBatchIsRunning(t *testing.T) {
+	t.Run("target uninstalled before rebinding", func(t *testing.T) {
+		testForkBatchScopeChange(t, "installation", `{"action":"deleted","installation":{"id":42}}`,
+			"unauthorized", 43, false, "/installation/repositories")
+	})
+	t.Run("target version changed before rebinding", func(t *testing.T) {
+		testForkBatchScopeChange(t, "installation", `{"action":"new_permissions_accepted","installation":{"id":42}}`,
+			"unauthorized", 43, false, "/installation/repositories")
+	})
+	t.Run("bound installation suspended during inspection", func(t *testing.T) {
+		testForkBatchScopeChange(t, "installation", `{"action":"suspend","installation":{"id":42,"suspended":"true"}}`,
+			"unauthorized", 42, false, "/repos/fork/repo")
+	})
+}
+
+func TestInactiveForkWhileBatchIsRunning(t *testing.T) {
+	for _, tc := range []struct {
+		name, payload string
+	}{
+		{"archived", `{"action":"archived","installation":{"id":42},"repository":{"id":2,"full_name":"fork/repo","archived":true}}`},
+		{"disabled", `{"action":"edited","installation":{"id":42},"repository":{"id":2,"full_name":"fork/repo","disabled":true}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testRevocationWhileForkBatchIsRunning(t, "repository", tc.payload, tc.name, true)
+		})
+	}
+}
+
+func testRevocationWhileForkBatchIsRunning(t *testing.T, event, payload, want string, known bool) {
+	var binding int64
+	if known {
+		binding = 42
+	}
+	testForkBatchScopeChange(t, event, payload, want, binding, true, "/installation/repositories", "/repos/fork/repo")
+}
+
+func testForkBatchScopeChange(t *testing.T, event, payload, want string, binding int64, expectImmediate bool, pausePaths ...string) {
+	t.Helper()
+	for _, pauseAt := range pausePaths {
 		t.Run(pauseAt, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
@@ -473,10 +528,38 @@ func TestUninstallWhileForkBatchIsRunning(t *testing.T) {
 			if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 42}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := data.ForkSyncStates().Upsert(ctx, store.ForkSyncState{
-				GitHubRepoID: 2, InstallationID: 42, FullName: "fork/repo", Authorized: true, ContentsRead: true,
-			}); err != nil {
-				t.Fatal(err)
+			if binding == 43 {
+				if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: binding}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if binding != 0 {
+				if _, err := data.ForkSyncStates().Upsert(ctx, store.ForkSyncState{
+					GitHubRepoID: 2, InstallationID: binding, FullName: "fork/repo", Authorized: true, ContentsRead: true,
+					ContentsWrite: true, PullRequestsRead: true, PullRequestsWrite: true, WorkflowsRead: true, WorkflowsWrite: true,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			assertScope := func() {
+				t.Helper()
+				state, err := data.ForkSyncStates().Get(ctx, 2)
+				if binding == 0 {
+					if !errors.Is(err, store.ErrNotFound) {
+						t.Fatalf("stale inventory created a fork state: %+v (%v)", state, err)
+					}
+					return
+				}
+				status := "skipped"
+				if want == "unauthorized" {
+					status = want
+				}
+				if err != nil || state.InstallationID != binding || state.Authorized != (want != "unauthorized") || state.Status != status ||
+					state.Archived != (want == "archived") || state.Disabled != (want == "disabled") ||
+					state.ContentsRead || state.ContentsWrite || state.PullRequestsRead || state.PullRequestsWrite ||
+					state.WorkflowsRead || state.WorkflowsWrite {
+					t.Fatalf("revoked fork scope: %+v (%v)", state, err)
+				}
 			}
 			key, err := rsa.GenerateKey(rand.Reader, 2048)
 			if err != nil {
@@ -484,7 +567,7 @@ func TestUninstallWhileForkBatchIsRunning(t *testing.T) {
 			}
 			reached, released := make(chan struct{}), make(chan struct{})
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == pauseAt {
+				if r.URL.Path == pauseAt && r.Header.Get("Authorization") != "Bearer previous-installation" {
 					close(reached)
 					select {
 					case <-released:
@@ -495,11 +578,17 @@ func TestUninstallWhileForkBatchIsRunning(t *testing.T) {
 				switch r.URL.Path {
 				case "/app/installations/42/access_tokens":
 					fmt.Fprint(w, `{"token":"fixture","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":"read"}}`)
+				case "/app/installations/43/access_tokens":
+					fmt.Fprint(w, `{"token":"previous-installation","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":"read"}}`)
 				case "/installation/repositories":
+					if r.Header.Get("Authorization") == "Bearer previous-installation" {
+						fmt.Fprint(w, `{"repositories":[]}`)
+						return
+					}
 					fmt.Fprint(w, `{"repositories":[{"id":2,"full_name":"fork/repo","fork":true}]}`)
 				case "/repos/fork/repo":
 					if pauseAt == "/installation/repositories" {
-						t.Error("repository inspection used an inventory from an uninstalled App")
+						t.Error("repository inspection used stale installation inventory")
 					}
 					fmt.Fprint(w, `{"id":2,"full_name":"fork/repo","fork":true,"default_branch":"main","parent":{"id":3,"full_name":"parent/repo","default_branch":"main"}}`)
 				case "/repos/fork/repo/branches/main", "/repos/parent/repo/branches/main":
@@ -534,18 +623,17 @@ func TestUninstallWhileForkBatchIsRunning(t *testing.T) {
 				t.Fatalf("expected running batch before uninstall: %+v (%v)", live, err)
 			}
 			proc := &normalizer.Processor{Store: data}
-			if _, err := proc.Process(ctx, "installation", "uninstall", []byte(`{"action":"deleted","installation":{"id":42}}`)); err != nil {
+			if _, err := proc.Process(ctx, event, "revocation", []byte(payload)); err != nil {
 				t.Fatal(err)
+			}
+			if expectImmediate {
+				assertScope()
 			}
 			close(released)
 			if err := <-done; err != nil {
 				t.Fatal(err)
 			}
-			state, err := data.ForkSyncStates().Get(ctx, 2)
-			if err != nil || state.Authorized || state.Status != "unauthorized" || state.ContentsRead || state.ContentsWrite ||
-				state.PullRequestsRead || state.PullRequestsWrite || state.WorkflowsRead || state.WorkflowsWrite {
-				t.Fatalf("batch restored revoked authorization: %+v (%v)", state, err)
-			}
+			assertScope()
 			finished, err := data.ForkSyncRuns().Get(ctx, run.ID)
 			if err != nil || finished.Status != "failed" || finished.FinishedAt == nil {
 				t.Fatalf("unexpected batch result: %+v (%v)", finished, err)

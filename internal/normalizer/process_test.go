@@ -1127,6 +1127,16 @@ func TestProcessInstallationRepositoriesRemovedMarksUnavailable(t *testing.T) {
 	data := openProcessStore(t)
 	repo := seedActiveDemoRepo(t, data)
 
+	if _, err := data.Installations().Upsert(t.Context(), store.GitHubInstallation{InstallationID: 4242}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.ForkSyncStates().Upsert(t.Context(), store.ForkSyncState{
+		GitHubRepoID: 99, InstallationID: 4242, Authorized: true, ContentsRead: true, ContentsWrite: true,
+		PullRequestsRead: true, PullRequestsWrite: true, WorkflowsRead: true, WorkflowsWrite: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	payload, _ := json.Marshal(map[string]any{
 		"action": "removed",
 		"installation": map[string]any{
@@ -1149,6 +1159,12 @@ func TestProcessInstallationRepositoriesRemovedMarksUnavailable(t *testing.T) {
 	if got.SyncStatus != store.SyncStatusUnavailable {
 		t.Fatalf("removed 后应标记 unavailable，got %q", got.SyncStatus)
 	}
+	state, err := data.ForkSyncStates().Get(t.Context(), 99)
+	if err != nil || state.Authorized || state.Status != "unauthorized" || state.ContentsRead || state.ContentsWrite ||
+		state.PullRequestsRead || state.PullRequestsWrite || state.WorkflowsRead || state.WorkflowsWrite {
+		t.Fatalf("removed 后应立即收回 Fork Sync 权限，got %+v (%v)", state, err)
+	}
+
 }
 
 // TestProcessInstallationSuspendedPropagates 验证安装载荷的挂起状态透传：
