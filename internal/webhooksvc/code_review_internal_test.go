@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Silentely/Repo-Sentinel/internal/ai"
 	"github.com/Silentely/Repo-Sentinel/internal/config"
@@ -239,26 +241,51 @@ func TestReviewCommentRechecksInstallationScope(t *testing.T) {
 	data := openReviewInternalStore(t)
 	ctx := t.Context()
 	installation := seedInstallation(t, data, "review-installation", 52, "acme")
-	if _, err := data.Repositories().Upsert(ctx, store.Repository{
+	repo, err := data.Repositories().Upsert(ctx, store.Repository{
 		Type: store.RepositoryTypeInstallation, Owner: "acme", Name: "demo", FullName: "acme/demo", InstallationID: &installation.ID,
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	requests := 0
+	var requests atomic.Int32
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests++
+		requests.Add(1)
 		w.WriteHeader(http.StatusCreated)
 	}))
 	defer mock.Close()
 	svc := &Service{Store: data, GitHub: &githubx.AppClient{BaseURL: mock.URL, HTTP: mock.Client()},
 		AI: &ai.Client{Enabled: true, APIKey: "test", CodeReviewEnabled: true, CodeReviewCommentOnPR: true}}
-	req := prReviewRequest{fullName: "acme/demo", owner: "acme", repo: "demo", prNum: 1, itemID: "review-1", headSHA: "test", installationID: 52}
+	req := prReviewRequest{fullName: "acme/demo", owner: "acme", repo: "demo", prNum: 1, itemID: "review-1", headSHA: "test", installationID: 52, repository: repo, startedAt: time.Now().UTC()}
 	if err := data.Installations().SetModuleScope(ctx, 52, false, true); err != nil {
 		t.Fatal(err)
 	}
 	result := &ai.CodeReviewResult{}
 	svc.commentOnPR(ctx, req, "test", result)
-	if requests != 0 || result.CommentedOnPR {
+	if requests.Load() != 0 || result.CommentedOnPR {
 		t.Fatal("disabled installation received a review comment")
+	}
+	if err := data.Installations().SetModuleScope(ctx, 52, true, true); err != nil {
+		t.Fatal(err)
+	}
+	svc.commentOnPR(ctx, req, "test", result)
+	if requests.Load() != 0 || result.CommentedOnPR {
+		t.Fatal("re-enabled installation received a stale review comment")
+	}
+	req.startedAt = time.Now().UTC()
+	result.HeadSHA = req.headSHA
+	if err := svc.persistPRReview(ctx, req, result); err != nil {
+		t.Fatal(err)
+	}
+	svc.commentOnPR(ctx, req, "test", result)
+	if requests.Load() != 1 || !svc.reviewCommentedForHead(ctx, req.itemID, req.headSHA) {
+		t.Fatal("successful comment was not persisted")
+	}
+	result = &ai.CodeReviewResult{HeadSHA: req.headSHA}
+	if err := svc.persistPRReview(ctx, req, result); err != nil {
+		t.Fatal(err)
+	}
+	svc.commentOnPR(ctx, req, "test", result)
+	if requests.Load() != 1 {
+		t.Fatal("duplicate comment for the same head")
 	}
 }

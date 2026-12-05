@@ -34,6 +34,7 @@ func (r *Reconciler) SyncInstallations(ctx context.Context, maxPages int) (SyncI
 	if r.GitHub == nil || !r.GitHub.Configured() {
 		return SyncInstallationResult{}, ErrAppNotConfigured
 	}
+	started := time.Now().UTC()
 	installations, err := r.Store.Installations().List(ctx)
 	if err != nil {
 		return SyncInstallationResult{}, err
@@ -53,6 +54,7 @@ func (r *Reconciler) SyncInstallations(ctx context.Context, maxPages int) (SyncI
 		r.warn("load local repositories failed", 0, "installation_repo_map_load_failed", err)
 		return result, err
 	}
+installationsLoop:
 	for _, inst := range installations {
 		if !inst.AllowsMonitor() {
 			continue
@@ -110,35 +112,46 @@ func (r *Reconciler) SyncInstallations(ctx context.Context, maxPages int) (SyncI
 					HTMLURL:        htmlURL,
 					DefaultBranch:  gr.DefaultBranch,
 				}
-				existing, ok := existingByFullName[fullName]
-				if ok {
-					in.ID = existing.ID
-					in.SyncStatus = existing.SyncStatus
-					if existing.SyncStatus == "" {
-						in.SyncStatus = store.SyncStatusBaseline
+				err := r.Store.WithTx(ctx, func(tx store.Store) error {
+					allowed, err := tx.Installations().LockMonitorScope(ctx, instID, started)
+					if err != nil {
+						return err
 					}
-					// GitHub 侧已归档而本地未归档：联动收口归档状态与能力开关
-					//（与 normalizer 的 webhook 侧处理同一语义）。
-					if gr.Archived && existing.SyncStatus != store.SyncStatusArchived {
-						if collapseArchived(ctx, r.Store, r.Logger, "installation sync archived repo state update failed", existing) {
+					if !allowed {
+						return store.ErrConflict
+					}
+					existing, ok := existingByFullName[fullName]
+					if repoID > 0 && (!ok || existing.GitHubRepoID == nil || *existing.GitHubRepoID != repoID) {
+						existing, err = tx.Repositories().GetByGitHubRepoID(ctx, repoID)
+						if err != nil && !errors.Is(err, store.ErrNotFound) {
+							return err
+						}
+						ok = err == nil
+					}
+					if ok {
+						in.ID = existing.ID
+						if existing.SyncStatus != "" {
+							in.SyncStatus = existing.SyncStatus
+						}
+						if gr.Archived && existing.SyncStatus != store.SyncStatusArchived &&
+							collapseArchived(ctx, tx, r.Logger, "installation sync archived repo state update failed", existing) {
 							in.SyncStatus = store.SyncStatusArchived
 						}
+						if existing.IsArchived {
+							in.IsArchived = true
+						}
+					} else {
+						now := time.Now().UTC()
+						in.BaselineStartedAt = &now
 					}
-					// 本地归档标记不因清单数据抹掉：取消归档仅经 unarchived 事件或设置页操作。
-					if existing.IsArchived && !gr.Archived {
-						in.IsArchived = true
-					}
-					if _, err := r.Store.Repositories().Upsert(ctx, in); err != nil {
-						result.LastError = err.Error()
-						continue
-					}
-					result.Imported++
-					continue
+					_, err = tx.Repositories().Upsert(ctx, in)
+					return err
+				})
+				if errors.Is(err, store.ErrConflict) {
+					// The scope changed while GitHub was serving this page.
+					continue installationsLoop
 				}
-				// map 不命中 = 本地尚无该仓库：按新建入库。
-				now := time.Now().UTC()
-				in.BaselineStartedAt = &now
-				if _, err := r.Store.Repositories().Upsert(ctx, in); err != nil {
+				if err != nil {
 					result.LastError = err.Error()
 					continue
 				}

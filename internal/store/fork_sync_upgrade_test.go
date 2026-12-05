@@ -96,6 +96,17 @@ func testForkSyncUpgrade(t *testing.T, dialect, dsn string) {
 		VALUES (42, 1, CURRENT_TIMESTAMP)`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO repositories
+		(id, type, github_repo_id, owner, name, full_name, installation_id, created_at, updated_at)
+		VALUES ('orphaned-fork', 'github_installation', 42, 'former', 'fork', 'former/fork', 'deleted-local-id', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO webhook_deliveries
+		(id, delivery_id, event_type, status, payload, received_at)
+		VALUES ('historic-lifecycle', 'historic-lifecycle', 'installation_repositories', 'processed',
+		'{"installation":{"id":1,"account":{"id":10,"type":"Organization","login":"former"}},"repositories_added":[{"id":42,"full_name":"former/fork"}]}', CURRENT_TIMESTAMP)`); err != nil {
+		t.Fatal(err)
+	}
 	opened, err := Open(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -111,6 +122,19 @@ func testForkSyncUpgrade(t *testing.T, dialect, dsn string) {
 	state, err := opened.ForkSyncStates().Get(ctx, 42)
 	if err != nil || state.InstallationID != 1 || state.ContentsRead || state.ContentsWrite {
 		t.Fatalf("prior state returned %+v, %v", state, err)
+	}
+	preview, err := opened.Repositories().PreviewMonitorCleanup(ctx, 1, MonitorCleanupAll)
+	if err != nil || len(preview.Repositories) != 1 || preview.Repositories[0].ID != "orphaned-fork" {
+		t.Fatalf("legacy repository preview: %+v %v", preview, err)
+	}
+	if err := opened.Repositories().ApplyMonitorCleanup(ctx, 1, MonitorCleanupAll, preview.Confirmation); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := opened.Repositories().Get(ctx, "orphaned-fork"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("legacy monitoring repository remains: %v", err)
+	}
+	if _, err := opened.ForkSyncStates().Get(ctx, 42); err != nil {
+		t.Fatalf("legacy Fork Sync state lost: %v", err)
 	}
 	installation, err := opened.Installations().Upsert(ctx, GitHubInstallation{InstallationID: state.InstallationID})
 	if err != nil {

@@ -422,7 +422,7 @@ func (e *Engine) evaluatePrepared(ctx context.Context, prep preparedEvent, repoF
 			}
 			bodyJSON["mute_reason_code"] = "emergency_mute"
 			writeCtx, writeCancel := outboxPersistContext(ctx)
-			_, createErr := e.Store.Outbox().Create(writeCtx, store.NotificationOutbox{
+			_, createErr := enqueueMonitorOutbox(writeCtx, e.Store, ev, prep.Result.Repository, store.NotificationOutbox{
 				ID:               ulid.Make().String(),
 				ChannelID:        ch.ID,
 				EventID:          &ev.ID,
@@ -460,7 +460,7 @@ func (e *Engine) evaluatePrepared(ctx context.Context, prep preparedEvent, repoF
 			bodyJSON["chatops_actions"] = chatOpsActions
 		}
 		writeCtx, writeCancel := outboxPersistContext(ctx)
-		_, createErr := e.Store.Outbox().Create(writeCtx, store.NotificationOutbox{
+		_, createErr := enqueueMonitorOutbox(writeCtx, e.Store, ev, prep.Result.Repository, store.NotificationOutbox{
 			ID: ulid.Make().String(), ChannelID: ch.ID, EventID: &ev.ID,
 			IdempotencyKey: idem, Status: store.OutboxPending, NextAttemptAt: nextAttempt,
 			Title: title, BodyText: channelBody, HTMLURL: htmlURL, BodyJSON: bodyJSON,
@@ -905,13 +905,18 @@ func (e *Engine) issueAnalysis(ctx context.Context, ev *store.Event, repo string
 	if e.Store != nil && ev.RepositoryID != nil && ev.SubjectNumber != nil {
 		if wi, err := e.Store.WorkItems().GetByRepoNumber(parentCtx, *ev.RepositoryID, int(*ev.SubjectNumber)); err == nil && wi.ID != "" {
 			if raw, err := json.Marshal(res); err == nil {
-				if _, err := e.Store.Settings().Upsert(parentCtx, store.SystemSetting{
-					ID:        ulid.Make().String(),
-					Key:       "ai.issue_triage." + wi.ID,
-					ValueJSON: raw,
-					UpdatedAt: time.Now().UTC(),
-					UpdatedBy: "issue_triage",
-				}); err != nil && e.Logger != nil {
+				write := func(tx store.Store) error {
+					_, err := tx.Settings().Upsert(parentCtx, store.SystemSetting{
+						ID: ulid.Make().String(), Key: "ai.issue_triage." + wi.ID,
+						ValueJSON: raw, UpdatedAt: time.Now().UTC(), UpdatedBy: "issue_triage",
+					})
+					return err
+				}
+				current, err := monitorEventRepository(parentCtx, e.Store, ev, nil)
+				if err == nil && current != nil {
+					err = store.WithMonitorRepository(parentCtx, e.Store, *current, ev.CreatedAt, write)
+				}
+				if err != nil && !errors.Is(err, store.ErrConflict) && e.Logger != nil {
 					e.Logger.Warn("issue triage result persist failed",
 						"req_id", reqID, "event_id", ev.ID, "work_item_id", wi.ID,
 						"error_code", "issue_triage_persist_failed", "error", err.Error())

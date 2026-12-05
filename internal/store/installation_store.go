@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
@@ -9,6 +10,7 @@ import (
 	entclient "github.com/Silentely/Repo-Sentinel/internal/store/ent"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncstate"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/githubinstallation"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/systemsetting"
 )
 
 // RepositoryInMonitorScope checks the installation binding, including legacy numeric IDs.
@@ -69,7 +71,7 @@ func (s *installationStore) Upsert(ctx context.Context, in GitHubInstallation) (
 		in.CreatedAt = now
 	}
 	organization := strings.EqualFold(in.AccountType, "Organization")
-	monitor, fork := !organization || in.AccountID == 0, !organization || in.AccountID == 0
+	monitor, fork := !organization, !organization
 	tx, err := s.client.Tx(ctx)
 	if err != nil {
 		return GitHubInstallation{}, mapStoreError(err)
@@ -180,7 +182,12 @@ func (s *installationStore) List(ctx context.Context) ([]GitHubInstallation, err
 }
 
 func (s *installationStore) SetModuleScope(ctx context.Context, id int64, monitor, fork bool) error {
-	row, err := s.client.GitHubInstallation.Query().Where(githubinstallation.InstallationIDEQ(id)).Only(ctx)
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
+		return mapStoreError(err)
+	}
+	defer tx.Rollback()
+	row, err := tx.GitHubInstallation.Query().Where(githubinstallation.InstallationIDEQ(id)).Only(ctx)
 	if err != nil {
 		return mapStoreError(err)
 	}
@@ -188,12 +195,34 @@ func (s *installationStore) SetModuleScope(ctx context.Context, id int64, monito
 	if row.AccountID != 0 {
 		scope = githubinstallation.AccountIDEQ(row.AccountID)
 	}
-	_, err = s.client.GitHubInstallation.Update().Where(scope).
-		SetMonitorEnabled(monitor).SetForkSyncEnabled(fork).Save(ctx)
-	if err == nil {
-		s.invalidate()
+	if _, err := tx.GitHubInstallation.Update().Where(scope).
+		SetMonitorEnabled(monitor).SetForkSyncEnabled(fork).Save(ctx); err != nil {
+		return mapStoreError(err)
 	}
-	return mapStoreError(err)
+	if !monitor {
+		matches, err := tx.GitHubInstallation.Query().Where(scope).Select(githubinstallation.FieldInstallationID).All(ctx)
+		if err != nil {
+			return mapStoreError(err)
+		}
+		now := time.Now().UTC()
+		for _, match := range matches {
+			if err := writeMonitorFence(ctx, tx.Client(), match.InstallationID, now); err != nil {
+				return err
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return mapStoreError(err)
+	}
+	s.invalidate()
+	return nil
+}
+
+func writeMonitorFence(ctx context.Context, client *entclient.Client, id int64, when time.Time) error {
+	_, err := (&settingsStore{client: client}).Upsert(ctx, SystemSetting{
+		Key: monitorCleanupFenceKey(id), ValueJSON: json.RawMessage(`true`), UpdatedAt: when,
+	})
+	return err
 }
 
 func installationFromEntity(e *entclient.GitHubInstallation) GitHubInstallation {
@@ -206,3 +235,69 @@ func installationFromEntity(e *entclient.GitHubInstallation) GitHubInstallation 
 }
 
 // --- repositories ---
+
+// LockMonitorScope serializes a monitoring commit with installation scope changes.
+func (s *installationStore) LockMonitorScope(ctx context.Context, binding string, started time.Time) (bool, error) {
+	id, numeric := strconv.ParseInt(binding, 10, 64)
+	match := githubinstallation.IDEQ(binding)
+	if numeric == nil {
+		match = githubinstallation.InstallationIDEQ(id)
+	}
+	update := s.client.GitHubInstallation.Update().Where(match, githubinstallation.MonitorEnabledEQ(true),
+		githubinstallation.RevokedEQ(false), githubinstallation.SuspendedNEQ("true"))
+	count, err := update.SetMonitorEnabled(true).Save(ctx)
+	if err != nil || count == 0 || started.IsZero() {
+		return count > 0, mapStoreError(err)
+	}
+	if numeric != nil {
+		row, err := s.client.GitHubInstallation.Query().Where(match).Only(ctx)
+		if err != nil {
+			return false, mapStoreError(err)
+		}
+		id = row.InstallationID
+	}
+	fenced, err := s.client.SystemSetting.Query().Where(
+		systemsetting.KeyEQ(monitorCleanupFenceKey(id)),
+		systemsetting.UpdatedAtGTE(started.UTC()),
+	).Exist(ctx)
+	return !fenced, mapStoreError(err)
+}
+
+func monitorCleanupFenceKey(id int64) string {
+	return "monitor.cleanup.fence." + strconv.FormatInt(id, 10)
+}
+
+// MonitorScopeAt checks whether work queued at started still belongs to the
+// current monitoring scope. The persisted stop time survives re-enabling.
+func MonitorScopeAt(ctx context.Context, data Store, repo Repository, started time.Time) (bool, error) {
+	if repo.Type != RepositoryTypeInstallation {
+		return true, nil
+	}
+	if repo.InstallationID == nil {
+		return false, nil
+	}
+	raw := *repo.InstallationID
+	var in GitHubInstallation
+	var err error
+	if id, parseErr := strconv.ParseInt(raw, 10, 64); parseErr == nil {
+		in, err = data.Installations().GetByInstallationID(ctx, id)
+	} else {
+		in, err = data.Installations().Get(ctx, raw)
+	}
+	if err == ErrNotFound {
+		return false, nil
+	}
+	if err != nil || !in.AllowsMonitor() {
+		return false, err
+	}
+	var fence SystemSetting
+	err = data.WithTx(ctx, func(tx Store) error {
+		var err error
+		fence, err = tx.Settings().Get(ctx, monitorCleanupFenceKey(in.InstallationID))
+		return err
+	})
+	if err == ErrNotFound {
+		return true, nil
+	}
+	return err == nil && started.After(fence.UpdatedAt), err
+}

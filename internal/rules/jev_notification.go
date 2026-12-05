@@ -276,7 +276,7 @@ func suppressNotificationInTx(
 		"state_hash": stateHashHex,
 	})
 
-	return st.WithTx(ctx, func(tx store.Store) error {
+	write := func(tx store.Store) error {
 		// 1. 追加审计日志
 		audit := store.AuditLog{
 			ID:           ulid.Make().String(),
@@ -322,5 +322,13 @@ func suppressNotificationInTx(
 			}
 		}
 		return nil
-	})
+	}
+	repo, err := monitorEventRepository(ctx, st, ev, nil)
+	if err != nil {
+		return err
+	}
+	if repo != nil && repo.Type == store.RepositoryTypeInstallation && repo.InstallationID != nil {
+		return store.WithMonitorRepository(ctx, st, *repo, ev.CreatedAt, write)
+	}
+	return st.WithTx(ctx, write)
 }

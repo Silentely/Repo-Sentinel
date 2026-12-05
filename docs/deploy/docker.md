@@ -207,6 +207,12 @@ RepoSentinel **不走用户 OAuth 登录 GitHub**；认证是「App JWT → Inst
 
 收到 Webhook 只说明入站链路正常，不能证明主动调用 API 的权限齐全。出现 `graphql_permission_denied: Resource not accessible by integration` 时，优先核对目标仓库授权，以及 Pull requests、Contents、Checks、Commit statuses 的安装权限。
 
+#### 组织的模块作用域与历史安装
+
+只使用 Fork Sync 的组织可在管理台 **GitHub App** 中关闭 **仓库值守** 并开启 **上游同步**。GitHub 侧选择的仓库范围和权限仍然适用，建议仅授权需要同步的 Fork。新安装或重新安装的组织默认关闭值守。选择同步写入前，按使用指南核对 GitHub App 权限与 Fork Sync 策略。
+
+升级后，已卸载安装的普通值守数据可由管理员在 **GitHub App → 清理值守数据** 预览和处理。卸载期间仍可清理本地数据。执行永久删除前请先备份数据库。[组织历史值守数据治理](../guide/fork-sync.md#治理升级前导入的组织仓库)
+
 ### 4.6 Subscribe to events（勾选）
 
 | 事件 | 是否需要 |

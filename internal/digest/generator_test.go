@@ -383,7 +383,13 @@ func TestRunOnceDigestHonorsIgnoreBots(t *testing.T) {
 	seedDigestChannel(t, data, "ch-keep", false)
 	seedUTCSettings(t, data)
 
-	repoID := ulid.Make().String()
+	repo, err := data.Repositories().Upsert(t.Context(), store.Repository{
+		Type: store.RepositoryTypeExternal, FullName: "example/digest",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repoID := repo.ID
 	for _, ev := range []store.Event{
 		{ID: ulid.Make().String(), Source: "test", Kind: store.WorkItemKindPR, Action: "opened",
 			Title: "bot-bump", RepositoryID: &repoID, SenderIsBot: true,
@@ -404,6 +410,12 @@ func TestRunOnceDigestHonorsIgnoreBots(t *testing.T) {
 	items, _, err := data.Outbox().List(t.Context(), store.ListFilter{Page: 1, PerPage: 10})
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, item := range items {
+		scope, ok := item.BodyJSON["monitor_digest_repositories"].(map[string]any)
+		if !ok || len(scope) != 1 || scope[repoID] != "" {
+			t.Fatalf("report scope missing: %+v", item.BodyJSON)
+		}
 	}
 	byChannel := map[string]store.NotificationOutbox{}
 	for _, it := range items {
@@ -436,7 +448,13 @@ func TestRunOnceDigestSkipsAllBotReport(t *testing.T) {
 	seedDigestChannel(t, data, "ch-keep", false)
 	seedUTCSettings(t, data)
 
-	repoID := ulid.Make().String()
+	repo, err := data.Repositories().Upsert(t.Context(), store.Repository{
+		Type: store.RepositoryTypeExternal, FullName: "example/digest",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repoID := repo.ID
 	if _, err := data.Events().Create(t.Context(), store.Event{
 		ID: ulid.Make().String(), Source: "test", Kind: store.WorkItemKindPR, Action: "opened",
 		Title: "bot-only", RepositoryID: &repoID, SenderIsBot: true,

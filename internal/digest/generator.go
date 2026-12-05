@@ -67,6 +67,7 @@ type Generator struct {
 
 // RunOnce 每日摘要：到达管理员本地发送时刻且当日未发送时生成。
 func (g *Generator) RunOnce(ctx context.Context, now time.Time) error {
+	started := time.Now().UTC()
 	loc, ok := g.sendWindow(ctx, now)
 	if !ok {
 		return nil
@@ -87,7 +88,7 @@ func (g *Generator) RunOnce(ctx context.Context, now time.Time) error {
 	}
 
 	title := "📊 每日摘要 " + dateKey
-	return g.enqueue(ctx, settingLastDigest, "digest", dateKey, title, "过去 24 小时", now, events, map[string]any{
+	return g.enqueue(ctx, settingLastDigest, "digest", dateKey, title, "过去 24 小时", now, started, events, map[string]any{
 		"digest": true, "date": dateKey,
 	})
 }
@@ -95,6 +96,7 @@ func (g *Generator) RunOnce(ctx context.Context, now time.Time) error {
 // RunWeekly 每周报告：在配置的发送日到达发送时刻且本周未发送时生成。
 // 周期为发送日起的最近 7 天，幂等键按发送日日期稳定。
 func (g *Generator) RunWeekly(ctx context.Context, now time.Time) error {
+	started := time.Now().UTC()
 	if !store.SettingBool(ctx, g.Store.Settings(), settingWeeklyEnabled, false) {
 		return nil
 	}
@@ -123,7 +125,7 @@ func (g *Generator) RunWeekly(ctx context.Context, now time.Time) error {
 	}
 
 	title := "📊 每周报告 " + dateKey + " 起"
-	return g.enqueue(ctx, settingLastWeekly, "report|weekly", dateKey, title, "过去 7 天", now, events, map[string]any{
+	return g.enqueue(ctx, settingLastWeekly, "report|weekly", dateKey, title, "过去 7 天", now, started, events, map[string]any{
 		"report": "weekly", "period_start": dateKey,
 	})
 }
@@ -131,6 +133,7 @@ func (g *Generator) RunWeekly(ctx context.Context, now time.Time) error {
 // RunMonthly 每月报告：在配置的发送日到达发送时刻且当月未发送时生成。
 // 周期为滚动 30 天，幂等键按月稳定。
 func (g *Generator) RunMonthly(ctx context.Context, now time.Time) error {
+	started := time.Now().UTC()
 	if !store.SettingBool(ctx, g.Store.Settings(), settingMonthlyEnabled, false) {
 		return nil
 	}
@@ -157,7 +160,7 @@ func (g *Generator) RunMonthly(ctx context.Context, now time.Time) error {
 	}
 
 	title := "📊 每月报告 " + dateKey
-	return g.enqueue(ctx, settingLastMonthly, "report|monthly", dateKey, title, "过去 30 天", now, events, map[string]any{
+	return g.enqueue(ctx, settingLastMonthly, "report|monthly", dateKey, title, "过去 30 天", now, started, events, map[string]any{
 		"report": "monthly", "period": dateKey,
 	})
 }
@@ -210,12 +213,12 @@ func (g *Generator) filteredEvents(ctx context.Context, since time.Time, limit i
 // 日志留痕 AI 参与度：skipped（未启用/无事件）、used（AI 总结成功）、
 // fallback（AI 调用失败/输出为空/质量不达标，回退模板），配合 ai 层 ai request ok/failed 日志
 // （携带同一 req_id），可完整还原「有没有发起请求、AI 有没有参与、失败是网络还是上游问题」。
-func (g *Generator) reportBody(ctx context.Context, title string, events []store.Event, period string, now time.Time) (string, bool) {
+func (g *Generator) reportBody(ctx context.Context, title string, events []store.Event, period string, now time.Time, auditScope ...func(string) bool) (string, bool) {
 	events = g.enrichEventStates(ctx, events)
 	// 仓库名映射一次批量拉取，模板预览与 AI 总结共用，避免两处各自查询造成 N+1。
 	names := g.repoNames(ctx, events)
 	since := periodToSince(period, now)
-	jevSummary := g.collectJevSummary(ctx, since, events, names)
+	jevSummary := g.collectJevSummary(ctx, since, events, names, auditScope...)
 	jevSection := buildDigestJevSection(jevSummary)
 	template := buildReportBody(title, events, period, names, now, jevSection)
 	if g.AI == nil || !g.AI.IsDigestEnabled() || len(events) == 0 {
@@ -325,7 +328,7 @@ func (g *Generator) repoNames(ctx context.Context, events []store.Event) map[str
 func (g *Generator) enqueue(
 	ctx context.Context,
 	lastKey, prefix, dateKey, title, period string,
-	now time.Time,
+	now, started time.Time,
 	events []store.Event,
 	extraJSON map[string]any,
 ) error {
@@ -348,10 +351,12 @@ func (g *Generator) enqueue(
 	botFiltered := len(filteredEvents) != len(events)
 
 	var (
-		bodies = [2]string{}
-		counts = [2]int{}
-		aiUsed = [2]bool{}
-		ready  = [2]bool{}
+		bodies      = [2]string{}
+		counts      = [2]int{}
+		aiUsed      = [2]bool{}
+		ready       = [2]bool{}
+		scopes      = [2]map[string]string{}
+		scopeErrors = [2]error{}
 	)
 	bodyFor := func(variant int) (string, int, bool) {
 		if !ready[variant] {
@@ -359,7 +364,51 @@ func (g *Generator) enqueue(
 			if variant == 1 {
 				evs = filteredEvents
 			}
-			bodies[variant], aiUsed[variant] = g.reportBody(ctx, title, evs, period, now)
+			scope := make(map[string]string)
+			scopes[variant] = scope
+			add := func(repo store.Repository, err error) bool {
+				if !errors.Is(err, store.ErrNotFound) && err != nil {
+					scopeErrors[variant] = err
+				}
+				if err != nil {
+					return false
+				}
+				binding := ""
+				if repo.InstallationID != nil {
+					binding = *repo.InstallationID
+				}
+				scope[repo.ID] = binding
+				return true
+			}
+			for _, ev := range evs {
+				if ev.RepositoryID == nil {
+					continue
+				}
+				if _, exists := scope[*ev.RepositoryID]; !exists {
+					if !add(g.Store.Repositories().Get(ctx, *ev.RepositoryID)) {
+						if scopeErrors[variant] == nil {
+							scopeErrors[variant] = store.ErrConflict
+						}
+						break
+					}
+				}
+			}
+			if scopeErrors[variant] == nil {
+				bodies[variant], aiUsed[variant] = g.reportBody(ctx, title, evs, period, now, func(name string) bool {
+					repo, err := g.Store.Repositories().GetByFullName(ctx, name)
+					if err != nil {
+						return add(repo, err)
+					}
+					ok, err := store.MonitorScopeAt(ctx, g.Store, repo, started)
+					if err != nil || !ok {
+						if err != nil {
+							scopeErrors[variant] = err
+						}
+						return false
+					}
+					return add(repo, nil)
+				})
+			}
 			counts[variant] = len(evs)
 			ready[variant] = true
 		}
@@ -385,6 +434,17 @@ func (g *Generator) enqueue(
 			variant = 1
 		}
 		body, count, used := bodyFor(variant)
+		if errors.Is(scopeErrors[variant], store.ErrConflict) {
+			continue
+		}
+		if scopeErrors[variant] != nil {
+			return scopeErrors[variant]
+		}
+		if allowed, err := store.DigestScopeAt(ctx, g.Store, scopes[variant], started); err != nil {
+			return err
+		} else if !allowed {
+			continue
+		}
 		if variant == 1 && count == 0 {
 			// 报告内容全部是机器人动态：该渠道开启免打扰，跳过投递避免空报告。
 			if g.Logger != nil {
@@ -398,6 +458,8 @@ func (g *Generator) enqueue(
 		}
 		payload["count"] = count
 		payload["ai"] = used
+		payload["monitor_digest_repositories"] = scopes[variant]
+		payload["monitor_digest_started_at"] = started.Format(time.RFC3339Nano)
 		idem := prefix + "|" + ch.ID + "|" + dateKey
 		_, err := g.Store.Outbox().Create(ctx, store.NotificationOutbox{
 			ID: ulid.Make().String(), ChannelID: ch.ID, IdempotencyKey: idem,
@@ -752,7 +814,7 @@ func (g *Generator) resolveJevConfig(ctx context.Context) (enabled bool, mode, m
 	return false, "", "", "closed"
 }
 
-func (g *Generator) collectJevSummary(ctx context.Context, since time.Time, events []store.Event, names map[string]string) *JevExecutionSummary {
+func (g *Generator) collectJevSummary(ctx context.Context, since time.Time, events []store.Event, names map[string]string, auditScope ...func(string) bool) *JevExecutionSummary {
 	enabled, mode, model, circuitState := g.resolveJevConfig(ctx)
 	if !enabled {
 		return nil
@@ -825,13 +887,16 @@ func (g *Generator) collectJevSummary(ctx context.Context, since time.Time, even
 					break
 				}
 				if log.Action == "jev.notification.suppressed" {
+					var meta struct {
+						Repo  string `json:"repo"`
+						Title string `json:"title"`
+					}
+					_ = json.Unmarshal(log.MetadataJSON, &meta)
+					if len(auditScope) > 0 && (meta.Repo == "" || !auditScope[0](meta.Repo)) {
+						continue
+					}
 					sum.PeriodSuppressed++
 					if len(sum.SuppressedItems) < 5 {
-						var meta struct {
-							Repo  string `json:"repo"`
-							Title string `json:"title"`
-						}
-						_ = json.Unmarshal(log.MetadataJSON, &meta)
 						itemDesc := meta.Repo
 						if meta.Title != "" {
 							if itemDesc != "" {

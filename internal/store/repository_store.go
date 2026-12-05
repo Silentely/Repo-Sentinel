@@ -5,16 +5,8 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 	"fmt"
 	entclient "github.com/Silentely/Repo-Sentinel/internal/store/ent"
-	"github.com/Silentely/Repo-Sentinel/internal/store/ent/event"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/githubinstallation"
-	"github.com/Silentely/Repo-Sentinel/internal/store/ent/notificationoutbox"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/repository"
-	"github.com/Silentely/Repo-Sentinel/internal/store/ent/repostatsnapshot"
-	"github.com/Silentely/Repo-Sentinel/internal/store/ent/securityalert"
-	"github.com/Silentely/Repo-Sentinel/internal/store/ent/synccursor"
-	"github.com/Silentely/Repo-Sentinel/internal/store/ent/systemsetting"
-	"github.com/Silentely/Repo-Sentinel/internal/store/ent/workflowrun"
-	"github.com/Silentely/Repo-Sentinel/internal/store/ent/workitem"
 	"time"
 )
 
@@ -26,6 +18,7 @@ type repositoryStore struct {
 	// 须逐键失效，否则 5s TTL 内 Settings().Get 仍可能返回已删除的数据。nil 安全。
 	settingsCache        *settingsCache
 	onIDsInvalidate      func()
+	onScopeInvalidate    func()
 	onSettingsInvalidate func(string)
 }
 
@@ -259,26 +252,7 @@ func (s *repositoryStore) ListSyncCandidates(ctx context.Context, repoType strin
 			repository.IsArchivedEQ(false),
 			repository.SyncStatusNotIn(SyncStatusArchived, SyncStatusUnavailable),
 		)
-	if repoType == RepositoryTypeInstallation {
-		query.Where(func(repos *entsql.Selector) {
-			installations := entsql.Table(githubinstallation.Table)
-			bound := entsql.Select(installations.C(githubinstallation.FieldID)).
-				From(installations).
-				Where(entsql.And(
-					entsql.NEQ(installations.C(githubinstallation.FieldSuspended), "true"),
-					entsql.EQ(installations.C(githubinstallation.FieldRevoked), false),
-					entsql.EQ(installations.C(githubinstallation.FieldMonitorEnabled), true),
-					entsql.Or(
-						entsql.ColumnsEQ(installations.C(githubinstallation.FieldID), repos.C(repository.FieldInstallationID)),
-						entsql.P(func(b *entsql.Builder) {
-							b.WriteString("CAST(").Ident(installations.C(githubinstallation.FieldInstallationID)).
-								WriteString(" AS TEXT) = ").Ident(repos.C(repository.FieldInstallationID))
-						}),
-					),
-				))
-			repos.Where(entsql.Exists(bound))
-		})
-	}
+	query.Where(visibleMonitorRepository)
 	rows, err := query.
 		Order(repository.ByLastSyncedAt(entsql.OrderAsc(), entsql.OrderNullsFirst()), repository.ByID()).
 		Limit(limit).
@@ -315,52 +289,9 @@ func (s *repositoryStore) DeleteRepository(ctx context.Context, id string) error
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	eventIDs, err := tx.Event.Query().Where(event.RepositoryIDEQ(id)).IDs(ctx)
+	reviewKeys, err := deleteRepositoryData(ctx, tx, id)
 	if err != nil {
-		return mapStoreError(err)
-	}
-	if len(eventIDs) > 0 {
-		if _, err := tx.NotificationOutbox.Delete().
-			Where(notificationoutbox.EventIDIn(eventIDs...)).Exec(ctx); err != nil {
-			return mapStoreError(err)
-		}
-	}
-	if _, err := tx.Event.Delete().Where(event.RepositoryIDEQ(id)).Exec(ctx); err != nil {
-		return mapStoreError(err)
-	}
-	// 清理该仓库所有 WorkItem 关联的 PR 审查等系统设置
-	workItemIDs, err := tx.WorkItem.Query().Where(workitem.RepositoryIDEQ(id)).IDs(ctx)
-	if err != nil {
-		return mapStoreError(err)
-	}
-	var reviewKeys []string
-	if len(workItemIDs) > 0 {
-		reviewKeys = make([]string, 0, len(workItemIDs)*2)
-		for _, wid := range workItemIDs {
-			reviewKeys = append(reviewKeys, "ai.pr_review."+wid)
-			reviewKeys = append(reviewKeys, "ai.issue_triage."+wid)
-		}
-		if _, err := tx.SystemSetting.Delete().Where(systemsetting.KeyIn(reviewKeys...)).Exec(ctx); err != nil {
-			return mapStoreError(err)
-		}
-	}
-	if _, err := tx.WorkItem.Delete().Where(workitem.RepositoryIDEQ(id)).Exec(ctx); err != nil {
-		return mapStoreError(err)
-	}
-	if _, err := tx.WorkflowRun.Delete().Where(workflowrun.RepositoryIDEQ(id)).Exec(ctx); err != nil {
-		return mapStoreError(err)
-	}
-	if _, err := tx.SecurityAlert.Delete().Where(securityalert.RepositoryIDEQ(id)).Exec(ctx); err != nil {
-		return mapStoreError(err)
-	}
-	if _, err := tx.SyncCursor.Delete().Where(synccursor.RepositoryIDEQ(id)).Exec(ctx); err != nil {
-		return mapStoreError(err)
-	}
-	if _, err := tx.RepoStatSnapshot.Delete().Where(repostatsnapshot.RepositoryIDEQ(id)).Exec(ctx); err != nil {
-		return mapStoreError(err)
-	}
-	if err := tx.Repository.DeleteOneID(id).Exec(ctx); err != nil {
-		return mapStoreError(err)
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return mapStoreError(err)

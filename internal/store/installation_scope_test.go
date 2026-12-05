@@ -51,3 +51,13 @@ func TestOrganizationInstallationScopeAcrossReinstall(t *testing.T) {
 		t.Fatalf("late uninstall affected new authorization: %+v, %v", current, err)
 	}
 }
+
+func TestOrganizationWithMissingAccountIDStartsDisabled(t *testing.T) {
+	data := openTestStore(t)
+	installation, err := data.Installations().Upsert(t.Context(), store.GitHubInstallation{
+		InstallationID: 200, AccountType: "Organization",
+	})
+	if err != nil || installation.AllowsMonitor() || installation.AllowsForkSync() {
+		t.Fatalf("new organization defaults: %+v, %v", installation, err)
+	}
+}

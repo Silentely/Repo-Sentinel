@@ -357,7 +357,7 @@ export function SettingsPage() {
     [repoItems],
   );
   const baselineRepos = useMemo(
-    () => visibleRepos.filter((r) => r.sync_status === "baseline_sync"),
+    () => visibleRepos.filter((r) => r.monitor_enabled !== false && r.sync_status === "baseline_sync"),
     [visibleRepos],
   );
   // 行级忙碌与对账错误：只让当前操作的行转圈，失败时在对应区块内提示。

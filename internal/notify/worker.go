@@ -302,6 +302,9 @@ func (w *Worker) deliverChannelItems(ctx context.Context, channelID string, item
 			continue
 		}
 		channelType, effectiveChannelID, err := w.deliver(itemCtx, item, channelMap, secrets)
+		if errors.Is(err, errDeliveryClaimEnded) {
+			continue
+		}
 		if err != nil {
 			if w.Logger != nil {
 				w.Logger.Warn(
@@ -391,7 +394,7 @@ func (w *Worker) suppressDisabledMonitorOutbox(ctx context.Context, item store.N
 	if err != nil || allowed {
 		return false, err
 	}
-	const reason = "installation_monitor_scope_disabled"
+	const reason = store.MonitorScopeDisabledReason
 	if item.ClaimToken != nil {
 		_, err = w.Store.Outbox().MarkDeadWithToken(ctx, item.ID, *item.ClaimToken, reason)
 	} else {
@@ -405,6 +408,23 @@ func (w *Worker) deliveryInMonitorScope(ctx context.Context, item store.Notifica
 	if kind == store.ForkSyncKind {
 		return true, nil
 	}
+	if store.IsMonitorDigest(item.BodyJSON) {
+		values, ok := item.BodyJSON["monitor_digest_repositories"].(map[string]any)
+		raw, _ := item.BodyJSON["monitor_digest_started_at"].(string)
+		started, err := time.Parse(time.RFC3339Nano, raw)
+		if !ok || err != nil || started.After(item.CreatedAt) {
+			return false, nil
+		}
+		refs := make(map[string]string, len(values))
+		for id, value := range values {
+			binding, ok := value.(string)
+			if id == "" || !ok {
+				return false, nil
+			}
+			refs[id] = binding
+		}
+		return store.DigestScopeAt(ctx, w.Store, refs, started)
+	}
 	var repositoryID string
 	if item.EventID != nil {
 		event, err := w.Store.Events().Get(ctx, *item.EventID)
@@ -412,7 +432,7 @@ func (w *Worker) deliveryInMonitorScope(ctx context.Context, item store.Notifica
 			return false, err
 		}
 		if err == nil {
-			if event.Kind == store.ForkSyncKind {
+			if event.Kind == store.ForkSyncKind || (event.Kind == store.ReleaseKind && event.Source == "starred_releases" && event.RepositoryID == nil) {
 				return true, nil
 			}
 			if event.RepositoryID != nil {
@@ -454,10 +474,6 @@ func (w *Worker) deliveryInMonitorScope(ctx context.Context, item store.Notifica
 			return item.EventID == nil && !aggregate && !store.IsSubscribableKind(kind), nil
 		}
 		repo, err = w.Store.Repositories().GetByFullName(ctx, name)
-		// Starred-release tracking can target public repositories outside this App.
-		if errors.Is(err, store.ErrNotFound) && kind == store.ReleaseKind {
-			return true, nil
-		}
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		return false, nil
@@ -465,11 +481,17 @@ func (w *Worker) deliveryInMonitorScope(ctx context.Context, item store.Notifica
 	if err != nil {
 		return false, err
 	}
-	if repo.Type == store.RepositoryTypeInstallation && repo.InstallationID == nil {
+	if !item.CreatedAt.IsZero() && repo.CreatedAt.After(item.CreatedAt) {
 		return false, nil
 	}
-	return store.RepositoryInMonitorScope(ctx, w.Store.Installations(), repo), nil
+	if binding, _ := item.BodyJSON["monitor_installation_binding"].(string); binding != "" &&
+		(repo.InstallationID == nil || *repo.InstallationID != binding) {
+		return false, nil
+	}
+	return store.MonitorScopeAt(ctx, w.Store, repo, item.CreatedAt)
 }
+
+var errDeliveryClaimEnded = errors.New("notification delivery claim ended")
 
 // secrets 为本批内的渠道密钥明文缓存（channelID → 明文），命中时免于重复解密。
 func (w *Worker) deliver(ctx context.Context, item store.NotificationOutbox, channelMap map[string]store.NotificationChannel, secrets map[string]string) (string, string, error) {
@@ -517,6 +539,22 @@ func (w *Worker) deliver(ctx context.Context, item store.NotificationOutbox, cha
 	}
 	effectiveItem.Title = RedactSensitiveSecrets(effectiveItem.Title)
 	effectiveItem.BodyText = RedactSensitiveSecrets(effectiveItem.BodyText)
+	if item.ClaimToken != nil {
+		suppressed, err := w.suppressDisabledMonitorOutbox(ctx, item)
+		if err != nil {
+			return effectiveCh.ChannelType, effectiveCh.ID, err
+		}
+		if suppressed {
+			return effectiveCh.ChannelType, effectiveCh.ID, errDeliveryClaimEnded
+		}
+		active, err := w.Store.Outbox().HasActiveClaim(ctx, item.ID, *item.ClaimToken)
+		if err != nil {
+			return effectiveCh.ChannelType, effectiveCh.ID, err
+		}
+		if !active {
+			return effectiveCh.ChannelType, effectiveCh.ID, errDeliveryClaimEnded
+		}
+	}
 	switch effectiveCh.ChannelType {
 	case store.ChannelTelegram:
 		token, _ := effectiveItem.BodyJSON["chatops_token"].(string)

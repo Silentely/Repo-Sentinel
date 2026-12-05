@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Circle, Copy, ExternalLink, Rocket, Zap } from "lucide-react";
 
+import { MonitorCleanup } from "./monitor-cleanup";
 import { EmptyState } from "../../components/empty-state";
 import { ApiErrorAlert } from "../../components/error-alert";
 import { useAutoDismiss } from "../../lib/use-auto-dismiss";
@@ -434,6 +435,8 @@ export function GitHubPage() {
           );
         })()}
       </section>
+
+      <MonitorCleanup />
 
       <section className="onboarding-card channel-form" aria-labelledby="gh-external-title">
         <h2 id="gh-external-title">登记外部公开仓库</h2>

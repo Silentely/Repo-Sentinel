@@ -134,8 +134,8 @@ func setupReviewTestEnv(t *testing.T, prDiff string) (
 		ID:             instID,
 		InstallationID: 12345,
 		AccountLogin:   "acme",
-		AccountType:    "Organization",
-		TargetType:     "Organization",
+		AccountType:    "User",
+		TargetType:     "User",
 	})
 
 	repoRec, err := data.Repositories().GetByFullName(ctx, "acme/demo")

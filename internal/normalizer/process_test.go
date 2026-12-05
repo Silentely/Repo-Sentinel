@@ -638,6 +638,15 @@ func TestProcessInstallationRepositoriesAdded(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = data.Close() })
 
+	if _, err := data.Installations().Upsert(t.Context(), store.GitHubInstallation{
+		InstallationID: 42, AccountID: 420, AccountLogin: "acme", AccountType: "Organization",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := data.Installations().SetModuleScope(t.Context(), 42, true, false); err != nil {
+		t.Fatal(err)
+	}
+
 	payload, _ := json.Marshal(map[string]any{
 		"action": "added",
 		"installation": map[string]any{

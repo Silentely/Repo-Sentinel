@@ -222,7 +222,7 @@ func newReconcileFixture(t *testing.T) (store.Store, *fakeGitHub, store.Reposito
 
 	inst, err := data.Installations().Upsert(ctx, store.GitHubInstallation{
 		ID: ulid.Make().String(), InstallationID: 4242,
-		AccountLogin: "acme", AccountType: "Organization", TargetType: "Organization",
+		AccountLogin: "acme", AccountType: "User", TargetType: "User",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1168,6 +1168,12 @@ type workItemsFailingStore struct {
 }
 
 func (s workItemsFailingStore) WorkItems() store.WorkItemStore { return s.workItems }
+
+func (s workItemsFailingStore) WithTx(ctx context.Context, callback func(store.Store) error) error {
+	return s.Store.WithTx(ctx, func(tx store.Store) error {
+		return callback(workItemsFailingStore{Store: tx, workItems: s.workItems})
+	})
+}
 
 // 写入失败不得静默吞掉：必须标记仓库部分失败、记录 error_code 日志，
 // 且不推进 issues 游标（否则失败条目被 since 过滤永久跳过，下轮无从补齐）。

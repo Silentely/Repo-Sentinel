@@ -5,6 +5,7 @@ package webhooksvc
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -172,6 +173,14 @@ func (s *Service) Process(rowID, eventType, deliveryID, claimToken string, body 
 		forkSyncPR = forksync.IsSyncPROpened(processCtx, s.Store.Settings(), eventType, body)
 	}
 	proc := &normalizer.Processor{Store: s.Store, Logger: s.Logger, ForkSyncPullRequest: forkSyncPR}
+	if s.Store != nil {
+		row, err := s.Store.WebhookDeliveries().Get(processCtx, rowID)
+		if err != nil && processCtx.Err() == nil && !errors.Is(err, store.ErrNotFound) {
+			s.markFailed(rowID, deliveryID, eventType, "delivery_lookup_failed", claimToken)
+			return
+		}
+		proc.ReceivedAt = row.ReceivedAt
+	}
 	res, err := proc.Process(processCtx, eventType, deliveryID, body)
 	if err != nil {
 		s.markFailed(rowID, deliveryID, eventType, "normalize_failed", claimToken)

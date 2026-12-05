@@ -532,7 +532,7 @@ func (a *Aggregator) enqueueMerged(ctx context.Context, b *aggBucket) error {
 			}
 		}
 		writeCtx, writeCancel := outboxPersistContext(ctx)
-		_, err := a.Store.Outbox().Create(writeCtx, store.NotificationOutbox{
+		_, err := enqueueMonitorOutbox(writeCtx, a.Store, sub[0], nil, store.NotificationOutbox{
 			ID: ulid.Make().String(), ChannelID: ch.ID, EventID: &eventID,
 			AggregateKey: idScope + "|" + b.category, IdempotencyKey: idem,
 			Status: store.OutboxPending, NextAttemptAt: nextAttempt,
@@ -716,7 +716,7 @@ func (a *Aggregator) enqueueBurstSummary(
 			nextAttempt = resumeAt
 		}
 		writeCtx, writeCancel := outboxPersistContext(ctx)
-		_, err := a.Store.Outbox().Create(writeCtx, store.NotificationOutbox{
+		_, err := enqueueMonitorOutbox(writeCtx, a.Store, sample, nil, store.NotificationOutbox{
 			ID: ulid.Make().String(), ChannelID: ch.ID, EventID: &eid,
 			AggregateKey: idScope + "|burst", IdempotencyKey: idem,
 			Status: store.OutboxPending, NextAttemptAt: nextAttempt,

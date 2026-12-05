@@ -1144,8 +1144,12 @@ func TestTriggerWorkItemAIReviewQueued(t *testing.T) {
 	ctx := t.Context()
 	now := time.Now().UTC()
 
+	installation, err := fixture.store.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 1234, AccountType: "User"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	repo, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
-		ID: "repo-review-queued", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
+		ID: "repo-review-queued", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive, InstallationID: &installation.ID,
 		Owner: "acme", Name: "demo", FullName: "acme/demo",
 	})
 	if err != nil {
@@ -1229,8 +1233,12 @@ func TestTriggerWorkItemAIReviewForceOption(t *testing.T) {
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	ctx := t.Context()
 
+	installation, err := fixture.store.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 1234, AccountType: "User"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	repo, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
-		ID: "repo-review-force", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
+		ID: "repo-review-force", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive, InstallationID: &installation.ID,
 		Owner: "acme", Name: "demo", FullName: "acme/demo",
 	})
 	if err != nil {

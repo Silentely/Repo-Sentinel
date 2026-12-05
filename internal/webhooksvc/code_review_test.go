@@ -21,9 +21,24 @@ import (
 	"github.com/oklog/ulid/v2"
 )
 
+func seedReviewDemoRepo(t *testing.T, data store.Store) store.Repository {
+	t.Helper()
+	repo := seedActiveDemoRepo(t, data)
+	in, err := data.Installations().Upsert(t.Context(), store.GitHubInstallation{InstallationID: 1234, AccountType: "User"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.InstallationID = &in.ID
+	repo, err = data.Repositories().Upsert(t.Context(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return repo
+}
+
 func TestServiceAICodeReviewFlow(t *testing.T) {
 	data := openServiceStore(t)
-	seedActiveDemoRepo(t, data)
+	seedReviewDemoRepo(t, data)
 	ctx := t.Context()
 
 	var commentPosted atomic.Bool
@@ -130,7 +145,7 @@ func TestServiceAICodeReviewFlow(t *testing.T) {
 
 func TestServiceTriggerWorkItemReviewAndHighRiskAlert(t *testing.T) {
 	data := openServiceStore(t)
-	seedActiveDemoRepo(t, data)
+	seedReviewDemoRepo(t, data)
 	ctx := t.Context()
 
 	// 预先注册一个订阅 PR 的通道，以便接收高危警报
@@ -268,7 +283,7 @@ func TestServiceTriggerWorkItemReviewAndHighRiskAlert(t *testing.T) {
 
 func TestServiceTriggerWorkItemReviewQuietHoursDefersAlert(t *testing.T) {
 	data := openServiceStore(t)
-	seedActiveDemoRepo(t, data)
+	seedReviewDemoRepo(t, data)
 	ctx := t.Context()
 
 	// 免打扰时段取「当前时刻 ±1 小时」：无论是否跨午夜都必然覆盖当前时间。
@@ -377,7 +392,7 @@ func TestServiceTriggerWorkItemReviewQuietHoursDefersAlert(t *testing.T) {
 
 func TestServiceTriggerWorkItemReviewEdgeCases(t *testing.T) {
 	data := openServiceStore(t)
-	seedActiveDemoRepo(t, data)
+	seedReviewDemoRepo(t, data)
 	ctx := t.Context()
 
 	aiClient := &ai.Client{
@@ -479,7 +494,7 @@ func TestIsBotUser(t *testing.T) {
 
 func TestServiceAICodeReviewBotPR(t *testing.T) {
 	data := openServiceStore(t)
-	seedActiveDemoRepo(t, data)
+	seedReviewDemoRepo(t, data)
 	ctx := t.Context()
 
 	fakeServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -697,8 +712,8 @@ func TestServiceTriggerWorkItemReviewPrivateRepo(t *testing.T) {
 		ID:             instID,
 		InstallationID: ghInstallationID,
 		AccountLogin:   "acme",
-		AccountType:    "Organization",
-		TargetType:     "Organization",
+		AccountType:    "User",
+		TargetType:     "User",
 	})
 	if err != nil {
 		t.Fatalf("upsert installation: %v", err)
@@ -734,7 +749,7 @@ func TestServiceTriggerWorkItemReviewPrivateRepo(t *testing.T) {
 
 func TestServiceAICodeReviewDebounce(t *testing.T) {
 	data := openServiceStore(t)
-	seedActiveDemoRepo(t, data)
+	seedReviewDemoRepo(t, data)
 	ctx := t.Context()
 
 	var aiCallCount atomic.Int32
@@ -853,6 +868,23 @@ func TestServiceAICodeReviewDebounce(t *testing.T) {
 	// 最终入库的审查 head_sha 必须为最新的 commit-sha-2
 	if !strings.Contains(string(reviewSetting.ValueJSON), "commit-sha-2") {
 		t.Fatalf("expected review setting for latest commit-sha-2, got: %s", string(reviewSetting.ValueJSON))
+	}
+
+	// A third commit is queued, then monitoring is stopped and re-enabled
+	// before its debounce window expires.
+	svc.ReviewDebounceDelay = 500 * time.Millisecond
+	payload3 := strings.Replace(payload2, "commit-sha-2", "commit-sha-3", 1)
+	row3 := seedDelivery(t, data, "del-deb-3", "pull_request", []byte(payload3))
+	svc.Process(row3, "pull_request", "del-deb-3", "", []byte(payload3))
+	if err := data.Installations().SetModuleScope(ctx, 1234, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := data.Installations().SetModuleScope(ctx, 1234, true, true); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second)
+	if calls := aiCallCount.Load(); calls != 1 {
+		t.Fatalf("queued review crossed monitoring stop: %d AI calls", calls)
 	}
 }
 

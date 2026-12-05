@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -115,6 +116,19 @@ func (s *dryRunInstallationStore) Upsert(ctx context.Context, in store.GitHubIns
 }
 
 func (s *dryRunInstallationStore) Uninstall(context.Context, int64) error { return nil }
+
+func (s *dryRunInstallationStore) LockMonitorScope(ctx context.Context, binding string, _ time.Time) (bool, error) {
+	if s.InstallationStore == nil {
+		return false, nil
+	}
+	id, err := strconv.ParseInt(binding, 10, 64)
+	if err == nil {
+		installation, err := s.GetByInstallationID(ctx, id)
+		return err == nil && installation.AllowsMonitor(), nil
+	}
+	installation, err := s.Get(ctx, binding)
+	return err == nil && installation.AllowsMonitor(), nil
+}
 
 func (w *dryRunStoreWrapper) Installations() store.InstallationStore {
 	if w.Store == nil {

@@ -647,6 +647,9 @@ type RepositoryStore interface {
 	// 用于 GitHub 侧仓库已删除（webhook repository.deleted）时的本地数据清理；
 	// 仓库不存在时返回 ErrNotFound，调用方可按幂等语义忽略。
 	DeleteRepository(context.Context, string) error
+	MonitorCleanupTargets(context.Context) (MonitorCleanupTargets, error)
+	PreviewMonitorCleanup(context.Context, int64, MonitorCleanupMode) (MonitorCleanupPreview, error)
+	ApplyMonitorCleanup(context.Context, int64, MonitorCleanupMode, string) error
 }
 
 // RepositorySettings 仓库能力开关与归档设置。
@@ -663,6 +666,8 @@ type RepositorySettings struct {
 
 // InstallationStore GitHub App 安装。
 type InstallationStore interface {
+	// LockMonitorScope is used inside a transaction that persists ordinary monitoring results.
+	LockMonitorScope(context.Context, string, time.Time) (bool, error)
 	SetModuleScope(context.Context, int64, bool, bool) error
 	Uninstall(context.Context, int64) error
 	Upsert(context.Context, GitHubInstallation) (GitHubInstallation, error)
@@ -794,6 +799,7 @@ type ChannelStore interface {
 
 // OutboxStore 通知 Outbox。
 type OutboxStore interface {
+	HasActiveClaim(context.Context, string, string) (bool, error)
 	Create(context.Context, NotificationOutbox) (NotificationOutbox, error)
 	ClaimDue(context.Context, time.Time, time.Duration, int) ([]NotificationOutbox, error)
 	// MarkSent / MarkRetry / MarkDead 都带在途状态守卫，返回值指示是否真的推进了状态：

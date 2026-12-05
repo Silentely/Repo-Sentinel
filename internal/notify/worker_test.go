@@ -130,6 +130,21 @@ func TestDeliveryScopeAllowsForkSyncAndRejectsDisabledMonitor(t *testing.T) {
 	}); err != nil || !allowed {
 		t.Fatalf("scope blocked eventless Fork Sync notification: %v %v", allowed, err)
 	}
+	if err := data.Installations().SetModuleScope(ctx, 77, true, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range claimed {
+		if item.ID == "ordinary-outbox" {
+			if allowed, err := worker.deliveryInMonitorScope(ctx, item); err != nil || allowed {
+				t.Fatalf("re-enabled scope admitted stale outbox: %v %v", allowed, err)
+			}
+		}
+	}
+	if allowed, err := worker.deliveryInMonitorScope(ctx, store.NotificationOutbox{
+		BodyJSON: map[string]any{"kind": store.ReleaseKind, "repository": "org/missing"},
+	}); err != nil || allowed {
+		t.Fatalf("missing repository release admitted: %v %v", allowed, err)
+	}
 	ordinary, err := getOutbox("ordinary-outbox")
 	if err != nil {
 		t.Fatal(err)
@@ -1274,4 +1289,78 @@ func TestWorker_D1_ChatTypeTMAButtonDispatch(t *testing.T) {
 			t.Fatalf("群组会话按钮 url 期望 %s, got %v", expectedURL, foundActionBtn["url"])
 		}
 	})
+}
+
+func TestDigestDeliveryScope(t *testing.T) {
+	ctx := t.Context()
+	data := openWorkerTestStore(t)
+	inst, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 82, AccountType: "User"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := data.Repositories().Upsert(ctx, store.Repository{
+		Type: store.RepositoryTypeInstallation, FullName: "report/repo", InstallationID: &inst.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now().UTC()
+	worker := &Worker{Store: data}
+	item := store.NotificationOutbox{CreatedAt: started, BodyJSON: map[string]any{
+		"digest": true, "monitor_digest_started_at": started.Format(time.RFC3339Nano),
+		"monitor_digest_repositories": map[string]any{repo.ID: inst.ID},
+	}}
+	check := func(item store.NotificationOutbox, want bool) {
+		t.Helper()
+		if allowed, err := worker.deliveryInMonitorScope(ctx, item); err != nil || allowed != want {
+			t.Fatalf("report permitted = %v, want %v, err = %v", allowed, want, err)
+		}
+	}
+	check(item, true)
+	check(store.NotificationOutbox{BodyJSON: map[string]any{"report": "monthly"}}, false)
+	for _, enabled := range []bool{false, true} {
+		if err := data.Installations().SetModuleScope(ctx, inst.InstallationID, enabled, true); err != nil {
+			t.Fatal(err)
+		}
+		check(item, false)
+	}
+	ring := newWorkerKeyRing(t)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+	channel := seedWebhookChannel(t, data, ring, server.URL)
+	worker.KeyRing, worker.Client, worker.AAD = ring, server.Client(), "reposentinel:notify-secret:v1"
+
+	for _, id := range []string{"stale", "current", "legacy"} {
+		payload := map[string]any{"report": "weekly"}
+		if id != "legacy" {
+			snapshot := started
+			if id == "current" {
+				snapshot = time.Now().UTC()
+			}
+			payload["monitor_digest_started_at"] = snapshot.Format(time.RFC3339Nano)
+			payload["monitor_digest_repositories"] = map[string]string{repo.ID: inst.ID}
+		}
+		if _, err := data.Outbox().Create(ctx, store.NotificationOutbox{
+			ID: id, ChannelID: channel.ID, IdempotencyKey: id, BodyJSON: payload,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	worker.tick(ctx)
+	items, _, err := data.Outbox().List(ctx, store.ListFilter{ChannelIDs: []string{channel.ID}})
+	if err != nil || len(items) != 3 {
+		t.Fatalf("report outbox: %+v, %v", items, err)
+	}
+	for _, item := range items {
+		want := store.OutboxDead
+		if item.ID == "current" {
+			want = store.OutboxSent
+		}
+		if item.Status != want {
+			t.Fatalf("report %s: got %s want %s", item.ID, item.Status, want)
+		}
+	}
+
 }

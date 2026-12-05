@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	htmlpkg "html"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -80,11 +81,15 @@ func IsBotUser(login, userType string) bool {
 
 // maybeTriggerAICodeReview 检查是否满足 PR AI 审查触发条件（opened 或 synchronize），并异步执行审查与可选评论回写。
 func (s *Service) maybeTriggerAICodeReview(res normalizer.Result, body []byte) {
+	started := time.Now().UTC()
 	if s.AI == nil || !s.AI.IsCodeReviewEnabled() {
 		return
 	}
 	if res.Event == nil || res.Event.Kind != store.WorkItemKindPR {
 		return
+	}
+	if !res.Event.CreatedAt.IsZero() {
+		started = res.Event.CreatedAt
 	}
 
 	var payload ghPRPayload
@@ -136,9 +141,10 @@ func (s *Service) maybeTriggerAICodeReview(res normalizer.Result, body []byte) {
 	// 审查报告挂在 ai.pr_review.<workItemID> 上；工作项缺失时直接跳过，
 	// 避免白耗一次 AI 调用后结果无处落库。
 	lookupCtx, cancelLookup := context.WithTimeout(s.baseContext(), 5*time.Second)
-	itemID := s.lookupWorkItemID(lookupCtx, fullName, prNum)
+	repository, itemID := s.lookupReviewTarget(lookupCtx, fullName, prNum)
+	allowed, scopeErr := store.MonitorScopeAt(lookupCtx, s.Store, repository, started)
 	cancelLookup()
-	if itemID == "" {
+	if itemID == "" || scopeErr != nil || !allowed {
 		if s.Logger != nil {
 			s.Logger.Debug("ai code review skipped: work item not found", "repo", fullName, "pr", prNum)
 		}
@@ -175,6 +181,8 @@ func (s *Service) maybeTriggerAICodeReview(res normalizer.Result, body []byte) {
 		updatedBy:      "ai_code_review",
 		skipStored:     true,
 		isPrivate:      isPrivate,
+		startedAt:      started,
+		repository:     repository,
 	}
 
 	delay := s.ReviewDebounceDelay
@@ -191,19 +199,19 @@ func (s *Service) maybeTriggerAICodeReview(res normalizer.Result, body []byte) {
 }
 
 // lookupWorkItemID 解析 PR 工作项 ID（审查报告的挂载点）；仓库或工作项缺失时返回空串。
-func (s *Service) lookupWorkItemID(ctx context.Context, fullName string, prNum int) string {
+func (s *Service) lookupReviewTarget(ctx context.Context, fullName string, prNum int) (store.Repository, string) {
 	if s.Store == nil {
-		return ""
+		return store.Repository{}, ""
 	}
 	repoRec, err := s.Store.Repositories().GetByFullName(ctx, fullName)
 	if err != nil {
-		return ""
+		return store.Repository{}, ""
 	}
 	item, err := s.Store.WorkItems().GetByRepoNumber(ctx, repoRec.ID, prNum)
 	if err != nil {
-		return ""
+		return store.Repository{}, ""
 	}
-	return item.ID
+	return repoRec, item.ID
 }
 
 // baseContext 返回服务生命周期 context；未注入（测试直构）时回退 context.Background()。
@@ -233,6 +241,26 @@ type prReviewRequest struct {
 	skipStored      bool
 	forceDeepReview bool
 	isPrivate       bool
+	startedAt       time.Time
+	repository      store.Repository
+}
+
+func (s *Service) checkReviewScope(ctx context.Context, req prReviewRequest) error {
+	current, err := s.Store.Repositories().Get(ctx, req.repository.ID)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(current.InstallationID, req.repository.InstallationID) || current.Type != req.repository.Type {
+		return ErrReviewUnavailable
+	}
+	allowed, err := store.MonitorScopeAt(ctx, s.Store, current, req.startedAt)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return ErrReviewUnavailable
+	}
+	return nil
 }
 
 func (s *Service) evaluatePRGate(ctx context.Context, req prReviewRequest, diff string) (bool, string) {
@@ -309,6 +337,9 @@ func (s *Service) evaluatePRGate(ctx context.Context, req prReviewRequest, diff 
 // 由两条触发路径共用，避免双份实现随修 bug 漂移。返回 nil 结果表示幂等跳过；
 // 各步骤失败以包装错误返回，由调用方统一留痕。
 func (s *Service) runPRReview(ctx context.Context, req prReviewRequest) (*ai.CodeReviewResult, error) {
+	if err := s.checkReviewScope(ctx, req); err != nil {
+		return nil, err
+	}
 	if req.skipStored && s.reviewAlreadyStored(ctx, req.itemID, req.headSHA) {
 		return nil, nil
 	}
@@ -324,6 +355,9 @@ func (s *Service) runPRReview(ctx context.Context, req prReviewRequest) (*ai.Cod
 	}
 	if strings.TrimSpace(diff) == "" {
 		return nil, errPRDiffUnavailable
+	}
+	if err := s.checkReviewScope(ctx, req); err != nil {
+		return nil, err
 	}
 
 	// === Task 7: 级联门控与 Jev 咨询 ===
@@ -351,6 +385,9 @@ func (s *Service) runPRReview(ctx context.Context, req prReviewRequest) (*ai.Cod
 		return skipRes, nil
 	}
 
+	if err := s.checkReviewScope(ctx, req); err != nil {
+		return nil, err
+	}
 	reviewRes, err := s.AI.ReviewPR(ctx, req.fullName, req.title, req.author, diff)
 	if err != nil {
 		return nil, fmt.Errorf("ai review pr: %w", err)
@@ -381,7 +418,7 @@ func (s *Service) runPRReview(ctx context.Context, req prReviewRequest) (*ai.Cod
 	// 若存在高危安全风险或评分过低，联动 Outbox 发送多渠道安全预警。
 	if len(reviewRes.SecurityRisks) > 0 || reviewRes.Score < 60 {
 		if item, err := s.Store.WorkItems().Get(ctx, req.itemID); err == nil {
-			s.notifyHighRiskReview(ctx, req.fullName, req.prNum, &item, reviewRes)
+			s.notifyHighRiskReview(ctx, req.fullName, req.prNum, &item, reviewRes, req.startedAt)
 		}
 	}
 	return reviewRes, nil
@@ -433,17 +470,34 @@ func (s *Service) resolveInstallationToken(ctx context.Context, installationID i
 
 // persistPRReview 序列化并写入审查结果（ai.pr_review.<itemID>）。
 func (s *Service) persistPRReview(ctx context.Context, req prReviewRequest, res *ai.CodeReviewResult) error {
+	if !res.CommentedOnPR && s.reviewCommentedForHead(ctx, req.itemID, req.headSHA) {
+		res.CommentedOnPR = true
+	}
 	raw, err := json.Marshal(res)
 	if err != nil {
 		return fmt.Errorf("marshal review result: %w", err)
 	}
-	if _, err := s.Store.Settings().Upsert(ctx, store.SystemSetting{
-		ID:        ulid.Make().String(),
-		Key:       "ai.pr_review." + req.itemID,
-		ValueJSON: raw,
-		UpdatedAt: time.Now().UTC(),
-		UpdatedBy: req.updatedBy,
-	}); err != nil {
+	write := func(tx store.Store) error {
+		_, err := tx.Settings().Upsert(ctx, store.SystemSetting{
+			ID: ulid.Make().String(), Key: "ai.pr_review." + req.itemID, ValueJSON: raw,
+			UpdatedAt: time.Now().UTC(), UpdatedBy: req.updatedBy,
+		})
+		return err
+	}
+	if req.installationID > 0 {
+		repo, err := s.Store.Repositories().GetByFullName(ctx, req.fullName)
+		if err != nil {
+			return fmt.Errorf("reload review repository: %w", err)
+		}
+		installation, err := s.Store.Installations().GetByInstallationID(ctx, req.installationID)
+		if err != nil || repo.InstallationID == nil || (*repo.InstallationID != installation.ID &&
+			*repo.InstallationID != strconv.FormatInt(req.installationID, 10)) {
+			return ErrReviewUnavailable
+		}
+		if err := store.WithMonitorRepository(ctx, s.Store, repo, req.startedAt, write); err != nil {
+			return fmt.Errorf("persist review result: %w", err)
+		}
+	} else if err := write(s.Store); err != nil {
 		return fmt.Errorf("persist review result: %w", err)
 	}
 	if s.OnBroadcast != nil && req.itemID != "" {
@@ -475,6 +529,9 @@ func (s *Service) commentOnPR(ctx context.Context, req prReviewRequest, token st
 		return
 	}
 	commentMD := ai.FormatPRComment(res)
+	if err := s.checkReviewScope(ctx, req); err != nil {
+		return
+	}
 	if err := s.GitHub.CreateIssueComment(ctx, token, req.owner, req.repo, req.prNum, commentMD); err != nil {
 		if s.Logger != nil {
 			s.Logger.Warn("ai code review: comment on pr failed", "repo", req.fullName, "pr", req.prNum, "error", err)
@@ -532,6 +589,7 @@ func (s *Service) TriggerWorkItemReview(ctx context.Context, workItemID string) 
 
 // TriggerWorkItemReviewWithOptions 手动触发指定 PR 工作项的 AI 代码审查，支持传入选项（如 ForceDeepReview）。
 func (s *Service) TriggerWorkItemReviewWithOptions(ctx context.Context, workItemID string, opts ReviewOptions) (string, error) {
+	started := time.Now().UTC()
 	// 校验顺序：资源存在性（404）→ 目标可审查性（400）→ 能力开关（503）→ 依赖装配（503），
 	// 让调用方优先拿到最精确的资源/入参错误。
 	if s.Store == nil {
@@ -555,7 +613,7 @@ func (s *Service) TriggerWorkItemReviewWithOptions(ctx context.Context, workItem
 	if err != nil {
 		return "", fmt.Errorf("get repository: %w", err)
 	}
-	if !store.RepositoryInMonitorScope(ctx, s.Store.Installations(), repoRec) {
+	if allowed, err := store.MonitorScopeAt(ctx, s.Store, repoRec, started); err != nil || !allowed {
 		return "", fmt.Errorf("%w: installation monitor scope disabled", ErrReviewUnavailable)
 	}
 	owner, repo := repoRec.Owner, repoRec.Name
@@ -616,6 +674,8 @@ func (s *Service) TriggerWorkItemReviewWithOptions(ctx context.Context, workItem
 		updatedBy:       "manual_trigger",
 		forceDeepReview: opts.ForceDeepReview,
 		isPrivate:       repoRec.IsPrivate,
+		startedAt:       started,
+		repository:      repoRec,
 	})
 	return headSHA, nil
 }
@@ -669,8 +729,12 @@ func parseInstallationID(raw *string) int64 {
 	return id
 }
 
-func (s *Service) notifyHighRiskReview(ctx context.Context, repoFullName string, prNum int, item *store.WorkItem, res *ai.CodeReviewResult) {
+func (s *Service) notifyHighRiskReview(ctx context.Context, repoFullName string, prNum int, item *store.WorkItem, res *ai.CodeReviewResult, started time.Time) {
 	if s.Store == nil || res == nil || item == nil {
+		return
+	}
+	repo, err := s.Store.Repositories().Get(ctx, item.RepositoryID)
+	if err != nil {
 		return
 	}
 	channels, err := s.Store.Channels().List(ctx)
@@ -804,24 +868,28 @@ func (s *Service) notifyHighRiskReview(ctx context.Context, repoFullName string,
 			nextAttempt = resumeAt
 		}
 		idem := ch.ID + ":ai_review:" + item.ID + ":" + shaKey
-		if _, err := s.Store.Outbox().Create(ctx, store.NotificationOutbox{
-			ID:             ulid.Make().String(),
-			ChannelID:      ch.ID,
-			IdempotencyKey: idem,
-			Status:         store.OutboxPending,
-			NextAttemptAt:  nextAttempt,
-			Title:          title,
-			BodyText:       body,
-			HTMLURL:        htmlURL,
-			BodyJSON: map[string]any{
-				"work_item_id": item.ID,
-				"repository":   repoFullName,
-				"kind":         store.WorkItemKindPR,
-				"pr_number":    prNum,
-				"score":        res.Score,
-				"head_sha":     res.HeadSHA,
-			},
-			ParseMode: "HTML",
+		if err := store.WithMonitorRepository(ctx, s.Store, repo, started, func(tx store.Store) error {
+			_, err := tx.Outbox().Create(ctx, store.NotificationOutbox{
+				ID:             ulid.Make().String(),
+				ChannelID:      ch.ID,
+				IdempotencyKey: idem,
+				Status:         store.OutboxPending,
+				NextAttemptAt:  nextAttempt,
+				Title:          title,
+				BodyText:       body,
+				HTMLURL:        htmlURL,
+				BodyJSON: map[string]any{
+					"work_item_id":  item.ID,
+					"repository_id": repo.ID,
+					"repository":    repoFullName,
+					"kind":          store.WorkItemKindPR,
+					"pr_number":     prNum,
+					"score":         res.Score,
+					"head_sha":      res.HeadSHA,
+				},
+				ParseMode: "HTML",
+			})
+			return err
 		}); err != nil && !errors.Is(err, store.ErrConflict) && s.Logger != nil {
 			s.Logger.Warn("ai code review: create outbox alert failed", "repo", repoFullName, "pr", prNum, "channel", ch.ID, "error", err)
 		}

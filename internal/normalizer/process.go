@@ -24,6 +24,8 @@ type Processor struct {
 	Logger *slog.Logger
 	// ForkSyncPullRequest is set only for opening webhooks verified by the Fork Sync service.
 	ForkSyncPullRequest bool
+	// ReceivedAt prevents delayed ordinary deliveries from crossing a cleanup.
+	ReceivedAt time.Time
 }
 
 // Result 描述单次规范化结果。
@@ -220,30 +222,42 @@ func (p *Processor) Process(ctx context.Context, eventType, deliveryID string, p
 		return Result{}, fmt.Errorf("invalid payload: %w", err)
 	}
 
-	if env.Installation != nil && eventType != "installation" && eventType != "installation_repositories" && eventType != "repository" {
-		inst, err := p.Store.Installations().GetByInstallationID(ctx, env.Installation.ID)
-		if errors.Is(err, store.ErrNotFound) || (err == nil && !inst.AllowsMonitor()) {
-			return Result{SuppressNotify: true}, nil
-		}
-		if err != nil {
-			return Result{}, err
-		}
-	}
 	switch eventType {
 	case "installation", "installation_repositories":
-		if eventType == "installation_repositories" && env.Action == "removed" {
-			return p.processRepositoryScopeChange(ctx, func(tx *Processor) (Result, error) {
-				return tx.processInstallation(ctx, eventType, env, payload)
-			})
-		}
-		return p.processInstallation(ctx, eventType, env, payload)
+		// The installation upsert and any ordinary repository imports share the
+		// transaction so scope cleanup cannot interleave with those imports.
+		return p.processRepositoryScopeChange(ctx, func(tx *Processor) (Result, error) {
+			return tx.processInstallation(ctx, eventType, env, payload)
+		})
 	case "repository":
-		if env.Repository != nil && (env.Action == "archived" || (env.Repository.Disabled && env.Action != "deleted")) {
-			return p.processRepositoryScopeChange(ctx, func(tx *Processor) (Result, error) {
-				return tx.processRepositoryEvent(ctx, env)
-			})
+		if env.Installation == nil && (env.Repository == nil || (env.Action != "archived" && !env.Repository.Disabled)) {
+			return p.processRepositoryEvent(ctx, env)
 		}
-		return p.processRepositoryEvent(ctx, env)
+		return p.processRepositoryScopeChange(ctx, func(tx *Processor) (Result, error) {
+			if env.Installation != nil {
+				// Scope may be disabled, but the repository lifecycle still applies.
+				if _, err := tx.Store.Installations().LockMonitorScope(ctx, strconv.FormatInt(env.Installation.ID, 10), time.Time{}); err != nil {
+					return Result{}, err
+				}
+			}
+			return tx.processRepositoryEvent(ctx, env)
+		})
+	default:
+		if env.Installation == nil {
+			return p.processBusinessEvent(ctx, eventType, deliveryID, env)
+		}
+		return p.processRepositoryScopeChange(ctx, func(tx *Processor) (Result, error) {
+			allowed, err := tx.Store.Installations().LockMonitorScope(ctx, strconv.FormatInt(env.Installation.ID, 10), p.ReceivedAt)
+			if err != nil || !allowed {
+				return Result{SuppressNotify: true}, err
+			}
+			return tx.processBusinessEvent(ctx, eventType, deliveryID, env)
+		})
+	}
+}
+
+func (p *Processor) processBusinessEvent(ctx context.Context, eventType, deliveryID string, env envelope) (Result, error) {
+	switch eventType {
 	case "star":
 		return p.processStar(ctx, env, deliveryID)
 	case "watch":
@@ -335,9 +349,16 @@ func (p *Processor) processInstallation(ctx context.Context, eventType string, e
 	if err != nil {
 		return Result{}, err
 	}
+	allowMonitor := inst.AllowsMonitor()
+	if allowMonitor && !p.ReceivedAt.IsZero() {
+		allowMonitor, err = p.Store.Installations().LockMonitorScope(ctx, inst.ID, p.ReceivedAt)
+		if err != nil {
+			return Result{}, err
+		}
+	}
 	instID := inst.ID
 	var repo *store.Repository
-	if inst.AllowsMonitor() && env.Repository != nil {
+	if allowMonitor && env.Repository != nil {
 		r, err := p.ensureRepository(ctx, env.Repository, &instID)
 		if err != nil {
 			return Result{}, err
@@ -354,7 +375,7 @@ func (p *Processor) processInstallation(ctx context.Context, eventType string, e
 	_ = json.Unmarshal(payload, &extra)
 	seen := map[string]struct{}{}
 	upsertList := func(list []ghRepository) error {
-		if !inst.AllowsMonitor() {
+		if !allowMonitor {
 			return nil
 		}
 		for i := range list {
@@ -423,6 +444,12 @@ func (p *Processor) processRepositoryEvent(ctx context.Context, env envelope) (R
 			instID = &inst.ID
 		}
 		allowMonitor = err == nil && inst.AllowsMonitor()
+		if allowMonitor && !p.ReceivedAt.IsZero() {
+			allowMonitor, err = p.Store.Installations().LockMonitorScope(ctx, inst.ID, p.ReceivedAt)
+			if err != nil {
+				return Result{}, err
+			}
+		}
 	}
 	if env.Action == "archived" || env.Action == "deleted" || env.Action == "transferred" || env.Repository.Disabled {
 		var installationID int64

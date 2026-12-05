@@ -21,6 +21,15 @@ import (
 // HTMLURL 为虚拟字段（未建列）：写入时合并进 BodyJSON，读取时反解，存取统一走下面两个 helper。
 const outboxHTMLURLKey = "html_url"
 
+const MonitorScopeDisabledReason = "installation_monitor_scope_disabled"
+
+func (s *outboxStore) HasActiveClaim(ctx context.Context, id, token string) (bool, error) {
+	ok, err := s.client.NotificationOutbox.Query().Where(notificationoutbox.IDEQ(id),
+		notificationoutbox.ClaimTokenEQ(token), notificationoutbox.StatusEQ(OutboxSending),
+		notificationoutbox.LockedUntilGT(time.Now().UTC())).Exist(ctx)
+	return ok, mapStoreError(err)
+}
+
 func withOutboxHTMLURL(bodyJSON map[string]any, htmlURL string) map[string]any {
 	if htmlURL == "" {
 		return bodyJSON
@@ -336,6 +345,7 @@ func (s *outboxStore) DeleteTerminalOlderThan(ctx context.Context, cutoff time.T
 			Where(
 				notificationoutbox.StatusIn(OutboxSent, OutboxDead, OutboxCancelled, OutboxSuppressed),
 				notificationoutbox.CreatedAtLT(cutoffUTC),
+				notificationoutbox.Or(notificationoutbox.LockedUntilIsNil(), notificationoutbox.LockedUntilLTE(time.Now().UTC())),
 			).
 			Limit(retentionBatchSize).
 			Select(notificationoutbox.FieldID).
@@ -492,9 +502,12 @@ func (s *outboxStore) MarkSentWithToken(ctx context.Context, id, claimToken stri
 		Where(
 			notificationoutbox.IDEQ(id),
 			notificationoutbox.ClaimTokenEQ(claimToken),
-			notificationoutbox.StatusIn(OutboxPending, OutboxSending),
+			notificationoutbox.Or(notificationoutbox.StatusIn(OutboxPending, OutboxSending),
+				notificationoutbox.And(notificationoutbox.StatusEQ(OutboxCancelled),
+					notificationoutbox.SuppressedReasonEQ(MonitorScopeDisabledReason))),
 		).
 		SetStatus(OutboxSent).
+		SetSuppressedReason("").
 		ClearLockedUntil().
 		SetUpdatedAt(now).
 		Save(ctx)

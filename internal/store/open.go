@@ -347,6 +347,7 @@ func (s *storeImpl) Repositories() RepositoryStore {
 		idsCache:             s.repoIDsCache,
 		settingsCache:        s.settingsCache,
 		onIDsInvalidate:      s.invalidateRepoIDs,
+		onScopeInvalidate:    s.invalidateInstallationViews,
 		onSettingsInvalidate: s.invalidateSetting,
 	}
 }

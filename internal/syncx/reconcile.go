@@ -75,11 +75,13 @@ func (r *Reconciler) reconcileRepositoryInternal(ctx context.Context, repo store
 	if !repo.MonitorEnabled || repo.IsArchived {
 		return nil
 	}
+	started := time.Now().UTC()
 	token, err := r.resolveInstallationToken(ctx, repo)
 	if err != nil {
 		return err
 	}
 
+	ctx = context.WithValue(ctx, reconcileStarted{}, started)
 	isBaseline := repo.SyncStatus == store.SyncStatusBaseline
 	var since *time.Time
 	if !isBaseline {
@@ -185,6 +187,13 @@ func (r *Reconciler) resolveInstallationToken(ctx context.Context, repo store.Re
 }
 
 // syncStarSnapshot 采集 star 计数快照：独立于各资源同步，失败不阻断主流程（软失败）。
+type reconcileStarted struct{}
+
+func (r *Reconciler) monitorCommit(ctx context.Context, repo store.Repository, write func(store.Store) error) error {
+	started, _ := ctx.Value(reconcileStarted{}).(time.Time)
+	return store.WithMonitorRepository(ctx, r.Store, repo, started, write)
+}
+
 func (r *Reconciler) syncStarSnapshot(ctx context.Context, token string, repo store.Repository, features store.FeatureFlags) {
 	if !features.Stars || !repo.StarsEnabled {
 		return
@@ -199,9 +208,12 @@ func (r *Reconciler) syncStarSnapshot(ctx context.Context, token string, repo st
 	if meta.StargazersCount <= 0 {
 		return
 	}
-	if _, err := r.Store.RepoStatSnapshots().Upsert(ctx, store.RepoStatSnapshot{
-		RepositoryID: repo.ID, Metric: "stargazers", Value: meta.StargazersCount,
-		SampleDate: time.Now().UTC().Format("2006-01-02"),
+	if err := r.monitorCommit(ctx, repo, func(tx store.Store) error {
+		_, err := tx.RepoStatSnapshots().Upsert(ctx, store.RepoStatSnapshot{
+			RepositoryID: repo.ID, Metric: "stargazers", Value: meta.StargazersCount,
+			SampleDate: time.Now().UTC().Format("2006-01-02"),
+		})
+		return err
 	}); err != nil && r.Logger != nil {
 		r.Logger.Warn("star snapshot upsert failed", "repo", repo.FullName, "error_code", "star_snapshot_upsert_failed", "error", err.Error())
 	}
@@ -213,47 +225,39 @@ func (r *Reconciler) syncStarSnapshot(ctx context.Context, token string, repo st
 // 行已删除则放弃写回（不得复活），并以当前行的值为基准，避免用开轮前的旧快照
 // 覆盖掉并发写入的状态。
 func (r *Reconciler) finalizeSyncState(ctx context.Context, repo store.Repository, isBaseline, issuesSynced, softFailed bool) {
-	now := time.Now().UTC()
-	current, err := r.Store.Repositories().Get(ctx, repo.ID)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			// 仓库已被彻底删除（管理台 DELETE 或 repository.deleted）：不再写回，
-			// 否则 Upsert 的新建分支会以同一 ID 重建该行并让它重新进入活跃轮询。
-			if r.Logger != nil {
-				r.Logger.Debug("reconcile write-back skipped, repo deleted", "repo", repo.FullName)
-			}
-			return
+	errorCode := "repo_reload_failed"
+	err := r.monitorCommit(ctx, repo, func(tx store.Store) error {
+		now := time.Now().UTC()
+		current, err := tx.Repositories().Get(ctx, repo.ID)
+		if err != nil {
+			return err
 		}
-		if r.Logger != nil {
-			r.Logger.Warn("reconcile state reload failed", "repo", repo.FullName, "error_code", "repo_reload_failed", "error", err.Error())
+		errorCode = "repo_sync_write_failed"
+		current.LastSyncedAt = &now
+		current.LastSyncErrorCode = ""
+		if softFailed {
+			current.LastSyncErrorCode = "reconcile_partial"
+		}
+		if isBaseline && !softFailed && current.SyncStatus == store.SyncStatusBaseline {
+			current.SyncStatus = store.SyncStatusActive
+			current.BaselineFinishedAt = &now
+		}
+		if _, err := tx.Repositories().Upsert(ctx, current); err != nil {
+			return err
+		}
+		if issuesSynced {
+			_, err = tx.Cursors().Upsert(ctx, store.SyncCursor{
+				RepositoryID: repo.ID, Resource: "issues", CursorValue: now.Format(time.RFC3339),
+				LastSuccessAt: &now,
+			})
+		}
+		return err
+	})
+	if err != nil {
+		if r.Logger != nil && !errors.Is(err, store.ErrConflict) && !errors.Is(err, store.ErrNotFound) {
+			r.Logger.Warn("reconcile state write failed", "repo", repo.FullName, "error_code", errorCode, "error", err.Error())
 		}
 		return
-	}
-	current.LastSyncedAt = &now
-	// 部分失败不能静默抹平：记录痕迹供管理台提示权限不足。
-	current.LastSyncErrorCode = ""
-	if softFailed {
-		current.LastSyncErrorCode = "reconcile_partial"
-	}
-	// 基线放行只在本轮起始状态仍是 baseline 时生效：并发归档/删除后的当前状态不得被推进。
-	if isBaseline && !softFailed && current.SyncStatus == store.SyncStatusBaseline {
-		current.SyncStatus = store.SyncStatusActive
-		current.BaselineFinishedAt = &now
-	}
-	if _, err := r.Store.Repositories().Upsert(ctx, current); err != nil && r.Logger != nil {
-		// 状态推进失败会留下陈旧 sync_status，影响后续调度判断，必须留痕。
-		r.Logger.Warn("repo sync status advance failed", "repo", repo.FullName, "error_code", "repo_upsert_failed", "error", err.Error())
-	}
-	// issues 游标只在真正执行过 Issues 同步时推进：全局/仓库级开关全关时保留旧值，
-	// 重新开启后增量同步的 since 仍从上次成功位置回退 30 秒，可拉回关窗期内的变更。
-	if issuesSynced {
-		if _, err := r.Store.Cursors().Upsert(ctx, store.SyncCursor{
-			RepositoryID: repo.ID, Resource: "issues", CursorValue: now.Format(time.RFC3339),
-			LastSuccessAt: &now,
-		}); err != nil && r.Logger != nil {
-			// 游标推进失败会让下次对账重拉本轮数据（幂等键兜底），记录日志便于排查重复。
-			r.Logger.Warn("issues cursor advance failed", "repo", repo.FullName, "error_code", "cursor_upsert_failed", "error", err.Error())
-		}
 	}
 	if r.Logger != nil {
 		// 单仓对账成功留痕（Debug）：排查"某仓到底对账过没有"不必依赖调度成功日志。
@@ -387,7 +391,16 @@ func (r *Reconciler) syncIssues(ctx context.Context, token string, repo store.Re
 				}
 			}
 
-			saved, updated, err := r.Store.WorkItems().UpsertIfNewer(ctx, item, knownExisting)
+			var saved store.WorkItem
+			var updated bool
+			err := r.monitorCommit(ctx, repo, func(tx store.Store) error {
+				var err error
+				saved, updated, err = tx.WorkItems().UpsertIfNewer(ctx, item, knownExisting)
+				return err
+			})
+			if errors.Is(err, store.ErrConflict) {
+				return true, nil
+			}
 			if err != nil {
 				// 写入失败与"无变化/基线期"是两回事：合并处理会让工作项静默停留在旧状态，
 				// 无事件无通知且每轮重复发生，必须留痕并计入软失败。
@@ -408,13 +421,18 @@ func (r *Reconciler) syncIssues(ctx context.Context, token string, repo store.Re
 			}
 			num := int64(saved.Number)
 			src := saved.SourceUpdatedAt
-			created, err := r.Store.Events().Create(ctx, store.Event{
-				ID: ulid.Make().String(), Source: "reconcile", Kind: kind, Action: "updated",
-				RepositoryID: &repo.ID, SubjectNumber: &num, Title: saved.Title, Actor: saved.Author,
-				SenderIsBot: saved.AuthorIsBot,
-				OccurredAt:  saved.SourceUpdatedAt, SourceUpdatedAt: &src, HTMLURL: saved.HTMLURL,
-				SuppressNotification: false, DedupeFingerprint: fp, StateHash: hash,
-				PayloadSummary: map[string]any{"state": saved.State},
+			var created store.Event
+			err = r.monitorCommit(ctx, repo, func(tx store.Store) error {
+				var err error
+				created, err = tx.Events().Create(ctx, store.Event{
+					ID: ulid.Make().String(), Source: "reconcile", Kind: kind, Action: "updated",
+					RepositoryID: &repo.ID, SubjectNumber: &num, Title: saved.Title, Actor: saved.Author,
+					SenderIsBot: saved.AuthorIsBot,
+					OccurredAt:  saved.SourceUpdatedAt, SourceUpdatedAt: &src, HTMLURL: saved.HTMLURL,
+					SuppressNotification: false, DedupeFingerprint: fp, StateHash: hash,
+					PayloadSummary: map[string]any{"state": saved.State},
+				})
+				return err
 			})
 			if err != nil {
 				if r.Logger != nil {
@@ -626,7 +644,10 @@ func (r *Reconciler) syncWorkflows(ctx context.Context, token string, repo store
 				HeadSHA: run.HeadSHA, Status: run.Status, Conclusion: run.Conclusion, Actor: run.Actor.Login,
 				RunAttempt: run.RunAttempt, HTMLURL: run.HTMLURL, RunUpdatedAt: run.UpdatedAt, StateHash: hash,
 			}
-			if _, _, err := r.Store.WorkflowRuns().UpsertIfNewer(ctx, in); err != nil && r.Logger != nil {
+			if err := r.monitorCommit(ctx, repo, func(tx store.Store) error {
+				_, _, err := tx.WorkflowRuns().UpsertIfNewer(ctx, in)
+				return err
+			}); err != nil && r.Logger != nil {
 				// 运行落库失败会导致后续轮询重复拉取并重复产生事件，必须留痕。
 				r.Logger.Warn("workflow run upsert failed", "repo", repo.FullName, "run_id", run.ID, "error_code", "workflow_run_upsert_failed", "error", err.Error())
 			}
@@ -741,10 +762,13 @@ func (r *Reconciler) saveAlerts(ctx context.Context, repo store.Repository, kind
 			updated = a.CreatedAt
 		}
 		hash := normalizer.StateHash(kind, a.State, severity, rule, a.DismissedReason)
-		if _, _, err := r.Store.SecurityAlerts().UpsertIfNewer(ctx, store.SecurityAlert{
-			RepositoryID: repo.ID, AlertKind: kind, AlertNumber: a.Number, State: a.State,
-			Severity: severity, RuleOrDependency: rule, DismissedReason: a.DismissedReason,
-			HTMLURL: a.HTMLURL, SourceUpdatedAt: updated, StateHash: hash,
+		if err := r.monitorCommit(ctx, repo, func(tx store.Store) error {
+			_, _, err := tx.SecurityAlerts().UpsertIfNewer(ctx, store.SecurityAlert{
+				RepositoryID: repo.ID, AlertKind: kind, AlertNumber: a.Number, State: a.State,
+				Severity: severity, RuleOrDependency: rule, DismissedReason: a.DismissedReason,
+				HTMLURL: a.HTMLURL, SourceUpdatedAt: updated, StateHash: hash,
+			})
+			return err
 		}); err != nil && r.Logger != nil {
 			// 告警落库失败会导致下次对账重复拉取并重复产生事件，必须留痕。
 			r.Logger.Warn("security alert upsert failed", "repo", repo.FullName, "alert_number", a.Number, "kind", kind, "error_code", "alert_upsert_failed", "error", err.Error())
@@ -774,11 +798,16 @@ func (r *Reconciler) retireMissingAlerts(ctx context.Context, repo store.Reposit
 			continue
 		}
 		hash := normalizer.StateHash(kind, store.AlertStateWithdrawn, a.Severity, a.RuleOrDependency, "withdrawn_by_source")
-		if _, updated, err := r.Store.SecurityAlerts().UpsertIfNewer(ctx, store.SecurityAlert{
-			RepositoryID: repo.ID, AlertKind: kind, AlertNumber: a.AlertNumber,
-			State: store.AlertStateWithdrawn, Severity: a.Severity,
-			RuleOrDependency: a.RuleOrDependency, DismissedReason: "withdrawn_by_source",
-			HTMLURL: a.HTMLURL, SourceUpdatedAt: now, StateHash: hash,
+		var updated bool
+		if err := r.monitorCommit(ctx, repo, func(tx store.Store) error {
+			var err error
+			_, updated, err = tx.SecurityAlerts().UpsertIfNewer(ctx, store.SecurityAlert{
+				RepositoryID: repo.ID, AlertKind: kind, AlertNumber: a.AlertNumber,
+				State: store.AlertStateWithdrawn, Severity: a.Severity,
+				RuleOrDependency: a.RuleOrDependency, DismissedReason: "withdrawn_by_source",
+				HTMLURL: a.HTMLURL, SourceUpdatedAt: now, StateHash: hash,
+			})
+			return err
 		}); err != nil {
 			if r.Logger != nil {
 				r.Logger.Warn("security alert withdraw failed", "repo", repo.FullName, "alert_number", a.AlertNumber, "kind", kind, "error_code", "alert_withdraw_failed", "error", err.Error())
@@ -812,7 +841,10 @@ func (r *Reconciler) recordWithdrawnEvent(ctx context.Context, repo store.Reposi
 		},
 		SuppressNotification: true, DedupeFingerprint: fp, StateHash: hash,
 	}
-	if _, err := r.Store.Events().Create(ctx, ev); err != nil {
+	if err := r.monitorCommit(ctx, repo, func(tx store.Store) error {
+		_, err := tx.Events().Create(ctx, ev)
+		return err
+	}); err != nil {
 		if r.Logger != nil {
 			r.Logger.Warn("security alert withdraw event failed", "repo", repo.FullName, "alert_number", a.AlertNumber, "kind", kind, "error_code", "alert_withdraw_event_failed", "error", err.Error())
 		}
@@ -870,7 +902,9 @@ func (r *Reconciler) markUnavailableIfGone(ctx context.Context, repo store.Repos
 	if !errors.As(err, &stErr) || (stErr.StatusCode != http.StatusNotFound && stErr.StatusCode != http.StatusGone) {
 		return false
 	}
-	if uerr := r.Store.Repositories().UpdateSyncStatus(ctx, repo.ID, store.SyncStatusUnavailable); uerr != nil {
+	if uerr := r.monitorCommit(ctx, repo, func(tx store.Store) error {
+		return tx.Repositories().UpdateSyncStatus(ctx, repo.ID, store.SyncStatusUnavailable)
+	}); uerr != nil {
 		if r.Logger != nil {
 			r.Logger.Warn("mark repo unavailable failed", "repo", repo.FullName, "error_code", "repo_unavailable_mark_failed", "error", uerr.Error())
 		}

@@ -889,6 +889,34 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 				"responses":   map[string]any{"204": map[string]any{"description": "已保存"}},
 			},
 		},
+		"/api/v1/github/monitor-cleanup": map[string]any{
+			"get": map[string]any{
+				"summary":     "列出组织值守清理范围和归属未确认的历史仓库",
+				"operationId": "monitorCleanupTargets",
+				"security":    []any{authed},
+				"responses":   map[string]any{"200": jsonResponse("组织安装与未确认仓库", map[string]any{"type": "object"})},
+			},
+		},
+		"/api/v1/github/monitor-cleanup/{id}": map[string]any{
+			"post": map[string]any{
+				"summary":     "预览或执行组织值守数据清理",
+				"operationId": "monitorCleanup",
+				"security":    []any{authed},
+				"parameters":  []any{map[string]any{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "integer", "format": "int64"}}},
+				"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{
+					"type": "object", "required": []string{"mode"}, "properties": map[string]any{
+						"mode":                 map[string]any{"type": "string", "enum": []string{"stop", "baseline", "all"}},
+						"confirmation":         map[string]any{"type": "string", "description": "留空时仅预览"},
+						"confirm_installation": map[string]any{"type": "string", "description": "永久删除需输入安装 ID"},
+					},
+				}}}},
+				"responses": map[string]any{
+					"200": jsonResponse("清理预览", map[string]any{"type": "object"}),
+					"204": map[string]any{"description": "已提交"},
+					"409": map[string]any{"description": "范围已变化，请重新预览"},
+				},
+			},
+		},
 		"/api/v1/github/config": map[string]any{
 			"get": map[string]any{
 				"summary":     "GitHub 配置（掩码）",
