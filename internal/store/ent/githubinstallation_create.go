@@ -26,6 +26,62 @@ func (_c *GitHubInstallationCreate) SetInstallationID(v int64) *GitHubInstallati
 	return _c
 }
 
+// SetAccountID sets the "account_id" field.
+func (_c *GitHubInstallationCreate) SetAccountID(v int64) *GitHubInstallationCreate {
+	_c.mutation.SetAccountID(v)
+	return _c
+}
+
+// SetNillableAccountID sets the "account_id" field if the given value is not nil.
+func (_c *GitHubInstallationCreate) SetNillableAccountID(v *int64) *GitHubInstallationCreate {
+	if v != nil {
+		_c.SetAccountID(*v)
+	}
+	return _c
+}
+
+// SetMonitorEnabled sets the "monitor_enabled" field.
+func (_c *GitHubInstallationCreate) SetMonitorEnabled(v bool) *GitHubInstallationCreate {
+	_c.mutation.SetMonitorEnabled(v)
+	return _c
+}
+
+// SetNillableMonitorEnabled sets the "monitor_enabled" field if the given value is not nil.
+func (_c *GitHubInstallationCreate) SetNillableMonitorEnabled(v *bool) *GitHubInstallationCreate {
+	if v != nil {
+		_c.SetMonitorEnabled(*v)
+	}
+	return _c
+}
+
+// SetForkSyncEnabled sets the "fork_sync_enabled" field.
+func (_c *GitHubInstallationCreate) SetForkSyncEnabled(v bool) *GitHubInstallationCreate {
+	_c.mutation.SetForkSyncEnabled(v)
+	return _c
+}
+
+// SetNillableForkSyncEnabled sets the "fork_sync_enabled" field if the given value is not nil.
+func (_c *GitHubInstallationCreate) SetNillableForkSyncEnabled(v *bool) *GitHubInstallationCreate {
+	if v != nil {
+		_c.SetForkSyncEnabled(*v)
+	}
+	return _c
+}
+
+// SetRevoked sets the "revoked" field.
+func (_c *GitHubInstallationCreate) SetRevoked(v bool) *GitHubInstallationCreate {
+	_c.mutation.SetRevoked(v)
+	return _c
+}
+
+// SetNillableRevoked sets the "revoked" field if the given value is not nil.
+func (_c *GitHubInstallationCreate) SetNillableRevoked(v *bool) *GitHubInstallationCreate {
+	if v != nil {
+		_c.SetRevoked(*v)
+	}
+	return _c
+}
+
 // SetAccountLogin sets the "account_login" field.
 func (_c *GitHubInstallationCreate) SetAccountLogin(v string) *GitHubInstallationCreate {
 	_c.mutation.SetAccountLogin(v)
@@ -125,6 +181,22 @@ func (_c *GitHubInstallationCreate) ExecX(ctx context.Context) {
 
 // defaults sets the default values of the builder before save.
 func (_c *GitHubInstallationCreate) defaults() {
+	if _, ok := _c.mutation.AccountID(); !ok {
+		v := githubinstallation.DefaultAccountID
+		_c.mutation.SetAccountID(v)
+	}
+	if _, ok := _c.mutation.MonitorEnabled(); !ok {
+		v := githubinstallation.DefaultMonitorEnabled
+		_c.mutation.SetMonitorEnabled(v)
+	}
+	if _, ok := _c.mutation.ForkSyncEnabled(); !ok {
+		v := githubinstallation.DefaultForkSyncEnabled
+		_c.mutation.SetForkSyncEnabled(v)
+	}
+	if _, ok := _c.mutation.Revoked(); !ok {
+		v := githubinstallation.DefaultRevoked
+		_c.mutation.SetRevoked(v)
+	}
 	if _, ok := _c.mutation.TargetType(); !ok {
 		v := githubinstallation.DefaultTargetType
 		_c.mutation.SetTargetType(v)
@@ -139,6 +211,18 @@ func (_c *GitHubInstallationCreate) defaults() {
 func (_c *GitHubInstallationCreate) check() error {
 	if _, ok := _c.mutation.InstallationID(); !ok {
 		return &ValidationError{Name: "installation_id", err: errors.New(`ent: missing required field "GitHubInstallation.installation_id"`)}
+	}
+	if _, ok := _c.mutation.AccountID(); !ok {
+		return &ValidationError{Name: "account_id", err: errors.New(`ent: missing required field "GitHubInstallation.account_id"`)}
+	}
+	if _, ok := _c.mutation.MonitorEnabled(); !ok {
+		return &ValidationError{Name: "monitor_enabled", err: errors.New(`ent: missing required field "GitHubInstallation.monitor_enabled"`)}
+	}
+	if _, ok := _c.mutation.ForkSyncEnabled(); !ok {
+		return &ValidationError{Name: "fork_sync_enabled", err: errors.New(`ent: missing required field "GitHubInstallation.fork_sync_enabled"`)}
+	}
+	if _, ok := _c.mutation.Revoked(); !ok {
+		return &ValidationError{Name: "revoked", err: errors.New(`ent: missing required field "GitHubInstallation.revoked"`)}
 	}
 	if _, ok := _c.mutation.AccountLogin(); !ok {
 		return &ValidationError{Name: "account_login", err: errors.New(`ent: missing required field "GitHubInstallation.account_login"`)}
@@ -196,6 +280,22 @@ func (_c *GitHubInstallationCreate) createSpec() (*GitHubInstallation, *sqlgraph
 	if value, ok := _c.mutation.InstallationID(); ok {
 		_spec.SetField(githubinstallation.FieldInstallationID, field.TypeInt64, value)
 		_node.InstallationID = value
+	}
+	if value, ok := _c.mutation.AccountID(); ok {
+		_spec.SetField(githubinstallation.FieldAccountID, field.TypeInt64, value)
+		_node.AccountID = value
+	}
+	if value, ok := _c.mutation.MonitorEnabled(); ok {
+		_spec.SetField(githubinstallation.FieldMonitorEnabled, field.TypeBool, value)
+		_node.MonitorEnabled = value
+	}
+	if value, ok := _c.mutation.ForkSyncEnabled(); ok {
+		_spec.SetField(githubinstallation.FieldForkSyncEnabled, field.TypeBool, value)
+		_node.ForkSyncEnabled = value
+	}
+	if value, ok := _c.mutation.Revoked(); ok {
+		_spec.SetField(githubinstallation.FieldRevoked, field.TypeBool, value)
+		_node.Revoked = value
 	}
 	if value, ok := _c.mutation.AccountLogin(); ok {
 		_spec.SetField(githubinstallation.FieldAccountLogin, field.TypeString, value)

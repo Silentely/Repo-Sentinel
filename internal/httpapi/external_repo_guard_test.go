@@ -15,6 +15,7 @@ import (
 // 404 钉成 unavailable 而永久跳过，接口却返回 201 不报错。
 func TestAddExternalRepositoryRejectsExistingInstallationRepo(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
+	installationRef := seedHTTPInstallation(t, fixture.store)
 	fixture.bootstrapAdmin(t)
 	cookies := fixture.login(t, httpTestPassword)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
@@ -22,7 +23,8 @@ func TestAddExternalRepositoryRejectsExistingInstallationRepo(t *testing.T) {
 
 	seeded, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-inst-1", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "acme", Name: "payments", FullName: "acme/payments",
+		InstallationID: installationRef,
+		Owner:          "acme", Name: "payments", FullName: "acme/payments",
 		HTMLURL: "https://github.com/acme/payments", IsPrivate: true, DefaultBranch: "main",
 	})
 	if err != nil {

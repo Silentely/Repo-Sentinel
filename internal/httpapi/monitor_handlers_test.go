@@ -74,6 +74,7 @@ func TestActivateRepositoryWritesBaselineFinishedAt(t *testing.T) {
 
 func Test工作项忽略API需要认证与CSRF并支持列表筛选(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
+	installationRef := seedHTTPInstallation(t, fixture.store)
 	fixture.bootstrapAdmin(t)
 	cookies := fixture.login(t, httpTestPassword)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
@@ -82,7 +83,8 @@ func Test工作项忽略API需要认证与CSRF并支持列表筛选(t *testing.T
 
 	repo, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-http-1", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "acme", Name: "app", FullName: "acme/app",
+		InstallationID: installationRef,
+		Owner:          "acme", Name: "app", FullName: "acme/app",
 	})
 	if err != nil {
 		t.Fatalf("upsert repo: %v", err)
@@ -246,6 +248,7 @@ func Test系统设置保留天数校验与回读(t *testing.T) {
 
 func TestDashboard统计排除归档仓与已忽略项(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
+	installationRef := seedHTTPInstallation(t, fixture.store)
 	fixture.bootstrapAdmin(t)
 	cookies := fixture.login(t, httpTestPassword)
 	ctx := t.Context()
@@ -253,14 +256,16 @@ func TestDashboard统计排除归档仓与已忽略项(t *testing.T) {
 
 	active, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-dash-a", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "o", Name: "a", FullName: "o/a",
+		InstallationID: installationRef,
+		Owner:          "o", Name: "a", FullName: "o/a",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	archived, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-dash-b", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusArchived,
-		Owner: "o", Name: "b", FullName: "o/b", IsArchived: true,
+		InstallationID: installationRef,
+		Owner:          "o", Name: "b", FullName: "o/b", IsArchived: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1370,6 +1375,7 @@ func TestTriggerWorkItemAITriage(t *testing.T) {
 
 func TestListWorkItemsFiltersByAuthorAndIsBot(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
+	installationRef := seedHTTPInstallation(t, fixture.store)
 	fixture.bootstrapAdmin(t)
 	cookies := fixture.login(t, httpTestPassword)
 	ctx := t.Context()
@@ -1377,7 +1383,8 @@ func TestListWorkItemsFiltersByAuthorAndIsBot(t *testing.T) {
 
 	repo, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-author-filter-1", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "acme", Name: "app", FullName: "acme/app",
+		InstallationID: installationRef,
+		Owner:          "acme", Name: "app", FullName: "acme/app",
 	})
 	if err != nil {
 		t.Fatalf("upsert repo: %v", err)

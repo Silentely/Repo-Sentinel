@@ -368,6 +368,40 @@ func TestProcessRepositoryEventArchiveLinkage(t *testing.T) {
 	}
 }
 
+func TestRepositoryLifecycleStillAppliesWhenMonitorScopeDisabled(t *testing.T) {
+	data := openProcessStore(t)
+	installation, err := data.Installations().Upsert(t.Context(), store.GitHubInstallation{
+		InstallationID: 42, AccountID: 420, AccountLogin: "acme", AccountType: "Organization",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := data.Installations().SetModuleScope(t.Context(), 42, false, true); err != nil {
+		t.Fatal(err)
+	}
+	installationID := installation.ID
+	githubRepoID := int64(1001)
+	repo, err := data.Repositories().Upsert(t.Context(), store.Repository{
+		ID: "repo-lifecycle-disabled", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
+		Owner: "acme", Name: "demo", FullName: "acme/demo", InstallationID: &installationID, GitHubRepoID: &githubRepoID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"action":       "deleted",
+		"installation": map[string]any{"id": 42},
+		"repository":   map[string]any{"id": 1001, "name": "demo", "full_name": "acme/demo", "owner": map[string]any{"login": "acme"}},
+	})
+	result, err := (&normalizer.Processor{Store: data}).Process(t.Context(), "repository", "lifecycle-scope-off", payload)
+	if err != nil || !result.Updated {
+		t.Fatalf("delete lifecycle event was skipped with monitor scope disabled: result=%+v err=%v", result, err)
+	}
+	if _, err := data.Repositories().Get(t.Context(), repo.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("deleted repository remains after lifecycle event: err=%v", err)
+	}
+}
+
 // 合并事件必须持久化 Merged：StateHash 不含 merged，若沿用 UpsertIfNewer 会恒早退。
 func TestProcessPullRequestMergedPersistsFlag(t *testing.T) {
 	dbURL := "file:" + filepath.Join(t.TempDir(), "n.db")
@@ -969,6 +1003,15 @@ func TestProcessStarDuplicateLogsDebug(t *testing.T) {
 
 func TestProcessStarSameSecondDifferentUsers(t *testing.T) {
 	st := openProcessStore(t)
+	installation, err := st.Installations().Upsert(t.Context(), store.GitHubInstallation{InstallationID: 100, AccountType: "User"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Repositories().Upsert(t.Context(), store.Repository{
+		Type: store.RepositoryTypeInstallation, Owner: "o", Name: "r", FullName: "o/r", InstallationID: &installation.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	p := &normalizer.Processor{Store: st}
 	payloadA := starPayload("created", "alice", "2026-08-01T10:00:00Z", 42)
 	payloadB := starPayload("created", "bob", "2026-08-01T10:00:00Z", 43)
@@ -1233,6 +1276,15 @@ func TestProcessStarSnapshotFailureDegrades(t *testing.T) {
 // 事件级幂等——载荷无时间戳，指纹以 deliveryID 为幂等键；不同 delivery 仍各建事件。
 func TestProcessWatchReplayIdempotent(t *testing.T) {
 	st := openProcessStore(t)
+	installation, err := st.Installations().Upsert(t.Context(), store.GitHubInstallation{InstallationID: 100, AccountType: "User"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Repositories().Upsert(t.Context(), store.Repository{
+		Type: store.RepositoryTypeInstallation, Owner: "o", Name: "r", FullName: "o/r", InstallationID: &installation.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	p := &normalizer.Processor{Store: st}
 	payload := watchPayload("started", "carol")
 	ctx := context.Background()

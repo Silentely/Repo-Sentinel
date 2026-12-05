@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -125,12 +126,17 @@ func forkSyncPage[T any](w http.ResponseWriter, items []T, page store.PageResult
 func (s *server) listForkSyncRepositories(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	data := s.dependencies.Store
+	installationIDs, err := enabledForkSyncInstallations(ctx, data)
+	if err != nil {
+		s.writeMappedError(w, r, err)
+		return
+	}
 	config, err := forksync.LoadSettings(ctx, data.Settings())
 	if err != nil {
 		s.writeMappedError(w, r, err)
 		return
 	}
-	states, page, err := data.ForkSyncStates().List(ctx, forkSyncFilter(r))
+	states, page, err := data.ForkSyncStates().ListForInstallations(ctx, installationIDs, forkSyncFilter(r))
 	if err != nil {
 		s.writeMappedError(w, r, err)
 		return
@@ -167,8 +173,12 @@ func (s *server) putForkSyncPolicy(w http.ResponseWriter, r *http.Request) {
 	raw, _ := json.Marshal(input.RepositoryPolicy)
 	err := s.dependencies.Store.WithTx(r.Context(), func(tx store.Store) error {
 		for _, id := range input.RepositoryIDs {
-			if _, err := tx.ForkSyncStates().Get(r.Context(), id); err != nil {
+			state, err := tx.ForkSyncStates().Get(r.Context(), id)
+			if err != nil {
 				return err
+			}
+			if !installationAllowsForkSync(r.Context(), tx, state.InstallationID) {
+				return store.ErrNotFound
 			}
 			if _, err := tx.Settings().Upsert(r.Context(), store.SystemSetting{
 				Key: forksync.PolicyKey(id), ValueJSON: raw, UpdatedBy: session.AdminID,
@@ -288,14 +298,60 @@ func (s *server) writeQueuedForkSyncRun(w http.ResponseWriter, r *http.Request, 
 	}
 	data := s.dependencies.Store
 	session, _ := sessionFromContext(r.Context())
-	raw, _ := json.Marshal(input)
 	var run store.ForkSyncRun
 	err := data.WithTx(r.Context(), func(tx store.Store) error {
-		for _, id := range input.RepositoryIDs {
-			if _, err := tx.ForkSyncStates().Get(r.Context(), id); err != nil {
+		ctx := r.Context()
+		if trigger == "retry" {
+			settings, err := forksync.LoadSettings(ctx, tx.Settings())
+			if err != nil {
 				return err
 			}
+			eligible := make([]int64, 0, len(input.RepositoryIDs))
+			for _, id := range input.RepositoryIDs {
+				state, err := tx.ForkSyncStates().Get(ctx, id)
+				if errors.Is(err, store.ErrNotFound) {
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				if !state.Authorized || state.Disabled || state.Archived || state.ErrorCode == "github_http_404" {
+					continue
+				}
+				installation, err := tx.Installations().GetByInstallationID(ctx, state.InstallationID)
+				if errors.Is(err, store.ErrNotFound) {
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				if !installation.AllowsForkSync() {
+					continue
+				}
+				policy, err := forksync.LoadPolicy(ctx, tx.Settings(), settings, id)
+				if err != nil {
+					return err
+				}
+				if policy.Strategy != forksync.Disabled {
+					eligible = append(eligible, id)
+				}
+			}
+			if len(eligible) == 0 {
+				return store.ErrConflict
+			}
+			input.RepositoryIDs = eligible
+		} else {
+			for _, id := range input.RepositoryIDs {
+				state, err := tx.ForkSyncStates().Get(ctx, id)
+				if err != nil {
+					return err
+				}
+				if !installationAllowsForkSync(ctx, tx, state.InstallationID) {
+					return store.ErrNotFound
+				}
+			}
 		}
+		raw, _ := json.Marshal(input)
 		var err error
 		run, err = tx.ForkSyncRuns().Enqueue(r.Context(), store.ForkSyncRun{
 			Trigger: trigger, Mode: input.Mode, RequestedBy: session.AdminID, Config: raw,
@@ -354,7 +410,7 @@ func (s *server) retryForkSyncRun(w http.ResponseWriter, r *http.Request) {
 	input.Mode = run.Mode
 	input.RepositoryIDs = nil
 	for _, item := range *view.Items {
-		if (item.Status == "failed" || item.Status == "interrupted" || item.Status == "cancelled") &&
+		if item.ErrorCode != "github_http_404" && (item.Status == "failed" || item.Status == "interrupted" || item.Status == "cancelled") &&
 			(len(selected) == 0 || selected[item.GitHubRepoID]) {
 			input.RepositoryIDs = append(input.RepositoryIDs, item.GitHubRepoID)
 		}
@@ -368,9 +424,14 @@ func (s *server) retryForkSyncRun(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) getForkSyncOverview(w http.ResponseWriter, r *http.Request) {
 	counts := map[string]int{"total": 0, "current": 0, "behind": 0, "diverged": 0, "pending_pr": 0, "failed": 0}
+	installationIDs, err := enabledForkSyncInstallations(r.Context(), s.dependencies.Store)
+	if err != nil {
+		s.writeMappedError(w, r, err)
+		return
+	}
 	states := s.dependencies.Store.ForkSyncStates()
 	for page := 1; ; page++ {
-		rows, meta, err := states.List(r.Context(), store.ListFilter{Page: page, PerPage: 100})
+		rows, meta, err := states.ListForInstallations(r.Context(), installationIDs, store.ListFilter{Page: page, PerPage: 100})
 		if err != nil {
 			s.writeMappedError(w, r, err)
 			return
@@ -394,4 +455,43 @@ func (s *server) getForkSyncOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, counts)
+}
+
+func enabledForkSyncInstallations(ctx context.Context, data store.Store) ([]int64, error) {
+	installations, err := data.Installations().List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(installations))
+	for _, installation := range installations {
+		if installation.AllowsForkSync() {
+			ids = append(ids, installation.InstallationID)
+		}
+	}
+	return ids, nil
+}
+
+func enabledForkSyncRepositories(ctx context.Context, data store.Store) (map[int64]bool, error) {
+	installationIDs, err := enabledForkSyncInstallations(ctx, data)
+	if err != nil {
+		return nil, err
+	}
+	allowed := make(map[int64]bool)
+	for page := 1; ; page++ {
+		states, meta, err := data.ForkSyncStates().ListForInstallations(ctx, installationIDs, store.ListFilter{Page: page, PerPage: 100})
+		if err != nil {
+			return nil, err
+		}
+		for _, state := range states {
+			allowed[state.GitHubRepoID] = true
+		}
+		if len(states) == 0 || page*meta.PerPage >= meta.Total {
+			return allowed, nil
+		}
+	}
+}
+
+func installationAllowsForkSync(ctx context.Context, data store.Store, installationID int64) bool {
+	installation, err := data.Installations().GetByInstallationID(ctx, installationID)
+	return err == nil && installation.AllowsForkSync()
 }

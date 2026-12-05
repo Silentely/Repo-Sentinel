@@ -180,6 +180,11 @@ func (s *workItemStore) List(ctx context.Context, f ListFilter) ([]WorkItem, Pag
 	q := rc.WorkItem.Query()
 	if f.RepositoryID != "" {
 		q = q.Where(workitem.RepositoryIDEQ(f.RepositoryID))
+		if visible, err := rc.Repository.Query().Where(repository.IDEQ(f.RepositoryID), visibleMonitorRepository).Exist(ctx); err != nil {
+			return nil, PageResult{}, mapStoreError(err)
+		} else if !visible {
+			return nil, PageResult{Page: f.Page, PerPage: f.PerPage}, nil
+		}
 	} else if !f.IncludeArchivedRepos {
 		ids, err := activeRepositoryIDs(ctx, rc, s.idsCache)
 		if err != nil {

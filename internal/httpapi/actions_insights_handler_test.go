@@ -65,7 +65,8 @@ func TestActionsInsightsAnalyzesFullSampleWindow(t *testing.T) {
 	fixture.bootstrapAdmin(t)
 	ctx := t.Context()
 	if _, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
-		ID: "repo-insight-1", Owner: "acme", Name: "insight", FullName: "acme/insight",
+		InstallationID: seedHTTPInstallation(t, fixture.store),
+		ID:             "repo-insight-1", Owner: "acme", Name: "insight", FullName: "acme/insight",
 		Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
 	}); err != nil {
 		t.Fatalf("upsert repo: %v", err)
@@ -91,7 +92,8 @@ func TestActionsInsightsSampleWindowCappedAtLimit(t *testing.T) {
 	fixture.bootstrapAdmin(t)
 	ctx := t.Context()
 	if _, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
-		ID: "repo-insight-2", Owner: "acme", Name: "insight", FullName: "acme/insight",
+		InstallationID: seedHTTPInstallation(t, fixture.store),
+		ID:             "repo-insight-2", Owner: "acme", Name: "insight", FullName: "acme/insight",
 		Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
 	}); err != nil {
 		t.Fatalf("upsert repo: %v", err)
@@ -108,12 +110,14 @@ func TestActionsInsightsSampleWindowCappedAtLimit(t *testing.T) {
 // 否则跨仓库汇总会把某一仓库的失败率摊薄到全量上，误导排障优先级。
 func TestActionsInsightsScopedToRepository(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
+	installationRef := seedHTTPInstallation(t, fixture.store)
 	fixture.bootstrapAdmin(t)
 	ctx := t.Context()
 	for _, id := range []string{"repo-insight-a", "repo-insight-b"} {
 		if _, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
 			ID: id, Owner: "acme", Name: id, FullName: "acme/" + id,
 			Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
+			InstallationID: installationRef,
 		}); err != nil {
 			t.Fatalf("upsert repo %s: %v", id, err)
 		}

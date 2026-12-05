@@ -49,6 +49,19 @@ type cachedToken struct {
 	Permissions map[string]string
 }
 
+type InstallationAccount struct {
+	ID        int64  `json:"id"`
+	Login     string `json:"login"`
+	Type      string `json:"type"`
+	AvatarURL string `json:"avatar_url"`
+}
+
+type AppInstallation struct {
+	ID          int64               `json:"id"`
+	Account     InstallationAccount `json:"account"`
+	SuspendedAt *string             `json:"suspended_at"`
+}
+
 // tokenCall 代表一个在途的 installation token 获取；done 关闭后结果可用。
 type tokenCall struct {
 	done  chan struct{}
@@ -408,6 +421,28 @@ func (c *AppClient) ProbeRateLimit(ctx context.Context) (limit int, remaining in
 		return 0, 0, fmt.Errorf("github_probe_rate_limit: %w", err)
 	}
 	return res.Resources.Core.Limit, res.Resources.Core.Remaining, nil
+}
+
+func (c *AppClient) ListInstallations(ctx context.Context) ([]AppInstallation, error) {
+	if !c.Configured() {
+		return nil, ErrAppNotConfigured
+	}
+	jwt, err := c.AppJWT()
+	if err != nil {
+		return nil, err
+	}
+	installations := make([]AppInstallation, 0)
+	for page := 1; ; page++ {
+		var rows []AppInstallation
+		_, link, err := c.DoJSONPage(ctx, http.MethodGet, fmt.Sprintf("/app/installations?per_page=100&page=%d", page), jwt, &rows)
+		if err != nil {
+			return nil, fmt.Errorf("github_list_installations: %w", err)
+		}
+		installations = append(installations, rows...)
+		if !strings.Contains(link, `rel="next"`) {
+			return installations, nil
+		}
+	}
 }
 
 // DoJSON 使用 bearer token 请求 GitHub API。

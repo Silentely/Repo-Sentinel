@@ -469,10 +469,6 @@ func TestRepositoryRemovalWhileForkBatchIsRunning(t *testing.T) {
 	t.Run("known fork", func(t *testing.T) {
 		testRevocationWhileForkBatchIsRunning(t, "installation_repositories", payload, "unauthorized", true)
 	})
-	t.Run("state still bound to previous installation", func(t *testing.T) {
-		testRevocationWhileForkBatchIsRunning(t, "installation_repositories",
-			`{"action":"removed","installation":{"id":43},"repositories_removed":[{"id":2,"full_name":"fork/repo"}]}`, "unauthorized", true)
-	})
 	t.Run("first discovery", func(t *testing.T) {
 		testRevocationWhileForkBatchIsRunning(t, "installation_repositories", payload, "unauthorized", false)
 	})

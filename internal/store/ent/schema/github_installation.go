@@ -17,6 +17,10 @@ func (GitHubInstallation) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("id").Immutable(),
 		field.Int64("installation_id"),
+		field.Int64("account_id").Default(0),
+		field.Bool("monitor_enabled").Default(true),
+		field.Bool("fork_sync_enabled").Default(true),
+		field.Bool("revoked").Default(false),
 		field.String("account_login"),
 		field.String("account_type"),
 		field.String("target_type").Default(""),

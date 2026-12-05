@@ -306,6 +306,10 @@ var (
 	GithubInstallationsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString},
 		{Name: "installation_id", Type: field.TypeInt64},
+		{Name: "account_id", Type: field.TypeInt64, Default: 0},
+		{Name: "monitor_enabled", Type: field.TypeBool, Default: true},
+		{Name: "fork_sync_enabled", Type: field.TypeBool, Default: true},
+		{Name: "revoked", Type: field.TypeBool, Default: false},
 		{Name: "account_login", Type: field.TypeString},
 		{Name: "account_type", Type: field.TypeString},
 		{Name: "target_type", Type: field.TypeString, Default: ""},

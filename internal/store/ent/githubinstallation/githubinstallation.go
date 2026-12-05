@@ -13,6 +13,14 @@ const (
 	FieldID = "id"
 	// FieldInstallationID holds the string denoting the installation_id field in the database.
 	FieldInstallationID = "installation_id"
+	// FieldAccountID holds the string denoting the account_id field in the database.
+	FieldAccountID = "account_id"
+	// FieldMonitorEnabled holds the string denoting the monitor_enabled field in the database.
+	FieldMonitorEnabled = "monitor_enabled"
+	// FieldForkSyncEnabled holds the string denoting the fork_sync_enabled field in the database.
+	FieldForkSyncEnabled = "fork_sync_enabled"
+	// FieldRevoked holds the string denoting the revoked field in the database.
+	FieldRevoked = "revoked"
 	// FieldAccountLogin holds the string denoting the account_login field in the database.
 	FieldAccountLogin = "account_login"
 	// FieldAccountType holds the string denoting the account_type field in the database.
@@ -35,6 +43,10 @@ const (
 var Columns = []string{
 	FieldID,
 	FieldInstallationID,
+	FieldAccountID,
+	FieldMonitorEnabled,
+	FieldForkSyncEnabled,
+	FieldRevoked,
 	FieldAccountLogin,
 	FieldAccountType,
 	FieldTargetType,
@@ -55,6 +67,14 @@ func ValidColumn(column string) bool {
 }
 
 var (
+	// DefaultAccountID holds the default value on creation for the "account_id" field.
+	DefaultAccountID int64
+	// DefaultMonitorEnabled holds the default value on creation for the "monitor_enabled" field.
+	DefaultMonitorEnabled bool
+	// DefaultForkSyncEnabled holds the default value on creation for the "fork_sync_enabled" field.
+	DefaultForkSyncEnabled bool
+	// DefaultRevoked holds the default value on creation for the "revoked" field.
+	DefaultRevoked bool
 	// DefaultTargetType holds the default value on creation for the "target_type" field.
 	DefaultTargetType string
 	// DefaultSuspended holds the default value on creation for the "suspended" field.
@@ -72,6 +92,26 @@ func ByID(opts ...sql.OrderTermOption) OrderOption {
 // ByInstallationID orders the results by the installation_id field.
 func ByInstallationID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldInstallationID, opts...).ToFunc()
+}
+
+// ByAccountID orders the results by the account_id field.
+func ByAccountID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAccountID, opts...).ToFunc()
+}
+
+// ByMonitorEnabled orders the results by the monitor_enabled field.
+func ByMonitorEnabled(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldMonitorEnabled, opts...).ToFunc()
+}
+
+// ByForkSyncEnabled orders the results by the fork_sync_enabled field.
+func ByForkSyncEnabled(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldForkSyncEnabled, opts...).ToFunc()
+}
+
+// ByRevoked orders the results by the revoked field.
+func ByRevoked(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRevoked, opts...).ToFunc()
 }
 
 // ByAccountLogin orders the results by the account_login field.

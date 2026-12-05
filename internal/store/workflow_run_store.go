@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	entclient "github.com/Silentely/Repo-Sentinel/internal/store/ent"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/repository"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/workflowrun"
 	"time"
 )
@@ -156,6 +157,11 @@ func (s *workflowRunStore) List(ctx context.Context, f ListFilter) ([]WorkflowRu
 	q := rc.WorkflowRun.Query()
 	if f.RepositoryID != "" {
 		q = q.Where(workflowrun.RepositoryIDEQ(f.RepositoryID))
+		if visible, err := rc.Repository.Query().Where(repository.IDEQ(f.RepositoryID), visibleMonitorRepository).Exist(ctx); err != nil {
+			return nil, PageResult{}, mapStoreError(err)
+		} else if !visible {
+			return nil, PageResult{Page: f.Page, PerPage: f.PerPage}, nil
+		}
 	} else if !f.IncludeArchivedRepos {
 		ids, err := activeRepositoryIDs(ctx, rc, s.idsCache)
 		if err != nil {

@@ -84,6 +84,7 @@ func (s *storeImpl) Dashboard(ctx context.Context) (DashboardStats, error) {
 		Count      int
 	}
 	if err := rc.Repository.Query().
+		Where(visibleMonitorRepository).
 		GroupBy(repository.FieldSyncStatus).
 		Aggregate(func(sel *entsql.Selector) string { return entsql.Count("*") }).
 		Scan(ctx, &repoRows); err != nil {
@@ -106,6 +107,7 @@ func (s *storeImpl) Dashboard(ctx context.Context) (DashboardStats, error) {
 	// 活跃仓库新鲜度遥测：过滤 sync_status IN ('active', 'baseline_sync') AND is_archived = false
 	activeRepos, err := rc.Repository.Query().
 		Where(
+			visibleMonitorRepository,
 			repository.SyncStatusIn(SyncStatusActive, SyncStatusBaseline),
 			repository.IsArchivedEQ(false),
 		).

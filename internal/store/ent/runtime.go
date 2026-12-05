@@ -266,12 +266,28 @@ func init() {
 	forksyncstate.IDValidator = forksyncstateDescID.Validators[0].(func(int64) error)
 	githubinstallationFields := schema.GitHubInstallation{}.Fields()
 	_ = githubinstallationFields
+	// githubinstallationDescAccountID is the schema descriptor for account_id field.
+	githubinstallationDescAccountID := githubinstallationFields[2].Descriptor()
+	// githubinstallation.DefaultAccountID holds the default value on creation for the account_id field.
+	githubinstallation.DefaultAccountID = githubinstallationDescAccountID.Default.(int64)
+	// githubinstallationDescMonitorEnabled is the schema descriptor for monitor_enabled field.
+	githubinstallationDescMonitorEnabled := githubinstallationFields[3].Descriptor()
+	// githubinstallation.DefaultMonitorEnabled holds the default value on creation for the monitor_enabled field.
+	githubinstallation.DefaultMonitorEnabled = githubinstallationDescMonitorEnabled.Default.(bool)
+	// githubinstallationDescForkSyncEnabled is the schema descriptor for fork_sync_enabled field.
+	githubinstallationDescForkSyncEnabled := githubinstallationFields[4].Descriptor()
+	// githubinstallation.DefaultForkSyncEnabled holds the default value on creation for the fork_sync_enabled field.
+	githubinstallation.DefaultForkSyncEnabled = githubinstallationDescForkSyncEnabled.Default.(bool)
+	// githubinstallationDescRevoked is the schema descriptor for revoked field.
+	githubinstallationDescRevoked := githubinstallationFields[5].Descriptor()
+	// githubinstallation.DefaultRevoked holds the default value on creation for the revoked field.
+	githubinstallation.DefaultRevoked = githubinstallationDescRevoked.Default.(bool)
 	// githubinstallationDescTargetType is the schema descriptor for target_type field.
-	githubinstallationDescTargetType := githubinstallationFields[4].Descriptor()
+	githubinstallationDescTargetType := githubinstallationFields[8].Descriptor()
 	// githubinstallation.DefaultTargetType holds the default value on creation for the target_type field.
 	githubinstallation.DefaultTargetType = githubinstallationDescTargetType.Default.(string)
 	// githubinstallationDescSuspended is the schema descriptor for suspended field.
-	githubinstallationDescSuspended := githubinstallationFields[6].Descriptor()
+	githubinstallationDescSuspended := githubinstallationFields[10].Descriptor()
 	// githubinstallation.DefaultSuspended holds the default value on creation for the suspended field.
 	githubinstallation.DefaultSuspended = githubinstallationDescSuspended.Default.(string)
 	notificationchannelFields := schema.NotificationChannel{}.Fields()

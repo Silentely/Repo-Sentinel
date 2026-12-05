@@ -6,6 +6,7 @@ import (
 	"fmt"
 	entclient "github.com/Silentely/Repo-Sentinel/internal/store/ent"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/event"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/githubinstallation"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/notificationoutbox"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/repository"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/repostatsnapshot"
@@ -183,7 +184,7 @@ func (s *repositoryStore) GetByGitHubRepoID(ctx context.Context, githubID int64)
 
 func (s *repositoryStore) List(ctx context.Context, f ListFilter) ([]Repository, PageResult, error) {
 	f = NormalizeListFilter(f)
-	q := s.client.Repository.Query()
+	q := s.client.Repository.Query().Where(visibleMonitorRepository)
 	if f.Kind != "" {
 		q = q.Where(repository.TypeEQ(f.Kind))
 	}
@@ -209,13 +210,77 @@ func (s *repositoryStore) List(ctx context.Context, f ListFilter) ([]Repository,
 	return out, PageResult{Page: f.Page, PerPage: f.PerPage, Total: total}, nil
 }
 
+// visibleMonitorRepository requires a current, enabled binding for installation repositories.
+func visibleMonitorRepository(repos *entsql.Selector) {
+	installations := entsql.Table(githubinstallation.Table)
+	active := entsql.Select(installations.C(githubinstallation.FieldID)).From(installations).
+		Where(entsql.And(
+			entsql.Or(
+				entsql.ColumnsEQ(installations.C(githubinstallation.FieldID), repos.C(repository.FieldInstallationID)),
+				entsql.P(func(b *entsql.Builder) {
+					b.WriteString("CAST(").Ident(installations.C(githubinstallation.FieldInstallationID)).
+						WriteString(" AS TEXT) = ").Ident(repos.C(repository.FieldInstallationID))
+				}),
+			),
+			entsql.EQ(installations.C(githubinstallation.FieldRevoked), false),
+			entsql.NEQ(installations.C(githubinstallation.FieldSuspended), "true"),
+			entsql.EQ(installations.C(githubinstallation.FieldMonitorEnabled), true),
+		))
+	repos.Where(entsql.Or(
+		entsql.NEQ(repos.C(repository.FieldType), RepositoryTypeInstallation),
+		entsql.Exists(active),
+	))
+}
+
+// ConvergeArchived repairs historical archive flags outside the candidate limit.
+func (s *repositoryStore) ConvergeArchived(ctx context.Context, repoType string) error {
+	count, err := s.client.Repository.Update().Where(
+		repository.TypeEQ(repoType),
+		repository.IsArchivedEQ(true),
+		repository.SyncStatusNotIn(SyncStatusArchived, SyncStatusUnavailable),
+	).SetSyncStatus(SyncStatusArchived).
+		SetMonitorEnabled(false).SetIssuesEnabled(false).SetPrEnabled(false).
+		SetActionsEnabled(false).SetAlertsEnabled(false).SetStarsEnabled(false).
+		SetWatchesEnabled(false).SetUpdatedAt(time.Now().UTC()).Save(ctx)
+	if count > 0 {
+		s.invalidateIDs()
+	}
+	return mapStoreError(err)
+}
+
 func (s *repositoryStore) ListSyncCandidates(ctx context.Context, repoType string, limit int) ([]Repository, error) {
 	if limit <= 0 {
 		limit = 20
 	}
-	rows, err := s.client.Repository.Query().
-		Where(repository.TypeEQ(repoType)).
-		Order(repository.ByLastSyncedAt(entsql.OrderAsc(), entsql.OrderNullsFirst())).
+	query := s.client.Repository.Query().
+		Where(
+			repository.TypeEQ(repoType),
+			repository.MonitorEnabledEQ(true),
+			repository.IsArchivedEQ(false),
+			repository.SyncStatusNotIn(SyncStatusArchived, SyncStatusUnavailable),
+		)
+	if repoType == RepositoryTypeInstallation {
+		query.Where(func(repos *entsql.Selector) {
+			installations := entsql.Table(githubinstallation.Table)
+			bound := entsql.Select(installations.C(githubinstallation.FieldID)).
+				From(installations).
+				Where(entsql.And(
+					entsql.NEQ(installations.C(githubinstallation.FieldSuspended), "true"),
+					entsql.EQ(installations.C(githubinstallation.FieldRevoked), false),
+					entsql.EQ(installations.C(githubinstallation.FieldMonitorEnabled), true),
+					entsql.Or(
+						entsql.ColumnsEQ(installations.C(githubinstallation.FieldID), repos.C(repository.FieldInstallationID)),
+						entsql.P(func(b *entsql.Builder) {
+							b.WriteString("CAST(").Ident(installations.C(githubinstallation.FieldInstallationID)).
+								WriteString(" AS TEXT) = ").Ident(repos.C(repository.FieldInstallationID))
+						}),
+					),
+				))
+			repos.Where(entsql.Exists(bound))
+		})
+	}
+	rows, err := query.
+		Order(repository.ByLastSyncedAt(entsql.OrderAsc(), entsql.OrderNullsFirst()), repository.ByID()).
 		Limit(limit).
 		All(ctx)
 	if err != nil {

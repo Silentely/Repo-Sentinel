@@ -293,6 +293,14 @@ func (w *Worker) deliverChannelItems(ctx context.Context, channelID string, item
 		// 每次投递尝试注入 TraceID：与入库侧的 delivery_id 一起把「一次投递的完整链路」
 		// 串起来，失败与成功日志携带同一个 trace_id，跨渠道排障时可直接按 ID 过滤。
 		itemCtx, traceID := EnsureDeliveryTraceID(ctx)
+		suppressed, scopeErr := w.suppressDisabledMonitorOutbox(itemCtx, item)
+		if scopeErr != nil {
+			w.handleFailure(itemCtx, item, item.ChannelID, scopeErr)
+			continue
+		}
+		if suppressed {
+			continue
+		}
 		channelType, effectiveChannelID, err := w.deliver(itemCtx, item, channelMap, secrets)
 		if err != nil {
 			if w.Logger != nil {
@@ -376,6 +384,91 @@ func (w *Worker) deliverChannelItems(ctx context.Context, channelID string, item
 			w.OnStateChange(item.ID, "sent")
 		}
 	}
+}
+
+func (w *Worker) suppressDisabledMonitorOutbox(ctx context.Context, item store.NotificationOutbox) (bool, error) {
+	allowed, err := w.deliveryInMonitorScope(ctx, item)
+	if err != nil || allowed {
+		return false, err
+	}
+	const reason = "installation_monitor_scope_disabled"
+	if item.ClaimToken != nil {
+		_, err = w.Store.Outbox().MarkDeadWithToken(ctx, item.ID, *item.ClaimToken, reason)
+	} else {
+		_, err = w.Store.Outbox().MarkDead(ctx, item.ID, reason)
+	}
+	return true, err
+}
+
+func (w *Worker) deliveryInMonitorScope(ctx context.Context, item store.NotificationOutbox) (bool, error) {
+	kind, _ := item.BodyJSON["kind"].(string)
+	if kind == store.ForkSyncKind {
+		return true, nil
+	}
+	var repositoryID string
+	if item.EventID != nil {
+		event, err := w.Store.Events().Get(ctx, *item.EventID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return false, err
+		}
+		if err == nil {
+			if event.Kind == store.ForkSyncKind {
+				return true, nil
+			}
+			if event.RepositoryID != nil {
+				repositoryID = *event.RepositoryID
+			}
+		}
+	}
+	if repositoryID == "" {
+		repositoryID, _ = item.BodyJSON["repository_id"].(string)
+	}
+	if repositoryID == "" {
+		if id, _ := item.BodyJSON["work_item_id"].(string); id != "" {
+			work, err := w.Store.WorkItems().Get(ctx, id)
+			if errors.Is(err, store.ErrNotFound) {
+				return false, nil
+			}
+			if err != nil {
+				return false, err
+			}
+			repositoryID = work.RepositoryID
+		}
+	}
+	var repo store.Repository
+	var err error
+	if repositoryID != "" {
+		repo, err = w.Store.Repositories().Get(ctx, repositoryID)
+	} else {
+		name, _ := item.BodyJSON["repository"].(string)
+		if name == "" {
+			if link, parseErr := url.Parse(item.HTMLURL); parseErr == nil && strings.EqualFold(link.Hostname(), "github.com") {
+				parts := strings.Split(strings.Trim(link.Path, "/"), "/")
+				if len(parts) >= 2 {
+					name = strings.Join(parts[:2], "/")
+				}
+			}
+		}
+		if name == "" {
+			aggregate, _ := item.BodyJSON["aggregate"].(bool)
+			return item.EventID == nil && !aggregate && !store.IsSubscribableKind(kind), nil
+		}
+		repo, err = w.Store.Repositories().GetByFullName(ctx, name)
+		// Starred-release tracking can target public repositories outside this App.
+		if errors.Is(err, store.ErrNotFound) && kind == store.ReleaseKind {
+			return true, nil
+		}
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if repo.Type == store.RepositoryTypeInstallation && repo.InstallationID == nil {
+		return false, nil
+	}
+	return store.RepositoryInMonitorScope(ctx, w.Store.Installations(), repo), nil
 }
 
 // secrets 为本批内的渠道密钥明文缓存（channelID → 明文），命中时免于重复解密。

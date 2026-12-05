@@ -99,6 +99,7 @@ type ghInstallation struct {
 	ID        int64  `json:"id"`
 	Suspended string `json:"suspended"`
 	Account   struct {
+		ID    int64  `json:"id"`
 		Login string `json:"login"`
 		Type  string `json:"type"`
 	} `json:"account"`
@@ -219,6 +220,15 @@ func (p *Processor) Process(ctx context.Context, eventType, deliveryID string, p
 		return Result{}, fmt.Errorf("invalid payload: %w", err)
 	}
 
+	if env.Installation != nil && eventType != "installation" && eventType != "installation_repositories" && eventType != "repository" {
+		inst, err := p.Store.Installations().GetByInstallationID(ctx, env.Installation.ID)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && !inst.AllowsMonitor()) {
+			return Result{SuppressNotify: true}, nil
+		}
+		if err != nil {
+			return Result{}, err
+		}
+	}
 	switch eventType {
 	case "installation", "installation_repositories":
 		if eventType == "installation_repositories" && env.Action == "removed" {
@@ -312,18 +322,22 @@ func (p *Processor) processInstallation(ctx context.Context, eventType string, e
 	}
 	inst, err := p.Store.Installations().Upsert(ctx, store.GitHubInstallation{
 		InstallationID:  env.Installation.ID,
+		AccountID:       env.Installation.Account.ID,
 		AccountLogin:    env.Installation.Account.Login,
 		AccountType:     env.Installation.Account.Type,
 		TargetType:      env.Installation.Account.Type,
 		PermissionsJSON: map[string]any{},
 		Suspended:       suspended,
 	})
+	if errors.Is(err, store.ErrNotFound) {
+		return Result{SuppressNotify: true}, nil
+	}
 	if err != nil {
 		return Result{}, err
 	}
 	instID := inst.ID
 	var repo *store.Repository
-	if env.Repository != nil {
+	if inst.AllowsMonitor() && env.Repository != nil {
 		r, err := p.ensureRepository(ctx, env.Repository, &instID)
 		if err != nil {
 			return Result{}, err
@@ -340,6 +354,9 @@ func (p *Processor) processInstallation(ctx context.Context, eventType string, e
 	_ = json.Unmarshal(payload, &extra)
 	seen := map[string]struct{}{}
 	upsertList := func(list []ghRepository) error {
+		if !inst.AllowsMonitor() {
+			return nil
+		}
 		for i := range list {
 			name := strings.TrimSpace(list[i].FullName)
 			if name == "" {
@@ -399,13 +416,15 @@ func (p *Processor) processRepositoryEvent(ctx context.Context, env envelope) (R
 		return Result{}, fmt.Errorf("missing repository")
 	}
 	var instID *string
+	allowMonitor := true
 	if env.Installation != nil {
 		inst, err := p.Store.Installations().GetByInstallationID(ctx, env.Installation.ID)
 		if err == nil {
 			instID = &inst.ID
 		}
+		allowMonitor = err == nil && inst.AllowsMonitor()
 	}
-	if env.Action == "archived" || (env.Repository.Disabled && env.Action != "deleted") {
+	if env.Action == "archived" || env.Action == "deleted" || env.Action == "transferred" || env.Repository.Disabled {
 		var installationID int64
 		if env.Installation != nil {
 			installationID = env.Installation.ID
@@ -414,7 +433,21 @@ func (p *Processor) processRepositoryEvent(ctx context.Context, env envelope) (R
 			return Result{}, err
 		}
 	}
-	repo, err := p.ensureRepository(ctx, env.Repository, instID)
+	var repo store.Repository
+	var err error
+	if allowMonitor {
+		repo, err = p.ensureRepository(ctx, env.Repository, instID)
+	} else {
+		repo, err = p.Store.Repositories().GetByGitHubRepoID(ctx, env.Repository.ID)
+		if errors.Is(err, store.ErrNotFound) && env.Repository.FullName != "" {
+			repo, err = p.Store.Repositories().GetByFullName(ctx, env.Repository.FullName)
+		}
+		if errors.Is(err, store.ErrNotFound) || (err == nil && (instID == nil || repo.InstallationID == nil ||
+			(*repo.InstallationID != *instID && *repo.InstallationID != strconv.FormatInt(env.Installation.ID, 10)) ||
+			(repo.GitHubRepoID != nil && *repo.GitHubRepoID != env.Repository.ID))) {
+			return Result{SuppressNotify: true}, nil
+		}
+	}
 	if err != nil {
 		return Result{}, err
 	}

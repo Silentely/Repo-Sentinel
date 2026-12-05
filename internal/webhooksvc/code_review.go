@@ -462,6 +462,18 @@ func (s *Service) commentOnPR(ctx context.Context, req prReviewRequest, token st
 	if s.reviewCommentedForHead(ctx, req.itemID, req.headSHA) {
 		return
 	}
+	repo, err := s.Store.Repositories().GetByFullName(ctx, req.fullName)
+	if err != nil || !store.RepositoryInMonitorScope(ctx, s.Store.Installations(), repo) {
+		return
+	}
+	installation, err := s.Store.Installations().GetByInstallationID(ctx, req.installationID)
+	if err != nil || !installation.AllowsMonitor() {
+		return
+	}
+	if repo.InstallationID != nil && *repo.InstallationID != installation.ID &&
+		*repo.InstallationID != strconv.FormatInt(installation.InstallationID, 10) {
+		return
+	}
 	commentMD := ai.FormatPRComment(res)
 	if err := s.GitHub.CreateIssueComment(ctx, token, req.owner, req.repo, req.prNum, commentMD); err != nil {
 		if s.Logger != nil {
@@ -542,6 +554,9 @@ func (s *Service) TriggerWorkItemReviewWithOptions(ctx context.Context, workItem
 	repoRec, err := s.Store.Repositories().Get(ctx, item.RepositoryID)
 	if err != nil {
 		return "", fmt.Errorf("get repository: %w", err)
+	}
+	if !store.RepositoryInMonitorScope(ctx, s.Store.Installations(), repoRec) {
+		return "", fmt.Errorf("%w: installation monitor scope disabled", ErrReviewUnavailable)
 	}
 	owner, repo := repoRec.Owner, repoRec.Name
 	if owner == "" || repo == "" {
@@ -800,6 +815,7 @@ func (s *Service) notifyHighRiskReview(ctx context.Context, repoFullName string,
 			HTMLURL:        htmlURL,
 			BodyJSON: map[string]any{
 				"work_item_id": item.ID,
+				"repository":   repoFullName,
 				"kind":         store.WorkItemKindPR,
 				"pr_number":    prNum,
 				"score":        res.Score,

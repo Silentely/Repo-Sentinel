@@ -207,6 +207,17 @@ type httpTestFixture struct {
 	githubRuntime  *githubx.RuntimeConfig
 }
 
+func seedHTTPInstallation(t *testing.T, data store.Store) *string {
+	t.Helper()
+	installation, err := data.Installations().Upsert(t.Context(), store.GitHubInstallation{
+		InstallationID: 1909, AccountID: 909, AccountLogin: "fixture-user", AccountType: "User",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &installation.ID
+}
+
 func newHTTPTestFixture(t *testing.T, options httpTestOptions) *httpTestFixture {
 	t.Helper()
 	temporaryDir := t.TempDir()

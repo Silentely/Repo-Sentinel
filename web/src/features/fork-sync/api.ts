@@ -111,12 +111,31 @@ export interface Page<T> {
 const base = "/api/v1/fork-sync";
 export const forkQueryKey = ["fork-sync"] as const;
 
+export interface ForkInstallation {
+  id: string;
+  installation_id: number;
+  account_id: number;
+  account_login: string;
+  account_type: string;
+  monitor_enabled: boolean;
+  fork_sync_enabled: boolean;
+  avatar_url: string;
+  authorized: boolean;
+  authorization_status: string;
+  discovered_forks: number;
+  current_authorization: boolean;
+}
+
 export function getOverview(signal: AbortSignal) {
   return apiRequest<ForkOverview>(base + "/overview", { signal });
 }
 
 export function getSettings(signal: AbortSignal) {
   return apiRequest<ForkSettings>(base + "/settings", { signal });
+}
+
+export function getForkInstallations(signal: AbortSignal) {
+  return apiRequest<{ items: ForkInstallation[] }>("/api/v1/github/installations", { signal });
 }
 
 export function getRepositories(page: number, search: string, status: string, sort: string, signal: AbortSignal, pageSize = 20) {

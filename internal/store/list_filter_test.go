@@ -25,14 +25,70 @@ func openTestStore(t *testing.T) store.Store {
 	return s
 }
 
+func seedMonitorInstallation(t *testing.T, data store.Store) string {
+	t.Helper()
+	installation, err := data.Installations().Upsert(t.Context(), store.GitHubInstallation{
+		InstallationID: 909, AccountID: 1909, AccountLogin: "test-user", AccountType: "User",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return installation.ID
+}
+
+func TestInstallationRepositoryListRequiresEnabledInstallationBinding(t *testing.T) {
+	ctx := t.Context()
+	data := openTestStore(t)
+	installation, err := data.Installations().Upsert(ctx, store.GitHubInstallation{
+		InstallationID: 941, AccountID: 19, AccountLogin: "scope-org", AccountType: "Organization",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repoID := installation.ID
+	for _, input := range []store.Repository{
+		{ID: "bound-org", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive, Owner: "scope-org", Name: "bound", FullName: "scope-org/bound", InstallationID: &repoID},
+		{ID: "unbound-org", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive, Owner: "scope-org", Name: "unbound", FullName: "scope-org/unbound"},
+	} {
+		if _, err := data.Repositories().Upsert(ctx, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, _, err := data.Repositories().List(ctx, store.ListFilter{Page: 1, PerPage: 20})
+	if err != nil || len(list) != 0 {
+		t.Fatalf("new organization default scope must hide bound and unbound history, got %+v, %v", list, err)
+	}
+	if _, _, err := data.WorkItems().UpsertIfNewer(ctx, store.WorkItem{
+		ID: "scope-issue", RepositoryID: "bound-org", Kind: store.WorkItemKindIssue, Number: 1,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	filter := store.ListFilter{RepositoryID: "bound-org", IncludeArchivedRepos: true}
+	if _, page, err := data.WorkItems().List(ctx, filter); err != nil || page.Total != 0 {
+		t.Fatalf("direct repository filter bypassed scope: %+v (%v)", page, err)
+	}
+	if err := data.Installations().SetModuleScope(ctx, 941, true, false); err != nil {
+		t.Fatal(err)
+	}
+	list, _, err = data.Repositories().List(ctx, store.ListFilter{Page: 1, PerPage: 20})
+	if err != nil || len(list) != 1 || list[0].ID != "bound-org" {
+		t.Fatalf("enabled scope must show only bound repositories, got %+v, %v", list, err)
+	}
+	if _, page, err := data.WorkItems().List(ctx, filter); err != nil || page.Total != 1 {
+		t.Fatalf("enabled repository work items unavailable: %+v (%v)", page, err)
+	}
+}
+
 func TestListExcludesArchivedReposAndIgnoredItems(t *testing.T) {
 	ctx := context.Background()
 	data := openTestStore(t)
+	installationRef := seedMonitorInstallation(t, data)
 	now := time.Now().UTC()
 
 	active, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-active", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "o", Name: "active", FullName: "o/active", IsArchived: false,
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "active", FullName: "o/active", IsArchived: false,
 		MonitorEnabled: true, IssuesEnabled: true, PrEnabled: true, ActionsEnabled: true, AlertsEnabled: true,
 	})
 	if err != nil {
@@ -40,7 +96,8 @@ func TestListExcludesArchivedReposAndIgnoredItems(t *testing.T) {
 	}
 	archived, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-archived", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusArchived,
-		Owner: "o", Name: "archived", FullName: "o/archived", IsArchived: true,
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "archived", FullName: "o/archived", IsArchived: true,
 		MonitorEnabled: false, IssuesEnabled: false, PrEnabled: false, ActionsEnabled: false, AlertsEnabled: false,
 	})
 	if err != nil {
@@ -96,22 +153,24 @@ func TestListExcludesArchivedReposAndIgnoredItems(t *testing.T) {
 		t.Fatalf("dashboard open_pulls want 1 got %d", stats.OpenPulls)
 	}
 }
-
 func TestWorkflowRunListRespectsArchivedAndIgnored(t *testing.T) {
 	ctx := context.Background()
 	data := openTestStore(t)
+	installationRef := seedMonitorInstallation(t, data)
 	now := time.Now().UTC()
 
 	active, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-a", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "o", Name: "a", FullName: "o/a",
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "a", FullName: "o/a",
 	})
 	if err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
 	archived, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-b", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusArchived,
-		Owner: "o", Name: "b", FullName: "o/b", IsArchived: true,
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "b", FullName: "o/b", IsArchived: true,
 	})
 	if err != nil {
 		t.Fatalf("upsert archived: %v", err)
@@ -146,22 +205,24 @@ func TestWorkflowRunListRespectsArchivedAndIgnored(t *testing.T) {
 		t.Fatalf("CountFailed want 1 got %d", failed)
 	}
 }
-
 func TestSecurityAlertListRespectsArchivedAndIgnored(t *testing.T) {
 	ctx := context.Background()
 	data := openTestStore(t)
+	installationRef := seedMonitorInstallation(t, data)
 	now := time.Now().UTC()
 
 	active, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-sa", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "o", Name: "sa", FullName: "o/sa",
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "sa", FullName: "o/sa",
 	})
 	if err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
 	archived, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-sb", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusArchived,
-		Owner: "o", Name: "sb", FullName: "o/sb", IsArchived: true,
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "sb", FullName: "o/sb", IsArchived: true,
 	})
 	if err != nil {
 		t.Fatalf("upsert archived: %v", err)
@@ -206,7 +267,6 @@ func TestSecurityAlertListRespectsArchivedAndIgnored(t *testing.T) {
 		t.Fatalf("按归档仓 ID 筛选应返回 sa-3，got %+v", byArchived)
 	}
 }
-
 func TestListIncludeArchivedReposOptIn(t *testing.T) {
 	ctx := context.Background()
 	data := openTestStore(t)
@@ -249,18 +309,21 @@ func TestListIncludeArchivedReposOptIn(t *testing.T) {
 func TestEventListExcludesArchivedReposByDefault(t *testing.T) {
 	ctx := context.Background()
 	data := openTestStore(t)
+	installationRef := seedMonitorInstallation(t, data)
 	now := time.Now().UTC()
 
 	active, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-ev-a", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "o", Name: "ev-a", FullName: "o/ev-a",
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "ev-a", FullName: "o/ev-a",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	archived, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-ev-b", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusArchived,
-		Owner: "o", Name: "ev-b", FullName: "o/ev-b", IsArchived: true,
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "ev-b", FullName: "o/ev-b", IsArchived: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -305,18 +368,21 @@ func TestEventListExcludesArchivedReposByDefault(t *testing.T) {
 func TestEventListSinceExcludesArchivedAndSuppressed(t *testing.T) {
 	ctx := context.Background()
 	data := openTestStore(t)
+	installationRef := seedMonitorInstallation(t, data)
 	now := time.Now().UTC()
 
 	active, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-ls-a", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "o", Name: "ls-a", FullName: "o/ls-a",
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "ls-a", FullName: "o/ls-a",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	archived, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-ls-b", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusArchived,
-		Owner: "o", Name: "ls-b", FullName: "o/ls-b", IsArchived: true,
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "ls-b", FullName: "o/ls-b", IsArchived: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -340,7 +406,6 @@ func TestEventListSinceExcludesArchivedAndSuppressed(t *testing.T) {
 		t.Fatalf("ListSince 应只返回 ev-ls-1，got %v", got)
 	}
 }
-
 func TestOutboxListFiltersByChannelIDs(t *testing.T) {
 	ctx := context.Background()
 	data := openTestStore(t)
@@ -380,11 +445,13 @@ func TestOutboxListFiltersByChannelIDs(t *testing.T) {
 func TestWorkItemListFiltersPRReviewAndCheck(t *testing.T) {
 	ctx := context.Background()
 	data := openTestStore(t)
+	installationRef := seedMonitorInstallation(t, data)
 	now := time.Now().UTC()
 
 	repo, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-pr", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "o", Name: "pr", FullName: "o/pr",
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "pr", FullName: "o/pr",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -442,10 +509,14 @@ func TestWorkItemListFiltersPRReviewAndCheck(t *testing.T) {
 		t.Fatalf("review=pending 应返回 pr-3 与 pr-4，got total=%d items=%v", page.Total, reviewPending)
 	}
 }
-
 func TestListSyncCandidatesOrdersByLastSyncedAt(t *testing.T) {
 	ctx := context.Background()
 	data := openTestStore(t)
+
+	installation, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 42})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	older := time.Now().UTC().Add(-48 * time.Hour)
 	recent := time.Now().UTC()
@@ -453,7 +524,7 @@ func TestListSyncCandidatesOrdersByLastSyncedAt(t *testing.T) {
 		t.Helper()
 		if _, err := data.Repositories().Upsert(ctx, store.Repository{
 			ID: id, Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-			Owner: "o", Name: id, FullName: "o/" + id, LastSyncedAt: synced,
+			Owner: "o", Name: id, FullName: "o/" + id, LastSyncedAt: synced, InstallationID: &installation.ID,
 		}); err != nil {
 			t.Fatalf("upsert %s: %v", id, err)
 		}
@@ -490,11 +561,13 @@ func TestListSyncCandidatesOrdersByLastSyncedAt(t *testing.T) {
 func TestListTieBreakStableAcrossPages(t *testing.T) {
 	ctx := context.Background()
 	data := openTestStore(t)
+	installationRef := seedMonitorInstallation(t, data)
 	now := time.Now().UTC().Truncate(time.Second)
 
 	repo, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-tie", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "o", Name: "tie", FullName: "o/tie", IsArchived: false,
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "tie", FullName: "o/tie", IsArchived: false,
 		MonitorEnabled: true, IssuesEnabled: true, PrEnabled: true, ActionsEnabled: true, AlertsEnabled: true,
 	})
 	if err != nil {
@@ -533,7 +606,6 @@ func TestListTieBreakStableAcrossPages(t *testing.T) {
 		}
 	}
 }
-
 func TestNormalizeListFilterClampsPageAndPerPage(t *testing.T) {
 	// 默认值：空过滤项回退 page=1 per_page=20。
 	def := store.NormalizeListFilter(store.ListFilter{})
@@ -592,18 +664,21 @@ func TestNormalizeListFilterClampsPageAndPerPage(t *testing.T) {
 func TestEventCountSinceExcludesArchived(t *testing.T) {
 	ctx := context.Background()
 	data := openTestStore(t)
+	installationRef := seedMonitorInstallation(t, data)
 	now := time.Now().UTC()
 
 	active, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-cs-a", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "o", Name: "cs-a", FullName: "o/cs-a",
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "cs-a", FullName: "o/cs-a",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	archived, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-cs-b", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusArchived,
-		Owner: "o", Name: "cs-b", FullName: "o/cs-b", IsArchived: true,
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "cs-b", FullName: "o/cs-b", IsArchived: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -632,25 +707,29 @@ func TestEventCountSinceExcludesArchived(t *testing.T) {
 func TestDashboardGroupedCounts(t *testing.T) {
 	ctx := context.Background()
 	data := openTestStore(t)
+	installationRef := seedMonitorInstallation(t, data)
 	now := time.Now().UTC()
 
 	active, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "dash-active", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "o", Name: "active", FullName: "o/active", MonitorEnabled: true,
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "active", FullName: "o/active", MonitorEnabled: true,
 	})
 	if err != nil {
 		t.Fatalf("upsert active: %v", err)
 	}
 	baseline, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "dash-baseline", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusBaseline,
-		Owner: "o", Name: "baseline", FullName: "o/baseline", MonitorEnabled: true,
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "baseline", FullName: "o/baseline", MonitorEnabled: true,
 	})
 	if err != nil {
 		t.Fatalf("upsert baseline: %v", err)
 	}
 	archived, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "dash-archived", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusArchived,
-		Owner: "o", Name: "archived", FullName: "o/archived", IsArchived: true, MonitorEnabled: false,
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "archived", FullName: "o/archived", IsArchived: true, MonitorEnabled: false,
 	})
 	if err != nil {
 		t.Fatalf("upsert archived: %v", err)
@@ -753,18 +832,21 @@ func TestDashboardGroupedCounts(t *testing.T) {
 func TestListResolvesRepositoryFullName(t *testing.T) {
 	ctx := context.Background()
 	data := openTestStore(t)
+	installationRef := seedMonitorInstallation(t, data)
 	now := time.Now().UTC()
 
 	active, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "name-active", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "o", Name: "active", FullName: "o/active", MonitorEnabled: true,
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "active", FullName: "o/active", MonitorEnabled: true,
 	})
 	if err != nil {
 		t.Fatalf("upsert active: %v", err)
 	}
 	archived, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "name-archived", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusArchived,
-		Owner: "o", Name: "archived", FullName: "o/archived", IsArchived: true, MonitorEnabled: false,
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "archived", FullName: "o/archived", IsArchived: true, MonitorEnabled: false,
 	})
 	if err != nil {
 		t.Fatalf("upsert archived: %v", err)
@@ -833,6 +915,7 @@ func TestListResolvesRepositoryFullName(t *testing.T) {
 func TestDashboardFreshnessSummary(t *testing.T) {
 	ctx := context.Background()
 	data := openTestStore(t)
+	installationRef := seedMonitorInstallation(t, data)
 	now := time.Now().UTC()
 
 	lag600s := now.Add(-600 * time.Second)
@@ -842,7 +925,8 @@ func TestDashboardFreshnessSummary(t *testing.T) {
 	// 1. 活跃仓库，延迟 600s（> 300s 判定为滞后），且包含同步错误码
 	_, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "fresh-act-1", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "org", Name: "repo-lagged", FullName: "org/repo-lagged",
+		InstallationID: &installationRef,
+		Owner:          "org", Name: "repo-lagged", FullName: "org/repo-lagged",
 		LastSyncedAt: &lag600s, LastSyncErrorCode: "rate_limited",
 	})
 	if err != nil {
@@ -852,7 +936,8 @@ func TestDashboardFreshnessSummary(t *testing.T) {
 	// 2. 基线仓库，延迟 120s（<= 300s，不计入滞后仓计数）
 	_, err = data.Repositories().Upsert(ctx, store.Repository{
 		ID: "fresh-base-1", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusBaseline,
-		Owner: "org", Name: "repo-normal", FullName: "org/repo-normal",
+		InstallationID: &installationRef,
+		Owner:          "org", Name: "repo-normal", FullName: "org/repo-normal",
 		LastSyncedAt: &lag120s,
 	})
 	if err != nil {
@@ -862,7 +947,8 @@ func TestDashboardFreshnessSummary(t *testing.T) {
 	// 3. 已归档仓库，延迟极大（但 is_archived = true，必须被排除）
 	_, err = data.Repositories().Upsert(ctx, store.Repository{
 		ID: "fresh-arc-1", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusArchived,
-		Owner: "org", Name: "repo-archived", FullName: "org/repo-archived",
+		InstallationID: &installationRef,
+		Owner:          "org", Name: "repo-archived", FullName: "org/repo-archived",
 		IsArchived: true, LastSyncedAt: &lag9999s,
 	})
 	if err != nil {
@@ -892,15 +978,16 @@ func TestDashboardFreshnessSummary(t *testing.T) {
 		t.Fatal("expected AsOf not zero")
 	}
 }
-
 func TestListWorkItemsAuthorAndBotFilter(t *testing.T) {
-	data := openTestStore(t)
 	ctx := t.Context()
+	data := openTestStore(t)
+	installationRef := seedMonitorInstallation(t, data)
 	now := time.Now().UTC()
 
 	active, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-author-st", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "o", Name: "app", FullName: "o/app",
+		InstallationID: &installationRef,
+		Owner:          "o", Name: "app", FullName: "o/app",
 	})
 	if err != nil {
 		t.Fatalf("upsert repo: %v", err)
@@ -945,15 +1032,16 @@ func TestListWorkItemsAuthorAndBotFilter(t *testing.T) {
 		t.Fatalf("expected 2 items, got total=%d items=%+v", page.Total, items)
 	}
 }
-
 func TestListWorkItemsSearchTextFiltersBeforePagination(t *testing.T) {
-	data := openTestStore(t)
 	ctx := t.Context()
+	data := openTestStore(t)
+	installationRef := seedMonitorInstallation(t, data)
 	now := time.Now().UTC()
 
 	repo, err := data.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-search", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "acme", Name: "sentinel", FullName: "acme/sentinel",
+		InstallationID: &installationRef,
+		Owner:          "acme", Name: "sentinel", FullName: "acme/sentinel",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -973,5 +1061,58 @@ func TestListWorkItemsSearchTextFiltersBeforePagination(t *testing.T) {
 	}
 	if page.Total != 1 || len(items) != 1 || items[0].ID != "search-2" {
 		t.Fatalf("搜索应在分页前过滤，got total=%d items=%+v", page.Total, items)
+	}
+}
+func TestListSyncCandidatesFiltersBeforeLimit(t *testing.T) {
+	ctx := context.Background()
+	data := openTestStore(t)
+	installation, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 42})
+	if err != nil {
+		t.Fatal(err)
+	}
+	suspended, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 43, Suspended: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	missingID, legacyID := "missing", "42"
+	due := time.Now().UTC()
+	for _, id := range []string{"disabled", "archived", "archived-status", "unavailable", "uninstalled", "suspended", "unbound", "eligible"} {
+		repo := store.Repository{
+			ID: id, Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusBaseline,
+			Owner: "owner", Name: id, FullName: "owner/" + id, InstallationID: &installation.ID,
+		}
+		switch id {
+		case "archived":
+			repo.IsArchived = true
+		case "archived-status":
+			repo.SyncStatus = store.SyncStatusArchived
+		case "unavailable":
+			repo.SyncStatus = store.SyncStatusUnavailable
+		case "uninstalled":
+			repo.InstallationID = &missingID
+		case "suspended":
+			repo.InstallationID = &suspended.ID
+		case "unbound":
+			repo.InstallationID = nil
+		case "eligible":
+			repo.InstallationID = &legacyID
+			repo.LastSyncedAt = &due
+		}
+		if _, err := data.Repositories().Upsert(ctx, repo); err != nil {
+			t.Fatal(err)
+		}
+		if id == "disabled" {
+			enabled := false
+			if err := data.Repositories().UpdateSettings(ctx, id, store.RepositorySettings{MonitorEnabled: &enabled}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	got, err := data.Repositories().ListSyncCandidates(ctx, store.RepositoryTypeInstallation, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != "eligible" {
+		t.Fatalf("want only eligible repository, got %+v", got)
 	}
 }

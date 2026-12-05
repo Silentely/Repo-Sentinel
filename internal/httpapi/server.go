@@ -464,6 +464,7 @@ func New(dependencies Dependencies) http.Handler {
 				protected.Get("/widget/status", s.handleWidgetStatus)
 				protected.Route("/fork-sync", s.forkSyncRoutes)
 				protected.Get("/github/installations", s.handleListInstallations)
+				protected.With(s.forkSyncAdminSession, s.csrfMiddleware).Put("/github/installations/{id}/scope", s.handleInstallationScope)
 				protected.Get("/github/config", s.handleGetGitHubConfig)
 				protected.Get("/github/manifest", s.handleGetGitHubManifest)
 				protected.Get("/ai/config", s.handleGetAIConfig)

@@ -96,6 +96,7 @@ func TestWebhookDeliveryHandlers(t *testing.T) {
 
 func TestActionsInsightsHandler(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
+	installationRef := seedHTTPInstallation(t, fixture.store)
 	fixture.bootstrapAdmin(t)
 	cookies := fixture.login(t, httpTestPassword)
 	ctx := context.Background()
@@ -110,12 +111,13 @@ func TestActionsInsightsHandler(t *testing.T) {
 
 	// 先插入一个 active 仓库
 	_, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
-		ID:         "r-1",
-		Owner:      "test",
-		Name:       "repo",
-		FullName:   "test/repo",
-		Type:       store.RepositoryTypeInstallation,
-		SyncStatus: store.SyncStatusActive,
+		ID:             "r-1",
+		InstallationID: installationRef,
+		Owner:          "test",
+		Name:           "repo",
+		FullName:       "test/repo",
+		Type:           store.RepositoryTypeInstallation,
+		SyncStatus:     store.SyncStatusActive,
 	})
 	if err != nil {
 		t.Fatalf("upsert repo: %v", err)

@@ -8768,6 +8768,11 @@ type GitHubInstallationMutation struct {
 	id                 *string
 	installation_id    *int64
 	addinstallation_id *int64
+	account_id         *int64
+	addaccount_id      *int64
+	monitor_enabled    *bool
+	fork_sync_enabled  *bool
+	revoked            *bool
 	account_login      *string
 	account_type       *string
 	target_type        *string
@@ -8939,6 +8944,170 @@ func (m *GitHubInstallationMutation) AddedInstallationID() (r int64, exists bool
 func (m *GitHubInstallationMutation) ResetInstallationID() {
 	m.installation_id = nil
 	m.addinstallation_id = nil
+}
+
+// SetAccountID sets the "account_id" field.
+func (m *GitHubInstallationMutation) SetAccountID(i int64) {
+	m.account_id = &i
+	m.addaccount_id = nil
+}
+
+// AccountID returns the value of the "account_id" field in the mutation.
+func (m *GitHubInstallationMutation) AccountID() (r int64, exists bool) {
+	v := m.account_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccountID returns the old "account_id" field's value of the GitHubInstallation entity.
+// If the GitHubInstallation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GitHubInstallationMutation) OldAccountID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccountID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccountID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccountID: %w", err)
+	}
+	return oldValue.AccountID, nil
+}
+
+// AddAccountID adds i to the "account_id" field.
+func (m *GitHubInstallationMutation) AddAccountID(i int64) {
+	if m.addaccount_id != nil {
+		*m.addaccount_id += i
+	} else {
+		m.addaccount_id = &i
+	}
+}
+
+// AddedAccountID returns the value that was added to the "account_id" field in this mutation.
+func (m *GitHubInstallationMutation) AddedAccountID() (r int64, exists bool) {
+	v := m.addaccount_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAccountID resets all changes to the "account_id" field.
+func (m *GitHubInstallationMutation) ResetAccountID() {
+	m.account_id = nil
+	m.addaccount_id = nil
+}
+
+// SetMonitorEnabled sets the "monitor_enabled" field.
+func (m *GitHubInstallationMutation) SetMonitorEnabled(b bool) {
+	m.monitor_enabled = &b
+}
+
+// MonitorEnabled returns the value of the "monitor_enabled" field in the mutation.
+func (m *GitHubInstallationMutation) MonitorEnabled() (r bool, exists bool) {
+	v := m.monitor_enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMonitorEnabled returns the old "monitor_enabled" field's value of the GitHubInstallation entity.
+// If the GitHubInstallation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GitHubInstallationMutation) OldMonitorEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMonitorEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMonitorEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMonitorEnabled: %w", err)
+	}
+	return oldValue.MonitorEnabled, nil
+}
+
+// ResetMonitorEnabled resets all changes to the "monitor_enabled" field.
+func (m *GitHubInstallationMutation) ResetMonitorEnabled() {
+	m.monitor_enabled = nil
+}
+
+// SetForkSyncEnabled sets the "fork_sync_enabled" field.
+func (m *GitHubInstallationMutation) SetForkSyncEnabled(b bool) {
+	m.fork_sync_enabled = &b
+}
+
+// ForkSyncEnabled returns the value of the "fork_sync_enabled" field in the mutation.
+func (m *GitHubInstallationMutation) ForkSyncEnabled() (r bool, exists bool) {
+	v := m.fork_sync_enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldForkSyncEnabled returns the old "fork_sync_enabled" field's value of the GitHubInstallation entity.
+// If the GitHubInstallation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GitHubInstallationMutation) OldForkSyncEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldForkSyncEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldForkSyncEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldForkSyncEnabled: %w", err)
+	}
+	return oldValue.ForkSyncEnabled, nil
+}
+
+// ResetForkSyncEnabled resets all changes to the "fork_sync_enabled" field.
+func (m *GitHubInstallationMutation) ResetForkSyncEnabled() {
+	m.fork_sync_enabled = nil
+}
+
+// SetRevoked sets the "revoked" field.
+func (m *GitHubInstallationMutation) SetRevoked(b bool) {
+	m.revoked = &b
+}
+
+// Revoked returns the value of the "revoked" field in the mutation.
+func (m *GitHubInstallationMutation) Revoked() (r bool, exists bool) {
+	v := m.revoked
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevoked returns the old "revoked" field's value of the GitHubInstallation entity.
+// If the GitHubInstallation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GitHubInstallationMutation) OldRevoked(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevoked is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevoked requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevoked: %w", err)
+	}
+	return oldValue.Revoked, nil
+}
+
+// ResetRevoked resets all changes to the "revoked" field.
+func (m *GitHubInstallationMutation) ResetRevoked() {
+	m.revoked = nil
 }
 
 // SetAccountLogin sets the "account_login" field.
@@ -9240,9 +9409,21 @@ func (m *GitHubInstallationMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GitHubInstallationMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 12)
 	if m.installation_id != nil {
 		fields = append(fields, githubinstallation.FieldInstallationID)
+	}
+	if m.account_id != nil {
+		fields = append(fields, githubinstallation.FieldAccountID)
+	}
+	if m.monitor_enabled != nil {
+		fields = append(fields, githubinstallation.FieldMonitorEnabled)
+	}
+	if m.fork_sync_enabled != nil {
+		fields = append(fields, githubinstallation.FieldForkSyncEnabled)
+	}
+	if m.revoked != nil {
+		fields = append(fields, githubinstallation.FieldRevoked)
 	}
 	if m.account_login != nil {
 		fields = append(fields, githubinstallation.FieldAccountLogin)
@@ -9275,6 +9456,14 @@ func (m *GitHubInstallationMutation) Field(name string) (ent.Value, bool) {
 	switch name {
 	case githubinstallation.FieldInstallationID:
 		return m.InstallationID()
+	case githubinstallation.FieldAccountID:
+		return m.AccountID()
+	case githubinstallation.FieldMonitorEnabled:
+		return m.MonitorEnabled()
+	case githubinstallation.FieldForkSyncEnabled:
+		return m.ForkSyncEnabled()
+	case githubinstallation.FieldRevoked:
+		return m.Revoked()
 	case githubinstallation.FieldAccountLogin:
 		return m.AccountLogin()
 	case githubinstallation.FieldAccountType:
@@ -9300,6 +9489,14 @@ func (m *GitHubInstallationMutation) OldField(ctx context.Context, name string) 
 	switch name {
 	case githubinstallation.FieldInstallationID:
 		return m.OldInstallationID(ctx)
+	case githubinstallation.FieldAccountID:
+		return m.OldAccountID(ctx)
+	case githubinstallation.FieldMonitorEnabled:
+		return m.OldMonitorEnabled(ctx)
+	case githubinstallation.FieldForkSyncEnabled:
+		return m.OldForkSyncEnabled(ctx)
+	case githubinstallation.FieldRevoked:
+		return m.OldRevoked(ctx)
 	case githubinstallation.FieldAccountLogin:
 		return m.OldAccountLogin(ctx)
 	case githubinstallation.FieldAccountType:
@@ -9329,6 +9526,34 @@ func (m *GitHubInstallationMutation) SetField(name string, value ent.Value) erro
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetInstallationID(v)
+		return nil
+	case githubinstallation.FieldAccountID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccountID(v)
+		return nil
+	case githubinstallation.FieldMonitorEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMonitorEnabled(v)
+		return nil
+	case githubinstallation.FieldForkSyncEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetForkSyncEnabled(v)
+		return nil
+	case githubinstallation.FieldRevoked:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevoked(v)
 		return nil
 	case githubinstallation.FieldAccountLogin:
 		v, ok := value.(string)
@@ -9390,6 +9615,9 @@ func (m *GitHubInstallationMutation) AddedFields() []string {
 	if m.addinstallation_id != nil {
 		fields = append(fields, githubinstallation.FieldInstallationID)
 	}
+	if m.addaccount_id != nil {
+		fields = append(fields, githubinstallation.FieldAccountID)
+	}
 	return fields
 }
 
@@ -9400,6 +9628,8 @@ func (m *GitHubInstallationMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
 	case githubinstallation.FieldInstallationID:
 		return m.AddedInstallationID()
+	case githubinstallation.FieldAccountID:
+		return m.AddedAccountID()
 	}
 	return nil, false
 }
@@ -9415,6 +9645,13 @@ func (m *GitHubInstallationMutation) AddField(name string, value ent.Value) erro
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddInstallationID(v)
+		return nil
+	case githubinstallation.FieldAccountID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAccountID(v)
 		return nil
 	}
 	return fmt.Errorf("unknown GitHubInstallation numeric field %s", name)
@@ -9454,6 +9691,18 @@ func (m *GitHubInstallationMutation) ResetField(name string) error {
 	switch name {
 	case githubinstallation.FieldInstallationID:
 		m.ResetInstallationID()
+		return nil
+	case githubinstallation.FieldAccountID:
+		m.ResetAccountID()
+		return nil
+	case githubinstallation.FieldMonitorEnabled:
+		m.ResetMonitorEnabled()
+		return nil
+	case githubinstallation.FieldForkSyncEnabled:
+		m.ResetForkSyncEnabled()
+		return nil
+	case githubinstallation.FieldRevoked:
+		m.ResetRevoked()
 		return nil
 	case githubinstallation.FieldAccountLogin:
 		m.ResetAccountLogin()

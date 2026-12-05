@@ -6,6 +6,43 @@ import { ensureAuthenticated } from "./helpers";
 // 克制的模糊浮起阴影（shadow-sm / shadow-md），不再使用复古新粗野的 2px+ 粗黑描边、胶囊按钮与零模糊硬阴影。
 // 断言采用下限（>=）语义，避免与浏览器 1px 亚像素舍入及浮点误差耦合。
 test.describe("哨塔台账视觉契约一致性验收", () => {
+  test("GitHub Installation 作用域开关在浅色、深色主题与窄屏下可操作", async ({ page }, testInfo) => {
+    await ensureAuthenticated(page);
+    let savedScope: { monitor_enabled: boolean; fork_sync_enabled: boolean } | undefined;
+    await page.route("**/api/v1/github/installations**", async (route) => {
+      if (route.request().method() === "PUT") {
+        savedScope = route.request().postDataJSON();
+        return route.fulfill({ status: 204 });
+      }
+      return route.fulfill({ json: { items: [{
+        id: "installation-record", installation_id: 987, account_id: 123,
+        account_login: "scope-org", account_type: "Organization", suspended: "false",
+        monitor_enabled: savedScope?.monitor_enabled ?? false, fork_sync_enabled: true, avatar_url: "https://avatars.githubusercontent.com/u/123?v=4",
+        authorized: true, authorization_status: "active", discovered_forks: 4, current_authorization: true,
+      }] } });
+    });
+    await page.goto("/github");
+    await expect(page.getByRole("heading", { name: "已记录的 Installation" })).toBeVisible();
+    for (const theme of ["light", "dark"] as const) {
+      await page.evaluate((mode) => localStorage.setItem("reposentinel-theme", mode), theme);
+      await page.reload();
+      await expect.poll(() => page.locator("html").evaluate((element) => element.classList.contains("dark"))).toBe(theme === "dark");
+      await expect(page.getByText("scope-org", { exact: true })).toBeVisible();
+      const monitor = page.getByRole("checkbox", { name: "仓库值守" });
+      const forkSync = page.getByRole("checkbox", { name: "上游同步" });
+      await expect(monitor).toBeChecked({ checked: theme === "dark" });
+      await expect(forkSync).toBeChecked();
+      await monitor.click();
+      await expect.poll(() => savedScope).toEqual({ monitor_enabled: theme === "light", fork_sync_enabled: true });
+      const horizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+      expect(horizontalOverflow, `${theme} theme should not overflow horizontally`).toBe(false);
+      await page.screenshot({ path: testInfo.outputPath(`installation-scope-${theme}.png`), fullPage: true });
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole("checkbox", { name: "仓库值守" })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "上游同步" })).toBeVisible();
+  });
+
   test("主要页面容器卡片遵循 1px 细线描边与克制圆角", async ({ page }) => {
     await ensureAuthenticated(page);
 

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Silentely/Repo-Sentinel/internal/githubx"
 	"github.com/Silentely/Repo-Sentinel/internal/notify"
 	"github.com/Silentely/Repo-Sentinel/internal/store"
 	"github.com/Silentely/Repo-Sentinel/internal/syncx"
@@ -613,7 +614,124 @@ func (s *server) handleListInstallations(w http.ResponseWriter, r *http.Request)
 		s.writeMappedError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	activeByID := make(map[int64]githubx.AppInstallation)
+	verified := s.dependencies.AppClient != nil && s.dependencies.AppClient.Configured()
+	if verified {
+		current, err := s.dependencies.AppClient.ListInstallations(r.Context())
+		if err != nil {
+			s.writeMappedError(w, r, err)
+			return
+		}
+		for _, installation := range current {
+			activeByID[installation.ID] = installation
+		}
+	}
+	counts := make(map[int64]int)
+	states := s.dependencies.Store.ForkSyncStates()
+	for page := 1; ; page++ {
+		rows, meta, err := states.List(r.Context(), store.ListFilter{Page: page, PerPage: 100})
+		if err != nil {
+			s.writeMappedError(w, r, err)
+			return
+		}
+		for _, state := range rows {
+			counts[state.InstallationID]++
+		}
+		if len(rows) == 0 || page*meta.PerPage >= meta.Total {
+			break
+		}
+	}
+	type installationManagementItem struct {
+		store.GitHubInstallation
+		AvatarURL            string `json:"avatar_url"`
+		Authorized           bool   `json:"authorized"`
+		AuthorizationStatus  string `json:"authorization_status"`
+		DiscoveredForks      int    `json:"discovered_forks"`
+		CurrentAuthorization bool   `json:"current_authorization"`
+	}
+	managementItems := make([]installationManagementItem, 0, len(items))
+	for _, item := range items {
+		current, isCurrent := activeByID[item.InstallationID]
+		status := "active"
+		if verified && !isCurrent {
+			status = "unavailable"
+		} else if item.Suspended == "true" || current.SuspendedAt != nil {
+			status = "suspended"
+		}
+		avatar := current.Account.AvatarURL
+		if avatar == "" && item.AccountID > 0 {
+			avatar = fmt.Sprintf("https://avatars.githubusercontent.com/u/%d?v=4", item.AccountID)
+		} else if avatar == "" && item.AccountLogin != "" {
+			avatar = "https://github.com/" + url.PathEscape(item.AccountLogin) + ".png"
+		}
+		managementItems = append(managementItems, installationManagementItem{
+			GitHubInstallation: item, AvatarURL: avatar, Authorized: status == "active",
+			AuthorizationStatus: status,
+			DiscoveredForks:     counts[item.InstallationID], CurrentAuthorization: isCurrent || !verified,
+		})
+		delete(activeByID, item.InstallationID)
+	}
+	for id, installation := range activeByID {
+		status := "active"
+		if installation.SuspendedAt != nil {
+			status = "suspended"
+		}
+		managementItems = append(managementItems, installationManagementItem{
+			GitHubInstallation: store.GitHubInstallation{
+				InstallationID: id, AccountID: installation.Account.ID,
+				AccountLogin: installation.Account.Login, AccountType: installation.Account.Type,
+			},
+			AvatarURL: installation.Account.AvatarURL, Authorized: status == "active",
+			AuthorizationStatus: status, CurrentAuthorization: true,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": managementItems})
+}
+
+func (s *server) handleInstallationScope(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	var body struct {
+		Monitor *bool `json:"monitor_enabled"`
+		Fork    *bool `json:"fork_sync_enabled"`
+	}
+	if err != nil || id <= 0 || json.NewDecoder(r.Body).Decode(&body) != nil || body.Monitor == nil || body.Fork == nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	installations := s.dependencies.Store.Installations()
+	existing, lookupErr := installations.GetByInstallationID(r.Context(), id)
+	if lookupErr != nil && !errors.Is(lookupErr, store.ErrNotFound) {
+		s.writeMappedError(w, r, lookupErr)
+		return
+	}
+	if existing.AccountID == 0 &&
+		s.dependencies.AppClient != nil && s.dependencies.AppClient.Configured() {
+		current, err := s.dependencies.AppClient.ListInstallations(r.Context())
+		if err != nil {
+			s.writeMappedError(w, r, err)
+			return
+		}
+		for _, installation := range current {
+			if installation.ID != id || installation.Account.ID <= 0 || installation.SuspendedAt != nil {
+				continue
+			}
+			_, err = installations.Upsert(r.Context(), store.GitHubInstallation{
+				InstallationID: id, AccountID: installation.Account.ID, AccountLogin: installation.Account.Login,
+				AccountType: installation.Account.Type, TargetType: installation.Account.Type, Suspended: "false",
+				PermissionsJSON: existing.PermissionsJSON,
+			})
+			if err != nil {
+				s.writeMappedError(w, r, err)
+				return
+			}
+			break
+		}
+	}
+	if err := installations.SetModuleScope(r.Context(), id, *body.Monitor, *body.Fork); err != nil {
+		s.writeMappedError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // handleSyncInstallationRepositories 触发安装仓库清单同步（基线状态）。

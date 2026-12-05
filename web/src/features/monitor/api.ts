@@ -528,9 +528,17 @@ export interface SystemSettings {
 export interface Installation {
   id: string;
   installation_id: number;
+  account_id: number;
   account_login: string;
   account_type: string;
   suspended: string;
+  monitor_enabled: boolean;
+  fork_sync_enabled: boolean;
+  avatar_url: string;
+  authorized: boolean;
+  authorization_status: string;
+  discovered_forks: number;
+  current_authorization: boolean;
 }
 
 export const versionQueryOptions = queryOptions({
@@ -550,6 +558,13 @@ export const installationsQueryOptions = queryOptions({
   queryFn: () => apiRequest<{ items: Installation[] }>("/api/v1/github/installations"),
   staleTime: 15_000,
 });
+
+export function saveInstallationScope(installationID: number, monitorEnabled: boolean, forkSyncEnabled: boolean) {
+  return apiRequest<void>(`/api/v1/github/installations/${installationID}/scope`, {
+    method: "PUT",
+    body: JSON.stringify({ monitor_enabled: monitorEnabled, fork_sync_enabled: forkSyncEnabled }),
+  });
+}
 
 export async function checkForUpdates(force = true): Promise<VersionCheckResponse> {
   return apiRequest<VersionCheckResponse>(`/api/v1/system/version/check?force=${force ? "true" : "false"}`, {

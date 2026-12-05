@@ -87,6 +87,10 @@ func IsValidChannelType(channelType string) bool {
 type GitHubInstallation struct {
 	ID              string         `json:"id"`
 	InstallationID  int64          `json:"installation_id"`
+	AccountID       int64          `json:"account_id"`
+	MonitorEnabled  bool           `json:"monitor_enabled"`
+	ForkSyncEnabled bool           `json:"fork_sync_enabled"`
+	Revoked         bool           `json:"revoked"`
 	AccountLogin    string         `json:"account_login"`
 	AccountType     string         `json:"account_type"`
 	TargetType      string         `json:"target_type"`
@@ -94,6 +98,14 @@ type GitHubInstallation struct {
 	Suspended       string         `json:"suspended"`
 	CreatedAt       time.Time      `json:"created_at"`
 	UpdatedAt       time.Time      `json:"updated_at"`
+}
+
+func (i GitHubInstallation) AllowsMonitor() bool {
+	return !i.Revoked && i.Suspended != "true" && i.MonitorEnabled
+}
+
+func (i GitHubInstallation) AllowsForkSync() bool {
+	return !i.Revoked && i.Suspended != "true" && i.ForkSyncEnabled
 }
 
 // Repository 领域模型。
@@ -623,9 +635,10 @@ type RepositoryStore interface {
 	GetByFullName(context.Context, string) (Repository, error)
 	GetByGitHubRepoID(context.Context, int64) (Repository, error)
 	List(context.Context, ListFilter) ([]Repository, PageResult, error)
-	// ListSyncCandidates 按最后同步时间升序返回指定类型的仓库（从未同步的排最前）。
+	// ListSyncCandidates 仅返回可监控的指定类型仓库，按最后同步时间升序排列（从未同步的排最前）。
 	// 对账/轮询调度专用：按 updated_at 取仓会让刚同步过的仓永远插队，导致其余仓饥饿。
 	ListSyncCandidates(ctx context.Context, repoType string, limit int) ([]Repository, error)
+	ConvergeArchived(ctx context.Context, repoType string) error
 	UpdateSyncStatus(context.Context, string, string) error
 	UpdateSettings(context.Context, string, RepositorySettings) error
 	CountByType(context.Context, string) (int, error)
@@ -650,6 +663,7 @@ type RepositorySettings struct {
 
 // InstallationStore GitHub App 安装。
 type InstallationStore interface {
+	SetModuleScope(context.Context, int64, bool, bool) error
 	Uninstall(context.Context, int64) error
 	Upsert(context.Context, GitHubInstallation) (GitHubInstallation, error)
 	Get(context.Context, string) (GitHubInstallation, error)

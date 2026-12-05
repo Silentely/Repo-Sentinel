@@ -54,6 +54,9 @@ func (r *Reconciler) SyncInstallations(ctx context.Context, maxPages int) (SyncI
 		return result, err
 	}
 	for _, inst := range installations {
+		if !inst.AllowsMonitor() {
+			continue
+		}
 		token, err := r.GitHub.InstallationToken(ctx, inst.InstallationID)
 		if err != nil {
 			result.LastError = err.Error()

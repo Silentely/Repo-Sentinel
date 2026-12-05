@@ -1478,3 +1478,23 @@ func TestReconciler_CompensatoryNotificationRateLimit(t *testing.T) {
 		t.Fatalf("expected rate-limited %d notifications, got %d", maxCompensatoryNotificationsPerRound, len(eval.events))
 	}
 }
+
+func TestReconcileRejectsRepositoryWithRemovedInstallation(t *testing.T) {
+	data, fake, repo := newReconcileFixture(t)
+	ctx := t.Context()
+	if err := data.Installations().Uninstall(ctx, 4242); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{
+		InstallationID: 4243, AccountLogin: "personal", AccountType: "User",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r := &Reconciler{Store: data, GitHub: fake.client}
+	if err := r.ReconcileRepository(ctx, repo); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("expected missing installation, got %v", err)
+	}
+	if fake.issuesPages.Load() != 0 {
+		t.Fatal("reconciliation must not use the remaining account's installation")
+	}
+}

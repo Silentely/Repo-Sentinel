@@ -64,6 +64,7 @@ type ForkSyncStateStore interface {
 	Invalidate(context.Context, int64, int64, bool, bool) error
 	Get(context.Context, int64) (ForkSyncState, error)
 	List(context.Context, ListFilter) ([]ForkSyncState, PageResult, error)
+	ListForInstallations(context.Context, []int64, ListFilter) ([]ForkSyncState, PageResult, error)
 }
 
 type forkSyncStateStore struct {
@@ -110,7 +111,10 @@ func (s *forkSyncStateStore) upsert(ctx context.Context, in ForkSyncState, expec
 		if err != nil && !entclient.IsNotFound(err) {
 			return ForkSyncState{}, mapStoreError(err)
 		}
-		invalidInstallation = active == nil || (expected != nil && !active.UpdatedAt.Equal(expected.InstallationUpdatedAt))
+		if active != nil && !active.Revoked && !active.ForkSyncEnabled && expected != nil {
+			return ForkSyncState{}, ErrConflict
+		}
+		invalidInstallation = active == nil || active.Revoked || (expected != nil && !active.UpdatedAt.Equal(expected.InstallationUpdatedAt))
 		if invalidInstallation {
 			if expected != nil && expected.StateUpdatedAt.IsZero() {
 				return ForkSyncState{}, ErrConflict
@@ -146,7 +150,7 @@ func (s *forkSyncStateStore) upsert(ctx context.Context, in ForkSyncState, expec
 			}
 			if invalidInstallation {
 				// Keep the original binding and inspection data when the target is stale.
-				if err := s.Invalidate(ctx, in.GitHubRepoID, 0, false, false); err != nil {
+				if err := s.Invalidate(ctx, in.GitHubRepoID, in.InstallationID, false, false); err != nil {
 					return ForkSyncState{}, err
 				}
 				return s.Get(ctx, in.GitHubRepoID)
@@ -203,9 +207,9 @@ func (s *forkSyncStateStore) upsert(ctx context.Context, in ForkSyncState, expec
 }
 
 // Invalidate clears effective permissions while preserving inspection history.
-// A repository removal applies to its GitHub ID even when its snapshot has an older binding.
+// A delivery from a previous installation cannot change a rebound repository.
 func (s *forkSyncStateStore) Invalidate(ctx context.Context, repoID, installationID int64, archived, disabled bool) error {
-	if repoID <= 0 {
+	if repoID <= 0 || installationID <= 0 {
 		return nil
 	}
 	// For a fork with no state yet, changing the installation revision fences
@@ -216,7 +220,8 @@ func (s *forkSyncStateStore) Invalidate(ctx context.Context, repoID, installatio
 			return mapStoreError(err)
 		}
 	}
-	update := s.client.ForkSyncState.Update().Where(forksyncstate.IDEQ(repoID)).
+	update := s.client.ForkSyncState.Update().
+		Where(forksyncstate.IDEQ(repoID), forksyncstate.InstallationIDEQ(installationID)).
 		SetContentsRead(false).SetContentsWrite(false).
 		SetPullRequestsRead(false).SetPullRequestsWrite(false).
 		SetWorkflowsRead(false).SetWorkflowsWrite(false).
@@ -245,8 +250,23 @@ func (s *forkSyncStateStore) Get(ctx context.Context, githubRepoID int64) (ForkS
 }
 
 func (s *forkSyncStateStore) List(ctx context.Context, f ListFilter) ([]ForkSyncState, PageResult, error) {
+	return s.list(ctx, nil, f)
+}
+
+func (s *forkSyncStateStore) ListForInstallations(ctx context.Context, installationIDs []int64, f ListFilter) ([]ForkSyncState, PageResult, error) {
+	if len(installationIDs) == 0 {
+		f = NormalizeListFilter(f)
+		return []ForkSyncState{}, PageResult{Page: f.Page, PerPage: f.PerPage}, nil
+	}
+	return s.list(ctx, installationIDs, f)
+}
+
+func (s *forkSyncStateStore) list(ctx context.Context, installationIDs []int64, f ListFilter) ([]ForkSyncState, PageResult, error) {
 	f = NormalizeListFilter(f)
 	q := s.client.ForkSyncState.Query()
+	if installationIDs != nil {
+		q.Where(forksyncstate.InstallationIDIn(installationIDs...))
+	}
 	if f.Status != "" {
 		q.Where(forksyncstate.StatusEQ(f.Status))
 	}

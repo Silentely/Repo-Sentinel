@@ -69,6 +69,26 @@ func InstallationID(v int64) predicate.GitHubInstallation {
 	return predicate.GitHubInstallation(sql.FieldEQ(FieldInstallationID, v))
 }
 
+// AccountID applies equality check predicate on the "account_id" field. It's identical to AccountIDEQ.
+func AccountID(v int64) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldEQ(FieldAccountID, v))
+}
+
+// MonitorEnabled applies equality check predicate on the "monitor_enabled" field. It's identical to MonitorEnabledEQ.
+func MonitorEnabled(v bool) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldEQ(FieldMonitorEnabled, v))
+}
+
+// ForkSyncEnabled applies equality check predicate on the "fork_sync_enabled" field. It's identical to ForkSyncEnabledEQ.
+func ForkSyncEnabled(v bool) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldEQ(FieldForkSyncEnabled, v))
+}
+
+// Revoked applies equality check predicate on the "revoked" field. It's identical to RevokedEQ.
+func Revoked(v bool) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldEQ(FieldRevoked, v))
+}
+
 // AccountLogin applies equality check predicate on the "account_login" field. It's identical to AccountLoginEQ.
 func AccountLogin(v string) predicate.GitHubInstallation {
 	return predicate.GitHubInstallation(sql.FieldEQ(FieldAccountLogin, v))
@@ -137,6 +157,76 @@ func InstallationIDLT(v int64) predicate.GitHubInstallation {
 // InstallationIDLTE applies the LTE predicate on the "installation_id" field.
 func InstallationIDLTE(v int64) predicate.GitHubInstallation {
 	return predicate.GitHubInstallation(sql.FieldLTE(FieldInstallationID, v))
+}
+
+// AccountIDEQ applies the EQ predicate on the "account_id" field.
+func AccountIDEQ(v int64) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldEQ(FieldAccountID, v))
+}
+
+// AccountIDNEQ applies the NEQ predicate on the "account_id" field.
+func AccountIDNEQ(v int64) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldNEQ(FieldAccountID, v))
+}
+
+// AccountIDIn applies the In predicate on the "account_id" field.
+func AccountIDIn(vs ...int64) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldIn(FieldAccountID, vs...))
+}
+
+// AccountIDNotIn applies the NotIn predicate on the "account_id" field.
+func AccountIDNotIn(vs ...int64) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldNotIn(FieldAccountID, vs...))
+}
+
+// AccountIDGT applies the GT predicate on the "account_id" field.
+func AccountIDGT(v int64) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldGT(FieldAccountID, v))
+}
+
+// AccountIDGTE applies the GTE predicate on the "account_id" field.
+func AccountIDGTE(v int64) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldGTE(FieldAccountID, v))
+}
+
+// AccountIDLT applies the LT predicate on the "account_id" field.
+func AccountIDLT(v int64) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldLT(FieldAccountID, v))
+}
+
+// AccountIDLTE applies the LTE predicate on the "account_id" field.
+func AccountIDLTE(v int64) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldLTE(FieldAccountID, v))
+}
+
+// MonitorEnabledEQ applies the EQ predicate on the "monitor_enabled" field.
+func MonitorEnabledEQ(v bool) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldEQ(FieldMonitorEnabled, v))
+}
+
+// MonitorEnabledNEQ applies the NEQ predicate on the "monitor_enabled" field.
+func MonitorEnabledNEQ(v bool) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldNEQ(FieldMonitorEnabled, v))
+}
+
+// ForkSyncEnabledEQ applies the EQ predicate on the "fork_sync_enabled" field.
+func ForkSyncEnabledEQ(v bool) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldEQ(FieldForkSyncEnabled, v))
+}
+
+// ForkSyncEnabledNEQ applies the NEQ predicate on the "fork_sync_enabled" field.
+func ForkSyncEnabledNEQ(v bool) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldNEQ(FieldForkSyncEnabled, v))
+}
+
+// RevokedEQ applies the EQ predicate on the "revoked" field.
+func RevokedEQ(v bool) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldEQ(FieldRevoked, v))
+}
+
+// RevokedNEQ applies the NEQ predicate on the "revoked" field.
+func RevokedNEQ(v bool) predicate.GitHubInstallation {
+	return predicate.GitHubInstallation(sql.FieldNEQ(FieldRevoked, v))
 }
 
 // AccountLoginEQ applies the EQ predicate on the "account_login" field.

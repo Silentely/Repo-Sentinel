@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	entsql "entgo.io/ent/dialect/sql"
 	entclient "github.com/Silentely/Repo-Sentinel/internal/store/ent"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/event"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/repository"
 	"runtime"
 	"time"
 )
@@ -81,10 +83,23 @@ func (s *eventStore) GetByFingerprint(ctx context.Context, fp string) (Event, er
 	return eventFromEntity(entity), nil
 }
 
+func eventInMonitorScope(events *entsql.Selector) {
+	repos := entsql.Table(repository.Table)
+	matching := entsql.Select(repos.C(repository.FieldID)).From(repos).
+		Where(entsql.ColumnsEQ(repos.C(repository.FieldID), events.C(event.FieldRepositoryID)))
+	visible := matching.Clone()
+	visibleMonitorRepository(visible)
+	events.Where(entsql.Or(
+		entsql.EQ(events.C(event.FieldKind), ForkSyncKind),
+		entsql.Not(entsql.Exists(matching)),
+		entsql.Exists(visible),
+	))
+}
+
 func (s *eventStore) List(ctx context.Context, f ListFilter) ([]Event, PageResult, error) {
 	f = NormalizeListFilter(f)
 	rc := s.effectiveReadClient()
-	q := rc.Event.Query()
+	q := rc.Event.Query().Where(eventInMonitorScope)
 	if f.RepositoryID != "" {
 		q = q.Where(event.RepositoryIDEQ(f.RepositoryID))
 	} else if !f.IncludeArchivedRepos {
@@ -137,7 +152,7 @@ func (s *eventStore) CountSince(ctx context.Context, since time.Time) (int, erro
 // countEventsSince 带预取归档清单的计数实现：调用方已持有归档清单（如 Dashboard）时
 // 免于在同一请求内重复扫描仓库表。
 func countEventsSince(ctx context.Context, client *entclient.Client, since time.Time, archivedIDs []string) (int, error) {
-	q := client.Event.Query().Where(event.OccurredAtGTE(since.UTC()))
+	q := client.Event.Query().Where(eventInMonitorScope, event.OccurredAtGTE(since.UTC()))
 	if len(archivedIDs) > 0 {
 		q = q.Where(event.Or(event.RepositoryIDIsNil(), event.RepositoryIDNotIn(archivedIDs...)))
 	}
@@ -186,7 +201,7 @@ func (s *eventStore) ListSince(ctx context.Context, since time.Time, limit int) 
 		limit = 500
 	}
 	rc := s.effectiveReadClient()
-	q := rc.Event.Query().
+	q := rc.Event.Query().Where(eventInMonitorScope).
 		Where(event.OccurredAtGTE(since.UTC())).
 		Where(event.SuppressNotificationEQ(false))
 	ids, err := archivedRepositoryIDs(ctx, rc, s.idsCache)

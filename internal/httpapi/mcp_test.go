@@ -148,11 +148,13 @@ func TestMCPToolsList暴露只读工具(t *testing.T) {
 // TestMCPToolsCall返回真实数据 验证 tools/call 贯通 Store。
 func TestMCPToolsCall返回真实数据(t *testing.T) {
 	fixture := oauthFixture(t)
+	installationRef := seedHTTPInstallation(t, fixture.store)
 	token := mcpAccessToken(t, fixture)
 	now := time.Now().UTC()
 	_, err := fixture.store.Repositories().Upsert(t.Context(), store.Repository{
 		ID: "repo-mcp-1", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "acme", Name: "app", FullName: "acme/app",
+		InstallationID: installationRef,
+		Owner:          "acme", Name: "app", FullName: "acme/app",
 	})
 	if err != nil {
 		t.Fatalf("upsert repo: %v", err)
@@ -197,10 +199,12 @@ func TestMCPToolsCall返回真实数据(t *testing.T) {
 // github_installation / external_public 是真实存储值（此前 schema 写的 github/external 永远查空）。
 func TestMCPListRepositories类型过滤(t *testing.T) {
 	fixture := oauthFixture(t)
+	installationRef := seedHTTPInstallation(t, fixture.store)
 	token := mcpAccessToken(t, fixture)
 	if _, err := fixture.store.Repositories().Upsert(t.Context(), store.Repository{
 		ID: "repo-mcp-t1", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "acme", Name: "app", FullName: "acme/app",
+		InstallationID: installationRef,
+		Owner:          "acme", Name: "app", FullName: "acme/app",
 	}); err != nil {
 		t.Fatalf("upsert repo: %v", err)
 	}

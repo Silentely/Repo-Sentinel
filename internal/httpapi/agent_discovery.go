@@ -880,6 +880,15 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 				"responses":   map[string]any{"200": jsonResponse("安装列表", map[string]any{"type": "array", "items": map[string]any{"type": "object"}})},
 			},
 		},
+		"/api/v1/github/installations/{id}/scope": map[string]any{
+			"put": map[string]any{
+				"summary":     "设置 GitHub App 安装模块作用域",
+				"operationId": "putInstallationScope",
+				"security":    []any{authed},
+				"parameters":  []any{map[string]any{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "integer", "format": "int64"}}},
+				"responses":   map[string]any{"204": map[string]any{"description": "已保存"}},
+			},
+		},
 		"/api/v1/github/config": map[string]any{
 			"get": map[string]any{
 				"summary":     "GitHub 配置（掩码）",

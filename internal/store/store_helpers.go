@@ -61,6 +61,7 @@ func repoIDSets(ctx context.Context, client *entclient.Client, cache *ttlValueCa
 		return sets, nil
 	}
 	rows, err := client.Repository.Query().
+		Where(visibleMonitorRepository).
 		Select(repository.FieldID, repository.FieldIsArchived, repository.FieldFullName).
 		All(ctx)
 	if err != nil {

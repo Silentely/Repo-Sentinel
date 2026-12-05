@@ -329,7 +329,18 @@ func (s *storeImpl) Settings() SettingsStore {
 func (s *storeImpl) Audits() AuditStore {
 	return &auditStore{client: s.client, readClient: s.effectiveReadClient()}
 }
-func (s *storeImpl) Installations() InstallationStore { return &installationStore{client: s.client} }
+func (s *storeImpl) Installations() InstallationStore {
+	return &installationStore{client: s.client, invalidate: s.invalidateInstallationViews}
+}
+
+func (s *storeImpl) invalidateInstallationViews() {
+	if s.txParent != nil && s.txHooks != nil {
+		s.txHooks.Defer(s.txParent.invalidateInstallationViews)
+		return
+	}
+	s.repoIDsCache.Invalidate()
+	s.dashboardCache.Invalidate()
+}
 func (s *storeImpl) Repositories() RepositoryStore {
 	return &repositoryStore{
 		client:               s.client,

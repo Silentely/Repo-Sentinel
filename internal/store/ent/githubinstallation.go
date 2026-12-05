@@ -20,6 +20,14 @@ type GitHubInstallation struct {
 	ID string `json:"id,omitempty"`
 	// InstallationID holds the value of the "installation_id" field.
 	InstallationID int64 `json:"installation_id,omitempty"`
+	// AccountID holds the value of the "account_id" field.
+	AccountID int64 `json:"account_id,omitempty"`
+	// MonitorEnabled holds the value of the "monitor_enabled" field.
+	MonitorEnabled bool `json:"monitor_enabled,omitempty"`
+	// ForkSyncEnabled holds the value of the "fork_sync_enabled" field.
+	ForkSyncEnabled bool `json:"fork_sync_enabled,omitempty"`
+	// Revoked holds the value of the "revoked" field.
+	Revoked bool `json:"revoked,omitempty"`
 	// AccountLogin holds the value of the "account_login" field.
 	AccountLogin string `json:"account_login,omitempty"`
 	// AccountType holds the value of the "account_type" field.
@@ -44,7 +52,9 @@ func (*GitHubInstallation) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case githubinstallation.FieldPermissionsJSON:
 			values[i] = new([]byte)
-		case githubinstallation.FieldInstallationID:
+		case githubinstallation.FieldMonitorEnabled, githubinstallation.FieldForkSyncEnabled, githubinstallation.FieldRevoked:
+			values[i] = new(sql.NullBool)
+		case githubinstallation.FieldInstallationID, githubinstallation.FieldAccountID:
 			values[i] = new(sql.NullInt64)
 		case githubinstallation.FieldID, githubinstallation.FieldAccountLogin, githubinstallation.FieldAccountType, githubinstallation.FieldTargetType, githubinstallation.FieldSuspended:
 			values[i] = new(sql.NullString)
@@ -76,6 +86,30 @@ func (_m *GitHubInstallation) assignValues(columns []string, values []any) error
 				return fmt.Errorf("unexpected type %T for field installation_id", values[i])
 			} else if value.Valid {
 				_m.InstallationID = value.Int64
+			}
+		case githubinstallation.FieldAccountID:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field account_id", values[i])
+			} else if value.Valid {
+				_m.AccountID = value.Int64
+			}
+		case githubinstallation.FieldMonitorEnabled:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field monitor_enabled", values[i])
+			} else if value.Valid {
+				_m.MonitorEnabled = value.Bool
+			}
+		case githubinstallation.FieldForkSyncEnabled:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field fork_sync_enabled", values[i])
+			} else if value.Valid {
+				_m.ForkSyncEnabled = value.Bool
+			}
+		case githubinstallation.FieldRevoked:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field revoked", values[i])
+			} else if value.Valid {
+				_m.Revoked = value.Bool
 			}
 		case githubinstallation.FieldAccountLogin:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -159,6 +193,18 @@ func (_m *GitHubInstallation) String() string {
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
 	builder.WriteString("installation_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.InstallationID))
+	builder.WriteString(", ")
+	builder.WriteString("account_id=")
+	builder.WriteString(fmt.Sprintf("%v", _m.AccountID))
+	builder.WriteString(", ")
+	builder.WriteString("monitor_enabled=")
+	builder.WriteString(fmt.Sprintf("%v", _m.MonitorEnabled))
+	builder.WriteString(", ")
+	builder.WriteString("fork_sync_enabled=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ForkSyncEnabled))
+	builder.WriteString(", ")
+	builder.WriteString("revoked=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Revoked))
 	builder.WriteString(", ")
 	builder.WriteString("account_login=")
 	builder.WriteString(_m.AccountLogin)

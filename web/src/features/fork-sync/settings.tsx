@@ -1,8 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 
-import { forkQueryKey, saveSettings, type ForkSettings, type Strategy } from "./api";
+import { forkQueryKey, getForkInstallations, saveSettings, type ForkSettings, type Strategy } from "./api";
 import { Failure, strategies } from "./display";
 
 const numbers = [
@@ -25,6 +25,7 @@ const notifications = [
 
 export function Settings({ initial }: { initial: ForkSettings }) {
   const client = useQueryClient();
+  const installations = useQuery({ queryKey: [...forkQueryKey, "installations"], queryFn: ({ signal }) => getForkInstallations(signal) });
   const update = useMutation({
     mutationFn: saveSettings,
     onSuccess: () => client.invalidateQueries({ queryKey: forkQueryKey }),
@@ -53,6 +54,20 @@ export function Settings({ initial }: { initial: ForkSettings }) {
 
   return (
     <form className="fork-settings fork-stack" onSubmit={submit}>
+      <fieldset>
+        <legend>账户与组织</legend>
+        {installations.error && <Failure error={installations.error} />}
+        {installations.isLoading && <p className="fork-muted">正在加载 Installation…</p>}
+        {installations.data?.items.map((installation) => (
+          <div className="fork-installation-row" key={installation.installation_id}>
+            {installation.avatar_url && <img src={installation.avatar_url} alt="" loading="lazy" />}
+            <div><strong>{installation.account_login || "（未知账号）"}</strong><span className="fork-muted">{installation.account_type || "Account"} · Installation {installation.installation_id}</span></div>
+            <span className="fork-muted">{installation.authorization_status === "suspended" ? "已挂起" : installation.authorized ? "已授权" : "未授权"} · Fork {installation.discovered_forks}</span>
+            <span className="fork-scope-state">{installation.fork_sync_enabled ? "上游同步已启用" : "上游同步已停用"}</span>
+          </div>
+        ))}
+        {installations.data?.items.length === 0 && <p className="fork-muted">尚未发现 GitHub App Installation。</p>}
+      </fieldset>
       <fieldset>
         <legend>同步与调度</legend>
         <label className="fork-switch"><input type="checkbox" name="enabled" defaultChecked={initial.enabled} /> 启用定时同步</label>

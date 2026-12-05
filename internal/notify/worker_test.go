@@ -49,6 +49,113 @@ func createPendingOutbox(t *testing.T, st store.Store, id string, attempts int) 
 	return item
 }
 
+func TestDeliveryScopeAllowsForkSyncAndRejectsDisabledMonitor(t *testing.T) {
+	ctx := t.Context()
+	data := openWorkerTestStore(t)
+	installation, err := data.Installations().Upsert(ctx, store.GitHubInstallation{
+		InstallationID: 77, AccountID: 88, AccountLogin: "org", AccountType: "Organization",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := data.Installations().SetModuleScope(ctx, 77, true, true); err != nil {
+		t.Fatal(err)
+	}
+	installationID := installation.ID
+	repo, err := data.Repositories().Upsert(ctx, store.Repository{
+		ID: "notify-scope-repo", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
+		Owner: "org", Name: "repo", FullName: "org/repo", InstallationID: &installationID, MonitorEnabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repositoryID := repo.ID
+	for _, event := range []store.Event{
+		{ID: "notify-ordinary-event", Kind: store.WorkItemKindIssue, RepositoryID: &repositoryID, DedupeFingerprint: "ordinary"},
+		{ID: "notify-fork-event", Kind: store.ForkSyncKind, RepositoryID: &repositoryID, DedupeFingerprint: "fork"},
+	} {
+		if _, err := data.Events().Create(ctx, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	worker := &Worker{Store: data}
+	ordinaryEventID := "notify-ordinary-event"
+	forkEventID := "notify-fork-event"
+	missingID := "missing-event"
+	for _, eventID := range []*string{nil, &missingID} {
+		allowed, err := worker.deliveryInMonitorScope(ctx, store.NotificationOutbox{
+			EventID: eventID, BodyJSON: map[string]any{"repository": repo.FullName},
+		})
+		if err != nil || !allowed {
+			t.Fatalf("enabled scope blocked eventless notification: %v %v", allowed, err)
+		}
+	}
+	now := time.Now().UTC()
+	for _, item := range []store.NotificationOutbox{
+		{ID: "ordinary-outbox", ChannelID: "ch-1", EventID: &ordinaryEventID, IdempotencyKey: "ordinary-key", Status: store.OutboxPending, NextAttemptAt: now, Title: "ordinary"},
+		{ID: "fork-outbox", ChannelID: "ch-1", EventID: &forkEventID, IdempotencyKey: "fork-key", Status: store.OutboxPending, NextAttemptAt: now, Title: "fork"},
+	} {
+		if _, err := data.Outbox().Create(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	getOutbox := func(id string) (store.NotificationOutbox, error) {
+		items, _, err := data.Outbox().List(ctx, store.ListFilter{Page: 1, PerPage: 100})
+		for _, item := range items {
+			if item.ID == id {
+				return item, err
+			}
+		}
+		return store.NotificationOutbox{}, store.ErrNotFound
+	}
+	claimed, err := data.Outbox().ClaimDue(ctx, now.Add(time.Second), time.Minute, 10)
+	if err != nil || len(claimed) != 2 {
+		t.Fatalf("claim: %+v %v", claimed, err)
+	}
+	if err := data.Installations().SetModuleScope(ctx, 77, false, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, eventID := range []*string{nil, &missingID} {
+		for _, item := range []store.NotificationOutbox{
+			{EventID: eventID, BodyJSON: map[string]any{"repository": repo.FullName}},
+			{EventID: eventID, HTMLURL: "https://github.com/org/repo/issues"},
+		} {
+			if allowed, err := worker.deliveryInMonitorScope(ctx, item); err != nil || allowed {
+				t.Fatalf("disabled scope allowed eventless notification: %v %v", allowed, err)
+			}
+		}
+	}
+	if allowed, err := worker.deliveryInMonitorScope(ctx, store.NotificationOutbox{
+		BodyJSON: map[string]any{"kind": store.ForkSyncKind, "repository": repo.FullName},
+	}); err != nil || !allowed {
+		t.Fatalf("scope blocked eventless Fork Sync notification: %v %v", allowed, err)
+	}
+	ordinary, err := getOutbox("ordinary-outbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+	suppressed, err := worker.suppressDisabledMonitorOutbox(ctx, ordinary)
+	if err != nil || !suppressed {
+		t.Fatalf("ordinary outbox not suppressed after scope disabled: suppressed=%v err=%v", suppressed, err)
+	}
+	ordinary, err = getOutbox(ordinary.ID)
+	if err != nil || ordinary.Status != store.OutboxDead || ordinary.LastErrorCode != "installation_monitor_scope_disabled" {
+		t.Fatalf("ordinary outbox suppression was not persisted: item=%+v err=%v", ordinary, err)
+	}
+	fork, err := getOutbox("fork-outbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+	suppressed, err = worker.suppressDisabledMonitorOutbox(ctx, fork)
+	if err != nil || suppressed {
+		t.Fatalf("Fork Sync outbox should remain deliverable: suppressed=%v err=%v", suppressed, err)
+	}
+	fork, err = getOutbox(fork.ID)
+	if err != nil || fork.Status != store.OutboxSending {
+		t.Fatalf("Fork Sync outbox was affected by monitor scope: item=%+v err=%v", fork, err)
+	}
+}
+
 // 限流退避达到重试上限时必须转入死信，否则目标长期 429 会无限重投。
 func TestIsPermanentDeliveryError(t *testing.T) {
 	for _, code := range []string{
@@ -611,6 +718,11 @@ func TestTelegramNotify_WithWebAppButton(t *testing.T) {
 		}
 
 		eventID := "ev-webapp-123"
+		if _, err := data.Repositories().Upsert(ctx, store.Repository{
+			Type: store.RepositoryTypeExternal, Owner: "org", Name: "repo", FullName: "org/repo",
+		}); err != nil {
+			t.Fatal(err)
+		}
 		now := time.Now().UTC()
 		_, err = data.Outbox().Create(ctx, store.NotificationOutbox{
 			ID: "ob-tma-1", ChannelID: "ch-tg-1", IdempotencyKey: "idem-tma-1", EventID: &eventID,
@@ -695,6 +807,11 @@ func TestTelegramNotify_WithWebAppButton(t *testing.T) {
 		}
 
 		eventID := "ev-webapp-456"
+		if _, err := data.Repositories().Upsert(ctx, store.Repository{
+			Type: store.RepositoryTypeExternal, Owner: "org", Name: "repo", FullName: "org/repo",
+		}); err != nil {
+			t.Fatal(err)
+		}
 		now := time.Now().UTC()
 		_, err = data.Outbox().Create(ctx, store.NotificationOutbox{
 			ID: "ob-tma-2", ChannelID: "ch-tg-2", IdempotencyKey: "idem-tma-2", EventID: &eventID,
@@ -760,6 +877,11 @@ func TestTelegramNotify_WithWebAppButton(t *testing.T) {
 		}
 
 		eventID := "ev-webapp-789"
+		if _, err := data.Repositories().Upsert(ctx, store.Repository{
+			Type: store.RepositoryTypeExternal, Owner: "org", Name: "repo", FullName: "org/repo",
+		}); err != nil {
+			t.Fatal(err)
+		}
 		now := time.Now().UTC()
 		_, err = data.Outbox().Create(ctx, store.NotificationOutbox{
 			ID: "ob-tma-3", ChannelID: "ch-tg-3", IdempotencyKey: "idem-tma-3", EventID: &eventID,
@@ -881,6 +1003,11 @@ func TestWorker_D1_ChatTypeTMAButtonDispatch(t *testing.T) {
 		}
 
 		eventID := "ev-webapp-private"
+		if _, err := data.Repositories().Upsert(ctx, store.Repository{
+			Type: store.RepositoryTypeExternal, Owner: "org", Name: "repo", FullName: "org/repo",
+		}); err != nil {
+			t.Fatal(err)
+		}
 		now := time.Now().UTC()
 		_, err = data.Outbox().Create(ctx, store.NotificationOutbox{
 			ID: "ob-tma-pvt", ChannelID: "ch-tg-pvt", IdempotencyKey: "idem-tma-pvt", EventID: &eventID,
@@ -963,6 +1090,11 @@ func TestWorker_D1_ChatTypeTMAButtonDispatch(t *testing.T) {
 		}
 
 		eventID := "ev-webapp-group"
+		if _, err := data.Repositories().Upsert(ctx, store.Repository{
+			Type: store.RepositoryTypeExternal, Owner: "org", Name: "repo", FullName: "org/repo",
+		}); err != nil {
+			t.Fatal(err)
+		}
 		now := time.Now().UTC()
 		_, err = data.Outbox().Create(ctx, store.NotificationOutbox{
 			ID: "ob-tma-grp", ChannelID: "ch-tg-grp", IdempotencyKey: "idem-tma-grp", EventID: &eventID,
@@ -1069,6 +1201,11 @@ func TestWorker_D1_ChatTypeTMAButtonDispatch(t *testing.T) {
 		}
 
 		eventID := "ev-webapp-link"
+		if _, err := data.Repositories().Upsert(ctx, store.Repository{
+			Type: store.RepositoryTypeExternal, Owner: "org", Name: "repo", FullName: "org/repo",
+		}); err != nil {
+			t.Fatal(err)
+		}
 		now := time.Now().UTC()
 		_, err = data.Outbox().Create(ctx, store.NotificationOutbox{
 			ID: "ob-tma-link", ChannelID: "ch-tg-grp-app", IdempotencyKey: "idem-tma-link", EventID: &eventID,

@@ -5,12 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Silentely/Repo-Sentinel/internal/ai"
 	"github.com/Silentely/Repo-Sentinel/internal/config"
+	"github.com/Silentely/Repo-Sentinel/internal/githubx"
 	"github.com/Silentely/Repo-Sentinel/internal/store"
 )
 
@@ -230,4 +233,32 @@ func TestReviewAlreadyStored(t *testing.T) {
 			t.Fatalf("无 Store 时不应判定为已存储")
 		}
 	})
+}
+
+func TestReviewCommentRechecksInstallationScope(t *testing.T) {
+	data := openReviewInternalStore(t)
+	ctx := t.Context()
+	installation := seedInstallation(t, data, "review-installation", 52, "acme")
+	if _, err := data.Repositories().Upsert(ctx, store.Repository{
+		Type: store.RepositoryTypeInstallation, Owner: "acme", Name: "demo", FullName: "acme/demo", InstallationID: &installation.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	requests := 0
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer mock.Close()
+	svc := &Service{Store: data, GitHub: &githubx.AppClient{BaseURL: mock.URL, HTTP: mock.Client()},
+		AI: &ai.Client{Enabled: true, APIKey: "test", CodeReviewEnabled: true, CodeReviewCommentOnPR: true}}
+	req := prReviewRequest{fullName: "acme/demo", owner: "acme", repo: "demo", prNum: 1, itemID: "review-1", headSHA: "test", installationID: 52}
+	if err := data.Installations().SetModuleScope(ctx, 52, false, true); err != nil {
+		t.Fatal(err)
+	}
+	result := &ai.CodeReviewResult{}
+	svc.commentOnPR(ctx, req, "test", result)
+	if requests != 0 || result.CommentedOnPR {
+		t.Fatal("disabled installation received a review comment")
+	}
 }

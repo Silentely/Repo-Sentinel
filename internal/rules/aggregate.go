@@ -538,7 +538,7 @@ func (a *Aggregator) enqueueMerged(ctx context.Context, b *aggBucket) error {
 			Status: store.OutboxPending, NextAttemptAt: nextAttempt,
 			Title: title, BodyText: channelBody, ParseMode: "HTML",
 			HTMLURL:  aggURL,
-			BodyJSON: map[string]any{"aggregate": true, "count": len(sub), "category": b.category, "bucket": bucket},
+			BodyJSON: map[string]any{"aggregate": true, "repository": b.repoName, "count": len(sub), "category": b.category, "bucket": bucket},
 		})
 		writeCancel()
 		if err != nil {

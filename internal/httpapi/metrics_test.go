@@ -102,6 +102,7 @@ func TestMetricsEndpointExposesSSEState(t *testing.T) {
 // TestMetricsFreshness 验证活跃仓库同步时效遥测与 Prometheus reposentinel_sync_max_lag_seconds 输出。
 func TestMetricsFreshness(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{metricsEnabled: true})
+	installationRef := seedHTTPInstallation(t, fixture.store)
 	fixture.bootstrapAdmin(t)
 	cookies := fixture.login(t, httpTestPassword)
 	ctx := t.Context()
@@ -111,7 +112,8 @@ func TestMetricsFreshness(t *testing.T) {
 
 	_, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-fresh-1", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
-		Owner: "org", Name: "repo-1", FullName: "org/repo-1", LastSyncedAt: &past400s,
+		InstallationID: installationRef,
+		Owner:          "org", Name: "repo-1", FullName: "org/repo-1", LastSyncedAt: &past400s,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +121,8 @@ func TestMetricsFreshness(t *testing.T) {
 
 	_, err = fixture.store.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-fresh-2", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusBaseline,
-		Owner: "org", Name: "repo-2", FullName: "org/repo-2", LastSyncedAt: &past100s,
+		InstallationID: installationRef,
+		Owner:          "org", Name: "repo-2", FullName: "org/repo-2", LastSyncedAt: &past100s,
 	})
 	if err != nil {
 		t.Fatal(err)

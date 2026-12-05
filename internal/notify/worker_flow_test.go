@@ -69,12 +69,17 @@ func TestWorkerTickDeliversOutbox(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
+	if _, err := st.Repositories().Upsert(t.Context(), store.Repository{
+		Type: store.RepositoryTypeExternal, Owner: "org", Name: "repo", FullName: "org/repo",
+	}); err != nil {
+		t.Fatal(err)
+	}
 	ch := seedWebhookChannel(t, st, ring, srv.URL)
 	_, err := st.Outbox().Create(t.Context(), store.NotificationOutbox{
 		ID: ulid.Make().String(), ChannelID: ch.ID, IdempotencyKey: "idem|tick-deliver",
 		Status: store.OutboxPending, NextAttemptAt: time.Now().UTC(),
 		Title: "测试标题", BodyText: "测试内容", AttemptCount: 1,
-		BodyJSON: map[string]any{"kind": "workflow_run"},
+		BodyJSON: map[string]any{"repository": "org/repo", "kind": "workflow_run"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -311,12 +316,17 @@ func TestWorkerTickBodyJSONPreserved(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
+	if _, err := st.Repositories().Upsert(t.Context(), store.Repository{
+		Type: store.RepositoryTypeExternal, Owner: "org", Name: "repo", FullName: "org/repo",
+	}); err != nil {
+		t.Fatal(err)
+	}
 	ch := seedWebhookChannel(t, st, ring, srv.URL)
 	if _, err := st.Outbox().Create(t.Context(), store.NotificationOutbox{
 		ID: ulid.Make().String(), ChannelID: ch.ID, IdempotencyKey: "idem|body-json",
 		Status: store.OutboxPending, NextAttemptAt: time.Now().UTC(),
 		Title: "t", BodyText: "b", AttemptCount: 1,
-		BodyJSON: map[string]any{"kind": "issue", "action": "opened"},
+		BodyJSON: map[string]any{"repository": "org/repo", "kind": "issue", "action": "opened"},
 	}); err != nil {
 		t.Fatal(err)
 	}

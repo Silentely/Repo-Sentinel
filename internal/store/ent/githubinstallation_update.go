@@ -49,6 +49,69 @@ func (_u *GitHubInstallationUpdate) AddInstallationID(v int64) *GitHubInstallati
 	return _u
 }
 
+// SetAccountID sets the "account_id" field.
+func (_u *GitHubInstallationUpdate) SetAccountID(v int64) *GitHubInstallationUpdate {
+	_u.mutation.ResetAccountID()
+	_u.mutation.SetAccountID(v)
+	return _u
+}
+
+// SetNillableAccountID sets the "account_id" field if the given value is not nil.
+func (_u *GitHubInstallationUpdate) SetNillableAccountID(v *int64) *GitHubInstallationUpdate {
+	if v != nil {
+		_u.SetAccountID(*v)
+	}
+	return _u
+}
+
+// AddAccountID adds value to the "account_id" field.
+func (_u *GitHubInstallationUpdate) AddAccountID(v int64) *GitHubInstallationUpdate {
+	_u.mutation.AddAccountID(v)
+	return _u
+}
+
+// SetMonitorEnabled sets the "monitor_enabled" field.
+func (_u *GitHubInstallationUpdate) SetMonitorEnabled(v bool) *GitHubInstallationUpdate {
+	_u.mutation.SetMonitorEnabled(v)
+	return _u
+}
+
+// SetNillableMonitorEnabled sets the "monitor_enabled" field if the given value is not nil.
+func (_u *GitHubInstallationUpdate) SetNillableMonitorEnabled(v *bool) *GitHubInstallationUpdate {
+	if v != nil {
+		_u.SetMonitorEnabled(*v)
+	}
+	return _u
+}
+
+// SetForkSyncEnabled sets the "fork_sync_enabled" field.
+func (_u *GitHubInstallationUpdate) SetForkSyncEnabled(v bool) *GitHubInstallationUpdate {
+	_u.mutation.SetForkSyncEnabled(v)
+	return _u
+}
+
+// SetNillableForkSyncEnabled sets the "fork_sync_enabled" field if the given value is not nil.
+func (_u *GitHubInstallationUpdate) SetNillableForkSyncEnabled(v *bool) *GitHubInstallationUpdate {
+	if v != nil {
+		_u.SetForkSyncEnabled(*v)
+	}
+	return _u
+}
+
+// SetRevoked sets the "revoked" field.
+func (_u *GitHubInstallationUpdate) SetRevoked(v bool) *GitHubInstallationUpdate {
+	_u.mutation.SetRevoked(v)
+	return _u
+}
+
+// SetNillableRevoked sets the "revoked" field if the given value is not nil.
+func (_u *GitHubInstallationUpdate) SetNillableRevoked(v *bool) *GitHubInstallationUpdate {
+	if v != nil {
+		_u.SetRevoked(*v)
+	}
+	return _u
+}
+
 // SetAccountLogin sets the "account_login" field.
 func (_u *GitHubInstallationUpdate) SetAccountLogin(v string) *GitHubInstallationUpdate {
 	_u.mutation.SetAccountLogin(v)
@@ -178,6 +241,21 @@ func (_u *GitHubInstallationUpdate) sqlSave(ctx context.Context) (_node int, err
 	if value, ok := _u.mutation.AddedInstallationID(); ok {
 		_spec.AddField(githubinstallation.FieldInstallationID, field.TypeInt64, value)
 	}
+	if value, ok := _u.mutation.AccountID(); ok {
+		_spec.SetField(githubinstallation.FieldAccountID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedAccountID(); ok {
+		_spec.AddField(githubinstallation.FieldAccountID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.MonitorEnabled(); ok {
+		_spec.SetField(githubinstallation.FieldMonitorEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.ForkSyncEnabled(); ok {
+		_spec.SetField(githubinstallation.FieldForkSyncEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.Revoked(); ok {
+		_spec.SetField(githubinstallation.FieldRevoked, field.TypeBool, value)
+	}
 	if value, ok := _u.mutation.AccountLogin(); ok {
 		_spec.SetField(githubinstallation.FieldAccountLogin, field.TypeString, value)
 	}
@@ -237,6 +315,69 @@ func (_u *GitHubInstallationUpdateOne) SetNillableInstallationID(v *int64) *GitH
 // AddInstallationID adds value to the "installation_id" field.
 func (_u *GitHubInstallationUpdateOne) AddInstallationID(v int64) *GitHubInstallationUpdateOne {
 	_u.mutation.AddInstallationID(v)
+	return _u
+}
+
+// SetAccountID sets the "account_id" field.
+func (_u *GitHubInstallationUpdateOne) SetAccountID(v int64) *GitHubInstallationUpdateOne {
+	_u.mutation.ResetAccountID()
+	_u.mutation.SetAccountID(v)
+	return _u
+}
+
+// SetNillableAccountID sets the "account_id" field if the given value is not nil.
+func (_u *GitHubInstallationUpdateOne) SetNillableAccountID(v *int64) *GitHubInstallationUpdateOne {
+	if v != nil {
+		_u.SetAccountID(*v)
+	}
+	return _u
+}
+
+// AddAccountID adds value to the "account_id" field.
+func (_u *GitHubInstallationUpdateOne) AddAccountID(v int64) *GitHubInstallationUpdateOne {
+	_u.mutation.AddAccountID(v)
+	return _u
+}
+
+// SetMonitorEnabled sets the "monitor_enabled" field.
+func (_u *GitHubInstallationUpdateOne) SetMonitorEnabled(v bool) *GitHubInstallationUpdateOne {
+	_u.mutation.SetMonitorEnabled(v)
+	return _u
+}
+
+// SetNillableMonitorEnabled sets the "monitor_enabled" field if the given value is not nil.
+func (_u *GitHubInstallationUpdateOne) SetNillableMonitorEnabled(v *bool) *GitHubInstallationUpdateOne {
+	if v != nil {
+		_u.SetMonitorEnabled(*v)
+	}
+	return _u
+}
+
+// SetForkSyncEnabled sets the "fork_sync_enabled" field.
+func (_u *GitHubInstallationUpdateOne) SetForkSyncEnabled(v bool) *GitHubInstallationUpdateOne {
+	_u.mutation.SetForkSyncEnabled(v)
+	return _u
+}
+
+// SetNillableForkSyncEnabled sets the "fork_sync_enabled" field if the given value is not nil.
+func (_u *GitHubInstallationUpdateOne) SetNillableForkSyncEnabled(v *bool) *GitHubInstallationUpdateOne {
+	if v != nil {
+		_u.SetForkSyncEnabled(*v)
+	}
+	return _u
+}
+
+// SetRevoked sets the "revoked" field.
+func (_u *GitHubInstallationUpdateOne) SetRevoked(v bool) *GitHubInstallationUpdateOne {
+	_u.mutation.SetRevoked(v)
+	return _u
+}
+
+// SetNillableRevoked sets the "revoked" field if the given value is not nil.
+func (_u *GitHubInstallationUpdateOne) SetNillableRevoked(v *bool) *GitHubInstallationUpdateOne {
+	if v != nil {
+		_u.SetRevoked(*v)
+	}
 	return _u
 }
 
@@ -398,6 +539,21 @@ func (_u *GitHubInstallationUpdateOne) sqlSave(ctx context.Context) (_node *GitH
 	}
 	if value, ok := _u.mutation.AddedInstallationID(); ok {
 		_spec.AddField(githubinstallation.FieldInstallationID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AccountID(); ok {
+		_spec.SetField(githubinstallation.FieldAccountID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedAccountID(); ok {
+		_spec.AddField(githubinstallation.FieldAccountID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.MonitorEnabled(); ok {
+		_spec.SetField(githubinstallation.FieldMonitorEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.ForkSyncEnabled(); ok {
+		_spec.SetField(githubinstallation.FieldForkSyncEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.Revoked(); ok {
+		_spec.SetField(githubinstallation.FieldRevoked, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.AccountLogin(); ok {
 		_spec.SetField(githubinstallation.FieldAccountLogin, field.TypeString, value)

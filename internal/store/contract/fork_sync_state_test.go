@@ -54,6 +54,13 @@ func testForkSyncState(t *testing.T, factory ContractFactory) {
 	if err := states.Invalidate(ctx, id, id+1, false, false); err != nil {
 		t.Fatal(err)
 	}
+	unchanged, err := states.Get(ctx, id)
+	if err != nil || !unchanged.Authorized || !unchanged.UpdatedAt.Equal(before.UpdatedAt) {
+		t.Fatalf("unrelated installation changed fork state: %+v (%v)", unchanged, err)
+	}
+	if err := states.Invalidate(ctx, id, id, false, false); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := states.UpsertObserved(ctx, in, store.ForkSyncObservation{StateUpdatedAt: before.UpdatedAt, InstallationUpdatedAt: installation.UpdatedAt}); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("stale discovery update: %v", err)
 	}
@@ -93,14 +100,8 @@ func testForkSyncState(t *testing.T, factory ContractFactory) {
 		saved, err := states.UpsertObserved(ctx, rebind, store.ForkSyncObservation{
 			StateUpdatedAt: current.UpdatedAt, InstallationUpdatedAt: target.UpdatedAt,
 		})
-		if err != nil || saved.InstallationID != id || saved.Authorized || saved.Status != "unauthorized" ||
-			saved.ContentsRead || saved.ContentsWrite || saved.PullRequestsRead || saved.PullRequestsWrite || saved.WorkflowsRead || saved.WorkflowsWrite {
-			t.Fatalf("invalid target installation rebound the fork or retained permissions: %+v (%v)", saved, err)
-		}
-		persisted, err := states.Get(ctx, id)
-		if err != nil || persisted.InstallationID != id || persisted.Authorized || persisted.Status != "unauthorized" ||
-			persisted.ContentsRead || persisted.ContentsWrite || persisted.PullRequestsRead || persisted.PullRequestsWrite || persisted.WorkflowsRead || persisted.WorkflowsWrite {
-			t.Fatalf("persisted state differs from revocation: %+v (%v)", persisted, err)
+		if err != nil || saved.InstallationID != id || !saved.Authorized || !saved.UpdatedAt.Equal(current.UpdatedAt) {
+			t.Fatalf("invalid target changed the original installation snapshot: %+v (%v)", saved, err)
 		}
 		if _, err := states.UpsertObserved(ctx, in, store.ForkSyncObservation{
 			StateUpdatedAt: saved.UpdatedAt, InstallationUpdatedAt: installation.UpdatedAt,

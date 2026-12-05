@@ -269,12 +269,17 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 	}
 	discovered := make(map[int64]candidate)
 	discoveryErrors := make(map[int64]error)
+	disabledInstallations := make(map[int64]bool)
 	installationVersions := make(map[int64]time.Time, len(installations))
 	failures := 0
 	sort.Slice(installations, func(i, j int) bool { return installations[i].InstallationID < installations[j].InstallationID })
 	for _, install := range installations {
+		if !install.ForkSyncEnabled {
+			disabledInstallations[install.InstallationID] = true
+			continue
+		}
 		installationVersions[install.InstallationID] = install.UpdatedAt
-		if install.Suspended == "true" {
+		if !install.AllowsForkSync() {
 			continue
 		}
 		if err := waitCooldown(ctx); err != nil {
@@ -302,6 +307,10 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 		}
 		if len(rows) > 0 {
 			err = checkInstallation(ctx, s.Store.Installations(), install)
+			if errors.Is(err, errInstallationScopeDisabled) {
+				disabledInstallations[install.InstallationID] = true
+				continue
+			}
 			if err != nil && !errors.Is(err, errNoAuthorization) {
 				return nil, failures, err
 			}
@@ -319,6 +328,9 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 	}
 	for id, row := range existing {
 		task, listed := discovered[id]
+		if !listed && disabledInstallations[row.InstallationID] {
+			continue
+		}
 		found := listed && task.discoveryErr == nil
 		updated := row
 		if !found && (listed || discoveryErrors[row.InstallationID] == nil) {
@@ -381,6 +393,9 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 			continue
 		}
 		previous := existing[id]
+		if disabledInstallations[previous.InstallationID] {
+			continue
+		}
 		err := discoveryErrors[previous.InstallationID]
 		if err == nil {
 			err = errNoAuthorization
@@ -555,6 +570,10 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 			}
 			if errors.Is(authErr, errNoAuthorization) {
 				item.Status, item.ErrorCode, item.ErrorMessage = "failed", errorCode(authErr), errorMessage(authErr)
+			} else if errors.Is(authErr, errInstallationScopeDisabled) {
+				if item.Status != "synced" && item.PRNumber == 0 {
+					item.Status, item.ErrorCode, item.ErrorMessage = "skipped", "installation_scope_disabled", ""
+				}
 			} else if authErr != nil {
 				return authErr
 			}
@@ -659,6 +678,9 @@ func checkInstallation(ctx context.Context, installations store.InstallationStor
 }
 
 func checkInstallationIdentity(current store.GitHubInstallation, err error, expected store.GitHubInstallation) error {
+	if err == nil && !current.ForkSyncEnabled {
+		return errInstallationScopeDisabled
+	}
 	if errors.Is(err, store.ErrNotFound) || (err == nil && (current.ID != expected.ID || current.Suspended == "true" || !current.UpdatedAt.Equal(expected.UpdatedAt))) {
 		return errInstallationChanged
 	}
@@ -666,6 +688,7 @@ func checkInstallationIdentity(current store.GitHubInstallation, err error, expe
 }
 
 var errNoAuthorization = errors.New("repository not present in an authorized installation")
+var errInstallationScopeDisabled = errors.New("installation Fork Sync scope disabled")
 var errInstallationChanged = fmt.Errorf("installation changed: %w", errNoAuthorization)
 var errTokenUnavailable = errors.New("installation token unavailable")
 var errInventoryUnavailable = errors.New("installation inventory unavailable")

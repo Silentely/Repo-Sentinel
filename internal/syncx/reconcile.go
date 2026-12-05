@@ -176,12 +176,10 @@ func (r *Reconciler) resolveInstallationToken(ctx context.Context, repo store.Re
 		}
 	}
 	if err != nil {
-		// 回退：若仅有一个 installation，用于单 App 部署
-		all, listErr := r.Store.Installations().List(ctx)
-		if listErr != nil || len(all) != 1 {
-			return "", fmt.Errorf("installation_lookup: %w", err)
-		}
-		inst = all[0]
+		return "", fmt.Errorf("installation_lookup: %w", err)
+	}
+	if !inst.AllowsMonitor() {
+		return "", fmt.Errorf("installation_monitor_disabled")
 	}
 	return r.GitHub.InstallationToken(ctx, inst.InstallationID)
 }
@@ -903,8 +901,10 @@ func (r *Reconciler) ReconcileAll(ctx context.Context, limit int) error {
 	if limit <= 0 {
 		limit = 10
 	}
-	// 按最后同步时间升序取候选（最久未同步的优先），多取余量覆盖会被跳过的归档/不可用仓；
-	// 若按更新时间倒序取仓，刚对账过的仓会永远插队，导致其余仓无限饥饿。
+	if err := r.Store.Repositories().ConvergeArchived(ctx, store.RepositoryTypeInstallation); err != nil {
+		return err
+	}
+	// 保留候选余量供上游限流时继续尝试后续仓库。
 	repos, err := r.Store.Repositories().ListSyncCandidates(ctx, store.RepositoryTypeInstallation, limit*3)
 	if err != nil {
 		return err

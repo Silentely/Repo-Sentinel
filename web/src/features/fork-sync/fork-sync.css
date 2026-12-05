@@ -328,6 +328,28 @@
   border-radius: var(--radius-control);
 }
 
+.fork-installation-row {
+  display: grid;
+  grid-template-columns: auto minmax(12rem, 1fr) auto auto;
+  gap: .75rem;
+  align-items: center;
+  padding: .65rem 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.fork-installation-row img, .installation-avatar {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+}
+.fork-installation-row div {
+  display: grid;
+  gap: .15rem;
+}
+@media (max-width: 700px) {
+  .fork-installation-row { grid-template-columns: auto 1fr; }
+  .fork-installation-row > :nth-child(n+3) { grid-column: 2; }
+}
+
 .fork-settings legend {
   padding-inline: .35rem;
   font-weight: 650;

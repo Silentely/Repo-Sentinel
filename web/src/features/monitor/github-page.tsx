@@ -10,6 +10,7 @@ import {
   addExternalRepository,
   githubConfigQueryOptions,
   installationsQueryOptions,
+  saveInstallationScope,
   saveGitHubConfig,
   syncInstallationRepositories,
   versionQueryOptions,
@@ -28,6 +29,11 @@ export function GitHubPage() {
   const version = useQuery(versionQueryOptions);
   const githubConfig = useQuery(githubConfigQueryOptions);
   const installations = useQuery(installationsQueryOptions);
+  const updateInstallationScope = useMutation({
+    mutationFn: ({ installationID, monitor, forkSync }: { installationID: number; monitor: boolean; forkSync: boolean }) =>
+      saveInstallationScope(installationID, monitor, forkSync),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["installations"] }),
+  });
   const [externalName, setExternalName] = useState("");
   // 复制 Webhook URL：ok/fail 短暂反馈（失败提示「复制失败」），定时器卸载时清理。
   const { isCopied: copiedWebhook, isFailed: copyWebhookFailed, copy: copyText } = useCopyFeedback();
@@ -391,6 +397,7 @@ export function GitHubPage() {
           </div>
         </div>
         {installations.isError ? <ApiErrorAlert error={installations.error} title="无法加载 Installation" /> : null}
+        {updateInstallationScope.isError && <ApiErrorAlert error={updateInstallationScope.error} title="无法保存模块作用域" />}
         {(() => {
           // 查询成功才渲染列表：避免非空断言，条件渲染与数据解耦。
           const items = installations.data?.items;
@@ -402,11 +409,22 @@ export function GitHubPage() {
           return (
             <ul className="event-list">
               {items.map((inst) => (
-                <li key={inst.id}>
+                <li key={inst.installation_id}>
+                  {inst.avatar_url && <img className="installation-avatar" src={inst.avatar_url} alt="" loading="lazy" />}
                   <span className="event-kind">{inst.account_type || "account"}</span>
                   <strong>{inst.account_login || "（未知账号）"}</strong>
-                  <span className="muted">installation {inst.installation_id > 0 ? inst.installation_id : "—"}</span>
-                  <span className="muted">{inst.suspended === "true" ? "已挂起" : "正常"}</span>
+                  <span className="muted">Installation {inst.installation_id > 0 ? inst.installation_id : "—"}</span>
+                  <span className="muted">{inst.authorization_status === "suspended" ? "已挂起" : inst.authorized ? "已授权" : inst.current_authorization ? "未授权" : "不可用"}</span>
+                  <label className="installation-scope-toggle">
+                    <input type="checkbox" checked={inst.monitor_enabled} disabled={updateInstallationScope.isPending || !inst.authorized}
+                      onChange={(event) => updateInstallationScope.mutate({ installationID: inst.installation_id, monitor: event.currentTarget.checked, forkSync: inst.fork_sync_enabled })} />
+                    <span>仓库值守</span>
+                  </label>
+                  <label className="installation-scope-toggle">
+                    <input type="checkbox" checked={inst.fork_sync_enabled} disabled={updateInstallationScope.isPending || !inst.authorized}
+                      onChange={(event) => updateInstallationScope.mutate({ installationID: inst.installation_id, monitor: inst.monitor_enabled, forkSync: event.currentTarget.checked })} />
+                    <span>上游同步</span>
+                  </label>
                   {inst.installation_id > 0 ? (
                     <a className="quiet-button" href={`https://github.com/settings/installations/${inst.installation_id}`} target="_blank" rel="noopener noreferrer" title="在新窗口打开">配置</a>
                   ) : null}

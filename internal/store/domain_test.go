@@ -348,8 +348,15 @@ func TestStarTrendWindowSeedAndInRangeMerge(t *testing.T) {
 func TestRepoIDsCacheInvalidatedOnArchive(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
+	installation, err := st.Installations().Upsert(ctx, GitHubInstallation{
+		InstallationID: 909, AccountID: 1909, AccountLogin: "test-user", AccountType: "User",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	installationRef := installation.ID
 	repo, err := st.Repositories().Upsert(ctx, Repository{ID: "repo-arc", Type: RepositoryTypeInstallation,
-		SyncStatus: SyncStatusActive, Owner: "o", Name: "arc", FullName: "o/arc"})
+		SyncStatus: SyncStatusActive, Owner: "o", Name: "arc", FullName: "o/arc", InstallationID: &installationRef})
 	if err != nil {
 		t.Fatal(err)
 	}

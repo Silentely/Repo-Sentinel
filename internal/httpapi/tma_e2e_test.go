@@ -1001,6 +1001,11 @@ func TestTMA_E2E_Assertion9_FeatureFlagDisabled(t *testing.T) {
 			t.Fatalf("创建渠道失败: %v", err)
 		}
 
+		if _, err := workerStore.Repositories().Upsert(ctx, store.Repository{
+			Type: store.RepositoryTypeExternal, Owner: "sentinel-org", Name: "repo", FullName: "sentinel-org/repo",
+		}); err != nil {
+			t.Fatal(err)
+		}
 		eventID := "ev-workflow-alert-enabled"
 		now := time.Now().UTC()
 		_, err = workerStore.Outbox().Create(ctx, store.NotificationOutbox{

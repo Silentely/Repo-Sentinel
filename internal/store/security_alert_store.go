@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	entclient "github.com/Silentely/Repo-Sentinel/internal/store/ent"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/repository"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/securityalert"
 	"time"
 )
@@ -109,6 +110,11 @@ func (s *securityAlertStore) List(ctx context.Context, f ListFilter) ([]Security
 	q := rc.SecurityAlert.Query()
 	if f.RepositoryID != "" {
 		q = q.Where(securityalert.RepositoryIDEQ(f.RepositoryID))
+		if visible, err := rc.Repository.Query().Where(repository.IDEQ(f.RepositoryID), visibleMonitorRepository).Exist(ctx); err != nil {
+			return nil, PageResult{}, mapStoreError(err)
+		} else if !visible {
+			return nil, PageResult{Page: f.Page, PerPage: f.PerPage}, nil
+		}
 	} else if !f.IncludeArchivedRepos {
 		ids, err := activeRepositoryIDs(ctx, rc, s.idsCache)
 		if err != nil {
