@@ -19,6 +19,9 @@ import (
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/adminsession"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/auditlog"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/event"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncrun"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncrunitem"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncstate"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/githubinstallation"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/notificationchannel"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/notificationoutbox"
@@ -47,6 +50,12 @@ type Client struct {
 	AuditLog *AuditLogClient
 	// Event is the client for interacting with the Event builders.
 	Event *EventClient
+	// ForkSyncRun is the client for interacting with the ForkSyncRun builders.
+	ForkSyncRun *ForkSyncRunClient
+	// ForkSyncRunItem is the client for interacting with the ForkSyncRunItem builders.
+	ForkSyncRunItem *ForkSyncRunItemClient
+	// ForkSyncState is the client for interacting with the ForkSyncState builders.
+	ForkSyncState *ForkSyncStateClient
 	// GitHubInstallation is the client for interacting with the GitHubInstallation builders.
 	GitHubInstallation *GitHubInstallationClient
 	// NotificationChannel is the client for interacting with the NotificationChannel builders.
@@ -88,6 +97,9 @@ func (c *Client) init() {
 	c.AdminSession = NewAdminSessionClient(c.config)
 	c.AuditLog = NewAuditLogClient(c.config)
 	c.Event = NewEventClient(c.config)
+	c.ForkSyncRun = NewForkSyncRunClient(c.config)
+	c.ForkSyncRunItem = NewForkSyncRunItemClient(c.config)
+	c.ForkSyncState = NewForkSyncStateClient(c.config)
 	c.GitHubInstallation = NewGitHubInstallationClient(c.config)
 	c.NotificationChannel = NewNotificationChannelClient(c.config)
 	c.NotificationOutbox = NewNotificationOutboxClient(c.config)
@@ -197,6 +209,9 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		AdminSession:        NewAdminSessionClient(cfg),
 		AuditLog:            NewAuditLogClient(cfg),
 		Event:               NewEventClient(cfg),
+		ForkSyncRun:         NewForkSyncRunClient(cfg),
+		ForkSyncRunItem:     NewForkSyncRunItemClient(cfg),
+		ForkSyncState:       NewForkSyncStateClient(cfg),
 		GitHubInstallation:  NewGitHubInstallationClient(cfg),
 		NotificationChannel: NewNotificationChannelClient(cfg),
 		NotificationOutbox:  NewNotificationOutboxClient(cfg),
@@ -233,6 +248,9 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		AdminSession:        NewAdminSessionClient(cfg),
 		AuditLog:            NewAuditLogClient(cfg),
 		Event:               NewEventClient(cfg),
+		ForkSyncRun:         NewForkSyncRunClient(cfg),
+		ForkSyncRunItem:     NewForkSyncRunItemClient(cfg),
+		ForkSyncState:       NewForkSyncStateClient(cfg),
 		GitHubInstallation:  NewGitHubInstallationClient(cfg),
 		NotificationChannel: NewNotificationChannelClient(cfg),
 		NotificationOutbox:  NewNotificationOutboxClient(cfg),
@@ -275,7 +293,8 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.AdminAccount, c.AdminSession, c.AuditLog, c.Event, c.GitHubInstallation,
+		c.AdminAccount, c.AdminSession, c.AuditLog, c.Event, c.ForkSyncRun,
+		c.ForkSyncRunItem, c.ForkSyncState, c.GitHubInstallation,
 		c.NotificationChannel, c.NotificationOutbox, c.RepoStatSnapshot, c.Repository,
 		c.SecurityAlert, c.StarredRepoTracker, c.SyncCursor, c.SystemLease,
 		c.SystemSetting, c.WebhookDelivery, c.WorkItem, c.WorkflowRun,
@@ -288,7 +307,8 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.AdminAccount, c.AdminSession, c.AuditLog, c.Event, c.GitHubInstallation,
+		c.AdminAccount, c.AdminSession, c.AuditLog, c.Event, c.ForkSyncRun,
+		c.ForkSyncRunItem, c.ForkSyncState, c.GitHubInstallation,
 		c.NotificationChannel, c.NotificationOutbox, c.RepoStatSnapshot, c.Repository,
 		c.SecurityAlert, c.StarredRepoTracker, c.SyncCursor, c.SystemLease,
 		c.SystemSetting, c.WebhookDelivery, c.WorkItem, c.WorkflowRun,
@@ -308,6 +328,12 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.AuditLog.mutate(ctx, m)
 	case *EventMutation:
 		return c.Event.mutate(ctx, m)
+	case *ForkSyncRunMutation:
+		return c.ForkSyncRun.mutate(ctx, m)
+	case *ForkSyncRunItemMutation:
+		return c.ForkSyncRunItem.mutate(ctx, m)
+	case *ForkSyncStateMutation:
+		return c.ForkSyncState.mutate(ctx, m)
 	case *GitHubInstallationMutation:
 		return c.GitHubInstallation.mutate(ctx, m)
 	case *NotificationChannelMutation:
@@ -900,6 +926,437 @@ func (c *EventClient) mutate(ctx context.Context, m *EventMutation) (Value, erro
 		return (&EventDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown Event mutation op: %q", m.Op())
+	}
+}
+
+// ForkSyncRunClient is a client for the ForkSyncRun schema.
+type ForkSyncRunClient struct {
+	config
+}
+
+// NewForkSyncRunClient returns a client for the ForkSyncRun from the given config.
+func NewForkSyncRunClient(c config) *ForkSyncRunClient {
+	return &ForkSyncRunClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `forksyncrun.Hooks(f(g(h())))`.
+func (c *ForkSyncRunClient) Use(hooks ...Hook) {
+	c.hooks.ForkSyncRun = append(c.hooks.ForkSyncRun, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `forksyncrun.Intercept(f(g(h())))`.
+func (c *ForkSyncRunClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ForkSyncRun = append(c.inters.ForkSyncRun, interceptors...)
+}
+
+// Create returns a builder for creating a ForkSyncRun entity.
+func (c *ForkSyncRunClient) Create() *ForkSyncRunCreate {
+	mutation := newForkSyncRunMutation(c.config, OpCreate)
+	return &ForkSyncRunCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ForkSyncRun entities.
+func (c *ForkSyncRunClient) CreateBulk(builders ...*ForkSyncRunCreate) *ForkSyncRunCreateBulk {
+	return &ForkSyncRunCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ForkSyncRunClient) MapCreateBulk(slice any, setFunc func(*ForkSyncRunCreate, int)) *ForkSyncRunCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ForkSyncRunCreateBulk{err: fmt.Errorf("calling to ForkSyncRunClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ForkSyncRunCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ForkSyncRunCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ForkSyncRun.
+func (c *ForkSyncRunClient) Update() *ForkSyncRunUpdate {
+	mutation := newForkSyncRunMutation(c.config, OpUpdate)
+	return &ForkSyncRunUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ForkSyncRunClient) UpdateOne(_m *ForkSyncRun) *ForkSyncRunUpdateOne {
+	mutation := newForkSyncRunMutation(c.config, OpUpdateOne, withForkSyncRun(_m))
+	return &ForkSyncRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ForkSyncRunClient) UpdateOneID(id string) *ForkSyncRunUpdateOne {
+	mutation := newForkSyncRunMutation(c.config, OpUpdateOne, withForkSyncRunID(id))
+	return &ForkSyncRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ForkSyncRun.
+func (c *ForkSyncRunClient) Delete() *ForkSyncRunDelete {
+	mutation := newForkSyncRunMutation(c.config, OpDelete)
+	return &ForkSyncRunDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ForkSyncRunClient) DeleteOne(_m *ForkSyncRun) *ForkSyncRunDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ForkSyncRunClient) DeleteOneID(id string) *ForkSyncRunDeleteOne {
+	builder := c.Delete().Where(forksyncrun.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ForkSyncRunDeleteOne{builder}
+}
+
+// Query returns a query builder for ForkSyncRun.
+func (c *ForkSyncRunClient) Query() *ForkSyncRunQuery {
+	return &ForkSyncRunQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeForkSyncRun},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ForkSyncRun entity by its id.
+func (c *ForkSyncRunClient) Get(ctx context.Context, id string) (*ForkSyncRun, error) {
+	return c.Query().Where(forksyncrun.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ForkSyncRunClient) GetX(ctx context.Context, id string) *ForkSyncRun {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryItems queries the items edge of a ForkSyncRun.
+func (c *ForkSyncRunClient) QueryItems(_m *ForkSyncRun) *ForkSyncRunItemQuery {
+	query := (&ForkSyncRunItemClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(forksyncrun.Table, forksyncrun.FieldID, id),
+			sqlgraph.To(forksyncrunitem.Table, forksyncrunitem.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, forksyncrun.ItemsTable, forksyncrun.ItemsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *ForkSyncRunClient) Hooks() []Hook {
+	return c.hooks.ForkSyncRun
+}
+
+// Interceptors returns the client interceptors.
+func (c *ForkSyncRunClient) Interceptors() []Interceptor {
+	return c.inters.ForkSyncRun
+}
+
+func (c *ForkSyncRunClient) mutate(ctx context.Context, m *ForkSyncRunMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ForkSyncRunCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ForkSyncRunUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ForkSyncRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ForkSyncRunDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ForkSyncRun mutation op: %q", m.Op())
+	}
+}
+
+// ForkSyncRunItemClient is a client for the ForkSyncRunItem schema.
+type ForkSyncRunItemClient struct {
+	config
+}
+
+// NewForkSyncRunItemClient returns a client for the ForkSyncRunItem from the given config.
+func NewForkSyncRunItemClient(c config) *ForkSyncRunItemClient {
+	return &ForkSyncRunItemClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `forksyncrunitem.Hooks(f(g(h())))`.
+func (c *ForkSyncRunItemClient) Use(hooks ...Hook) {
+	c.hooks.ForkSyncRunItem = append(c.hooks.ForkSyncRunItem, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `forksyncrunitem.Intercept(f(g(h())))`.
+func (c *ForkSyncRunItemClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ForkSyncRunItem = append(c.inters.ForkSyncRunItem, interceptors...)
+}
+
+// Create returns a builder for creating a ForkSyncRunItem entity.
+func (c *ForkSyncRunItemClient) Create() *ForkSyncRunItemCreate {
+	mutation := newForkSyncRunItemMutation(c.config, OpCreate)
+	return &ForkSyncRunItemCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ForkSyncRunItem entities.
+func (c *ForkSyncRunItemClient) CreateBulk(builders ...*ForkSyncRunItemCreate) *ForkSyncRunItemCreateBulk {
+	return &ForkSyncRunItemCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ForkSyncRunItemClient) MapCreateBulk(slice any, setFunc func(*ForkSyncRunItemCreate, int)) *ForkSyncRunItemCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ForkSyncRunItemCreateBulk{err: fmt.Errorf("calling to ForkSyncRunItemClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ForkSyncRunItemCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ForkSyncRunItemCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ForkSyncRunItem.
+func (c *ForkSyncRunItemClient) Update() *ForkSyncRunItemUpdate {
+	mutation := newForkSyncRunItemMutation(c.config, OpUpdate)
+	return &ForkSyncRunItemUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ForkSyncRunItemClient) UpdateOne(_m *ForkSyncRunItem) *ForkSyncRunItemUpdateOne {
+	mutation := newForkSyncRunItemMutation(c.config, OpUpdateOne, withForkSyncRunItem(_m))
+	return &ForkSyncRunItemUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ForkSyncRunItemClient) UpdateOneID(id string) *ForkSyncRunItemUpdateOne {
+	mutation := newForkSyncRunItemMutation(c.config, OpUpdateOne, withForkSyncRunItemID(id))
+	return &ForkSyncRunItemUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ForkSyncRunItem.
+func (c *ForkSyncRunItemClient) Delete() *ForkSyncRunItemDelete {
+	mutation := newForkSyncRunItemMutation(c.config, OpDelete)
+	return &ForkSyncRunItemDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ForkSyncRunItemClient) DeleteOne(_m *ForkSyncRunItem) *ForkSyncRunItemDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ForkSyncRunItemClient) DeleteOneID(id string) *ForkSyncRunItemDeleteOne {
+	builder := c.Delete().Where(forksyncrunitem.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ForkSyncRunItemDeleteOne{builder}
+}
+
+// Query returns a query builder for ForkSyncRunItem.
+func (c *ForkSyncRunItemClient) Query() *ForkSyncRunItemQuery {
+	return &ForkSyncRunItemQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeForkSyncRunItem},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ForkSyncRunItem entity by its id.
+func (c *ForkSyncRunItemClient) Get(ctx context.Context, id string) (*ForkSyncRunItem, error) {
+	return c.Query().Where(forksyncrunitem.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ForkSyncRunItemClient) GetX(ctx context.Context, id string) *ForkSyncRunItem {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryRun queries the run edge of a ForkSyncRunItem.
+func (c *ForkSyncRunItemClient) QueryRun(_m *ForkSyncRunItem) *ForkSyncRunQuery {
+	query := (&ForkSyncRunClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(forksyncrunitem.Table, forksyncrunitem.FieldID, id),
+			sqlgraph.To(forksyncrun.Table, forksyncrun.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, forksyncrunitem.RunTable, forksyncrunitem.RunColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *ForkSyncRunItemClient) Hooks() []Hook {
+	return c.hooks.ForkSyncRunItem
+}
+
+// Interceptors returns the client interceptors.
+func (c *ForkSyncRunItemClient) Interceptors() []Interceptor {
+	return c.inters.ForkSyncRunItem
+}
+
+func (c *ForkSyncRunItemClient) mutate(ctx context.Context, m *ForkSyncRunItemMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ForkSyncRunItemCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ForkSyncRunItemUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ForkSyncRunItemUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ForkSyncRunItemDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ForkSyncRunItem mutation op: %q", m.Op())
+	}
+}
+
+// ForkSyncStateClient is a client for the ForkSyncState schema.
+type ForkSyncStateClient struct {
+	config
+}
+
+// NewForkSyncStateClient returns a client for the ForkSyncState from the given config.
+func NewForkSyncStateClient(c config) *ForkSyncStateClient {
+	return &ForkSyncStateClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `forksyncstate.Hooks(f(g(h())))`.
+func (c *ForkSyncStateClient) Use(hooks ...Hook) {
+	c.hooks.ForkSyncState = append(c.hooks.ForkSyncState, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `forksyncstate.Intercept(f(g(h())))`.
+func (c *ForkSyncStateClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ForkSyncState = append(c.inters.ForkSyncState, interceptors...)
+}
+
+// Create returns a builder for creating a ForkSyncState entity.
+func (c *ForkSyncStateClient) Create() *ForkSyncStateCreate {
+	mutation := newForkSyncStateMutation(c.config, OpCreate)
+	return &ForkSyncStateCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ForkSyncState entities.
+func (c *ForkSyncStateClient) CreateBulk(builders ...*ForkSyncStateCreate) *ForkSyncStateCreateBulk {
+	return &ForkSyncStateCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ForkSyncStateClient) MapCreateBulk(slice any, setFunc func(*ForkSyncStateCreate, int)) *ForkSyncStateCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ForkSyncStateCreateBulk{err: fmt.Errorf("calling to ForkSyncStateClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ForkSyncStateCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ForkSyncStateCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ForkSyncState.
+func (c *ForkSyncStateClient) Update() *ForkSyncStateUpdate {
+	mutation := newForkSyncStateMutation(c.config, OpUpdate)
+	return &ForkSyncStateUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ForkSyncStateClient) UpdateOne(_m *ForkSyncState) *ForkSyncStateUpdateOne {
+	mutation := newForkSyncStateMutation(c.config, OpUpdateOne, withForkSyncState(_m))
+	return &ForkSyncStateUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ForkSyncStateClient) UpdateOneID(id int64) *ForkSyncStateUpdateOne {
+	mutation := newForkSyncStateMutation(c.config, OpUpdateOne, withForkSyncStateID(id))
+	return &ForkSyncStateUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ForkSyncState.
+func (c *ForkSyncStateClient) Delete() *ForkSyncStateDelete {
+	mutation := newForkSyncStateMutation(c.config, OpDelete)
+	return &ForkSyncStateDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ForkSyncStateClient) DeleteOne(_m *ForkSyncState) *ForkSyncStateDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ForkSyncStateClient) DeleteOneID(id int64) *ForkSyncStateDeleteOne {
+	builder := c.Delete().Where(forksyncstate.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ForkSyncStateDeleteOne{builder}
+}
+
+// Query returns a query builder for ForkSyncState.
+func (c *ForkSyncStateClient) Query() *ForkSyncStateQuery {
+	return &ForkSyncStateQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeForkSyncState},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ForkSyncState entity by its id.
+func (c *ForkSyncStateClient) Get(ctx context.Context, id int64) (*ForkSyncState, error) {
+	return c.Query().Where(forksyncstate.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ForkSyncStateClient) GetX(ctx context.Context, id int64) *ForkSyncState {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *ForkSyncStateClient) Hooks() []Hook {
+	return c.hooks.ForkSyncState
+}
+
+// Interceptors returns the client interceptors.
+func (c *ForkSyncStateClient) Interceptors() []Interceptor {
+	return c.inters.ForkSyncState
+}
+
+func (c *ForkSyncStateClient) mutate(ctx context.Context, m *ForkSyncStateMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ForkSyncStateCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ForkSyncStateUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ForkSyncStateUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ForkSyncStateDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ForkSyncState mutation op: %q", m.Op())
 	}
 }
 
@@ -2635,15 +3092,16 @@ func (c *WorkflowRunClient) mutate(ctx context.Context, m *WorkflowRunMutation) 
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		AdminAccount, AdminSession, AuditLog, Event, GitHubInstallation,
-		NotificationChannel, NotificationOutbox, RepoStatSnapshot, Repository,
-		SecurityAlert, StarredRepoTracker, SyncCursor, SystemLease, SystemSetting,
-		WebhookDelivery, WorkItem, WorkflowRun []ent.Hook
+		AdminAccount, AdminSession, AuditLog, Event, ForkSyncRun, ForkSyncRunItem,
+		ForkSyncState, GitHubInstallation, NotificationChannel, NotificationOutbox,
+		RepoStatSnapshot, Repository, SecurityAlert, StarredRepoTracker, SyncCursor,
+		SystemLease, SystemSetting, WebhookDelivery, WorkItem, WorkflowRun []ent.Hook
 	}
 	inters struct {
-		AdminAccount, AdminSession, AuditLog, Event, GitHubInstallation,
-		NotificationChannel, NotificationOutbox, RepoStatSnapshot, Repository,
-		SecurityAlert, StarredRepoTracker, SyncCursor, SystemLease, SystemSetting,
-		WebhookDelivery, WorkItem, WorkflowRun []ent.Interceptor
+		AdminAccount, AdminSession, AuditLog, Event, ForkSyncRun, ForkSyncRunItem,
+		ForkSyncState, GitHubInstallation, NotificationChannel, NotificationOutbox,
+		RepoStatSnapshot, Repository, SecurityAlert, StarredRepoTracker, SyncCursor,
+		SystemLease, SystemSetting, WebhookDelivery, WorkItem,
+		WorkflowRun []ent.Interceptor
 	}
 )

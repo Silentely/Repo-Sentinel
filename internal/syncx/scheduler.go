@@ -43,6 +43,7 @@ type Scheduler struct {
 	External   *ExternalPoller
 	Starred    *StarredReleasePoller
 	Digest     *digest.Generator
+	ForkSync   func(context.Context) error
 	Logger     *slog.Logger
 
 	ReconcileEvery time.Duration
@@ -311,6 +312,23 @@ func (s *Scheduler) Run(ctx context.Context) {
 		}
 	}()
 
+	if s.ForkSync != nil {
+		wg.Go(func() {
+			ticker := time.NewTicker(5 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					_, err := runner.RunWithLease(ctx, "fork_sync", 30*time.Second, s.ForkSync)
+					if err != nil && ctx.Err() == nil && s.Logger != nil {
+						s.Logger.Warn("fork sync scheduler error", "error_code", "fork_sync_tick_failed")
+					}
+				}
+			}
+		})
+	}
 	wg.Wait()
 }
 

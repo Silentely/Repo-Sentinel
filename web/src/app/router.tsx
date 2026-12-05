@@ -22,6 +22,7 @@ import { RouteErrorFallback, RouteNotFoundFallback, RoutePendingFallback } from 
 // 全部页面按路由拆分 chunk（含认证链路，其表单校验库体量不小）。
 const LoginPage = lazy(() => import("../features/auth/login-page").then((m) => ({ default: m.LoginPage })));
 const SetupPage = lazy(() => import("../features/auth/setup-page").then((m) => ({ default: m.SetupPage })));
+const ForkSyncPage = lazyRouteComponent(() => import("../features/fork-sync/fork-sync-page"), "ForkSyncPage");
 const DashboardPage = lazyRouteComponent(() => import("../features/monitor/dashboard-page"), "DashboardPage");
 const NotifyPage = lazyRouteComponent(() => import("../features/monitor/notify-page"), "NotifyPage");
 const OutboxPage = lazyRouteComponent(() => import("../features/monitor/outbox-page"), "OutboxPage");
@@ -158,6 +159,12 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
+const forkSyncRoute = createRoute({
+  getParentRoute: () => authenticatedRoute,
+  path: "/fork-sync",
+  component: ForkSyncPage,
+});
+
 const starredReleasesRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/starred-releases",
@@ -185,6 +192,7 @@ const routeTree = rootRoute.addChildren([
     issuesRoute,
     pullRequestsRoute,
     reposRoute,
+    forkSyncRoute,
     actionsRoute,
     securityRoute,
     githubRoute,

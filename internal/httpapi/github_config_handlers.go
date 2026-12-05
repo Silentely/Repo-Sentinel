@@ -352,6 +352,13 @@ func (s *server) handleGetGitHubManifest(w http.ResponseWriter, r *http.Request)
 			"dependabot_alert", "code_scanning_alert", "secret_scanning_alert",
 		},
 	}
+	if r.URL.Query().Get("fork_sync_write") == "true" {
+		permissions := manifest["default_permissions"].(map[string]string)
+		permissions["contents"] = "write"
+		if r.URL.Query().Get("fork_sync_workflows") == "true" {
+			permissions["workflows"] = "write"
+		}
+	}
 	writeJSON(w, http.StatusOK, manifest)
 }
 

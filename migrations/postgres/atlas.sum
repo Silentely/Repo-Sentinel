@@ -1,4 +1,4 @@
-h1:JGBR7XNb8HggINTCKI3ceHR/5AunQYf6i/xbnvaXalQ=
+h1:c7QYoj9EbAhr+G02ebZFgznbEkXWLgL9uIlm1rUBxys=
 20260727000100_initial.sql h1:flTt/4EIbVVbivWtwkV6G8WDC6zLDOE9jCd2zvrlRBo=
 20260728000100_domain_core.sql h1:MHOJX9iFWZGdoa92CJbhfOydpQcb/HW9BSXS+oPnpKU=
 20260729000100_repo_capability_toggles.sql h1:F00DXUB6k5F9Pi7eQ9wELVPUwCDIEkmw0gUpJp4RmeI=
@@ -23,3 +23,5 @@ h1:JGBR7XNb8HggINTCKI3ceHR/5AunQYf6i/xbnvaXalQ=
 20261005000200_outbox_claim_tokens.sql h1:gdnleneDM9KIxE5yWutPZwQo6A7wDoWoLfLr5xaMZto=
 20261005000300_channel_routing_and_mute.sql h1:MAxIlgUd64dOi4O9uxvyQ7Sl2xhZispcxC1YTC131dM=
 20261020000100_jev_incident_tags.sql h1:IMy3ShuaRtVIoIzbZ4poAg9K1w5+VfZ9/2Aumc/l584=
+20261205000100_fork_sync.sql h1:uREm7RMfGPKpbqIU+SV8Oxri7AMF1MHVoH6lXqUnRi8=
+20261205000200_fork_sync_permissions.sql h1:ObFWObUqUU3P/G681o52dWV+GsUGmYr8YrwFaPNyRA0=

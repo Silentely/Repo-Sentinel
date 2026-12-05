@@ -573,6 +573,8 @@ type StarredRepoTracker struct {
 
 // ListFilter 通用列表筛选。
 type ListFilter struct {
+	// Sort 为支持排序选择的资源指定排序方式。
+	Sort    string
 	Page    int
 	PerPage int
 	// 可选筛选

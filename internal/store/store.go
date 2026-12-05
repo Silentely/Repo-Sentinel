@@ -60,6 +60,8 @@ type Store interface {
 	Audits() AuditStore
 	Installations() InstallationStore
 	Repositories() RepositoryStore
+	ForkSyncStates() ForkSyncStateStore
+	ForkSyncRuns() ForkSyncRunStore
 	WebhookDeliveries() WebhookDeliveryStore
 	WorkItems() WorkItemStore
 	WorkflowRuns() WorkflowRunStore

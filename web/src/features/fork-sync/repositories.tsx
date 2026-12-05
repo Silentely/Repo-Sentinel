@@ -1,0 +1,165 @@
+import { Link } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useDeferredValue, useState, type FormEvent } from "react";
+
+import { EmptyState } from "../../components/empty-state";
+import { QueryGate } from "../../components/query-gate";
+import { forkQueryKey, getRepositories, savePolicy, type ForkRepository, type RunMode, type Strategy } from "./api";
+import { dateLabel, Failure, Pagination, PullLink, Status, strategies } from "./display";
+
+const filters = [
+  ["", "全部状态"], ["already_current", "已是最新"], ["synced", "已同步"],
+  ["behind", "落后"], ["ahead", "含独立提交"], ["diverged", "已分歧"],
+  ["pending_pr", "待审核 PR"], ["failed", "失败"], ["permission_denied", "权限不足"],
+] as const;
+
+export function Repositories({ action, busy }: { action: (mode: RunMode, ids: number[]) => void; busy: boolean }) {
+  const client = useQueryClient();
+  const [search, setSearch] = useState("");
+  const query = useDeferredValue(search);
+  const [status, setStatus] = useState("");
+  const [sort, setSort] = useState("name");
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [editing, setEditing] = useState<{ ids: number[]; strategy: Strategy; period?: number }>();
+  const repos = useQuery({
+    queryKey: [...forkQueryKey, "repositories", page, query, status, sort],
+    queryFn: ({ signal }) => getRepositories(page, query, status, sort, signal),
+  });
+  const policy = useMutation({
+    mutationFn: ({ ids, strategy, period }: NonNullable<typeof editing>) => savePolicy(ids, strategy, period),
+    onSuccess: () => {
+      setEditing(undefined);
+      return client.invalidateQueries({ queryKey: [...forkQueryKey, "repositories"] });
+    },
+  });
+
+  const rows = repos.data?.items ?? [];
+  const eligible = rows.filter(canSelect).map((row) => row.github_repo_id);
+  const selectedOnPage = eligible.filter((id) => selected.includes(id));
+  const pageSelected = eligible.length > 0 && selectedOnPage.length === eligible.length;
+
+  function toggle(id: number) {
+    setSelected((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]);
+  }
+
+  function togglePage() {
+    setSelected((ids) => pageSelected
+      ? ids.filter((id) => !eligible.includes(id))
+      : [...ids, ...eligible.filter((id) => !ids.includes(id))]);
+  }
+
+  function changeFilter(setter: (value: string) => void, value: string) {
+    setter(value);
+    setSelected([]);
+    setPage(1);
+  }
+
+  function edit(ids: number[], strategy: Strategy, period?: number) {
+    policy.reset();
+    setEditing({ ids, strategy, period });
+  }
+
+  function submitPolicy(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editing) return;
+    const form = new FormData(event.currentTarget);
+    const period = String(form.get("period") ?? "");
+    policy.mutate({ ids: editing.ids, strategy: String(form.get("strategy")) as Strategy, period: period ? Number(period) : undefined });
+  }
+
+  return (
+    <section aria-label="Fork 仓库" className="fork-stack">
+      <div className="fork-toolbar">
+        <input type="search" className="search-input" aria-label="搜索仓库或上游" placeholder="搜索仓库或上游" value={search} onChange={(event) => changeFilter(setSearch, event.target.value)} />
+        <select aria-label="同步状态" value={status} onChange={(event) => changeFilter(setStatus, event.target.value)}>
+          {filters.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+        <select aria-label="仓库排序" value={sort} onChange={(event) => changeFilter(setSort, event.target.value)}>
+          <option value="name">按仓库名称</option>
+          <option value="behind">按落后提交数</option>
+          <option value="last_checked_at">按最近检查</option>
+        </select>
+      </div>
+
+      {selected.length > 0 && (
+        <div className="fork-toolbar fork-selected" aria-live="polite">
+          <strong>已选 {selected.length} 个仓库</strong>
+          <button type="button" className="quiet-button" disabled={busy} onClick={() => action("check", selected)}>检查所选</button>
+          <button type="button" className="quiet-button" disabled={busy} onClick={() => action("dry_run", selected)}>预演所选</button>
+          <button type="button" className="secondary-button" disabled={busy} onClick={() => action("sync", selected)}>同步所选</button>
+          <button type="button" className="quiet-button" onClick={() => edit(selected, "monitor")}>批量修改策略</button>
+          <button type="button" className="quiet-button" onClick={() => setSelected([])}>清除选择</button>
+        </div>
+      )}
+
+      {editing && (
+        <form className="fork-policy fork-toolbar" onSubmit={submitPolicy} key={editing.ids.join(",")}>
+          <strong>修改 {editing.ids.length} 个仓库的策略</strong>
+          <label>同步策略<select name="strategy" defaultValue={editing.strategy}>
+            {Object.entries(strategies).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+          </select></label>
+          <label>同步周期（分钟）<input name="period" type="number" min="5" max="10080" placeholder="沿用全局周期" defaultValue={editing.period} /></label>
+          <button type="submit" className="primary-button" disabled={policy.isPending}>保存策略</button>
+          <button type="button" className="quiet-button" disabled={policy.isPending} onClick={() => setEditing(undefined)}>取消编辑</button>
+        </form>
+      )}
+      {policy.error && <Failure error={policy.error} />}
+
+      <QueryGate query={repos} isEmpty={!rows.length} emptyState={<EmptyState title="没有匹配的 Fork" description={query || status ? "可清除筛选重新搜索。" : "安装 GitHub App 后可检查已授权的 Fork。"} illustration="tree" />}>
+        <div className="fork-table-scroll" tabIndex={0} aria-label="Fork 仓库明细">
+          <table className="fork-table fork-repo-table">
+            <thead><tr>
+              <th scope="col"><input type="checkbox" aria-label="选择此页仓库" disabled={!eligible.length} checked={pageSelected} onChange={togglePage} /></th>
+              <th scope="col">仓库 / 上游</th><th scope="col">提交差异</th><th scope="col">策略 / 状态</th><th scope="col">最近检查 / 同步</th><th scope="col">操作</th>
+            </tr></thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.github_repo_id}>
+                  <td className="fork-cell-select"><input type="checkbox" aria-label={`选择 ${row.full_name}`} disabled={!canSelect(row)} checked={selected.includes(row.github_repo_id)} onChange={() => toggle(row.github_repo_id)} /></td>
+                  <th scope="row">
+                    <strong>{row.full_name}</strong><small>{row.default_branch || "—"}{row.visibility ? ` · ${row.visibility === "private" ? "私有" : row.visibility === "public" ? "公开" : row.visibility}` : ""}</small>
+                    <small>上游 {row.parent_full_name || "—"}{row.parent_default_branch ? ` · ${row.parent_default_branch}` : ""}</small>
+                    {row.authorized && <small>Contents {permissionLevel(row.contents_read, row.contents_write)} · PR {permissionLevel(row.pull_requests_read, row.pull_requests_write)} · Workflows {permissionLevel(row.workflows_read, row.workflows_write)}</small>}
+                  </th>
+                  <td className="fork-mono" data-label="提交差异"><span title="领先">↑ {row.ahead ?? 0}</span><span title="落后"> · ↓ {row.behind ?? 0}</span></td>
+                  <td data-label="策略 / 状态"><Status value={row.status} /><small>{strategies[row.strategy] || "—"}</small><PermissionNote row={row} /><PullLink url={row.pr_url} /></td>
+                  <td className="fork-mono" data-label="最近检查 / 同步"><span>{dateLabel(row.last_checked_at)}</span><small>{dateLabel(row.last_synced_at)}</small></td>
+                  <td className="fork-cell-actions">
+                    <div className="fork-row-actions">
+                      <button type="button" className="quiet-button" disabled={busy || !canSelect(row)} onClick={() => action("check", [row.github_repo_id])}>检查</button>
+                      <button type="button" className="quiet-button" disabled={busy || !canSelect(row)} onClick={() => action("dry_run", [row.github_repo_id])}>预演</button>
+                      <button type="button" className="quiet-button" disabled={busy || !canSelect(row) || row.strategy === "disabled"} onClick={() => action("sync", [row.github_repo_id])}>同步</button>
+                      <button type="button" className="quiet-button" disabled={!canSelect(row)} onClick={() => edit([row.github_repo_id], row.strategy, row.period_minutes)}>策略</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </QueryGate>
+      {repos.data && repos.data.total > repos.data.page_size &&
+        <Pagination page={page} total={repos.data.total} size={repos.data.page_size} setPage={setPage} />}
+    </section>
+  );
+}
+
+function permissionLevel(read: boolean, write: boolean) {
+  return write ? "读写" : read ? "只读" : "未确认";
+}
+
+function canSelect(row: ForkRepository) {
+  return row.authorized && !row.archived && !row.disabled;
+}
+
+function PermissionNote({ row }: { row: ForkRepository }) {
+  if (row.error_code?.includes("write_required") || row.error_code?.includes("permission_denied")) {
+    return <small>{row.error_message || "GitHub App 写权限不足，已降级为只读。"} <Link to="/github">查看权限</Link></small>;
+  }
+  if (!row.authorized) return <small>GitHub App 已失去访问权限</small>;
+  if (row.archived || row.disabled) return <small>{row.archived ? "仓库已归档" : "GitHub 已停用仓库"}</small>;
+  if (row.contents_permission && row.contents_permission !== "write") return <small>Contents 只读</small>;
+  if (row.pull_requests_permission && row.pull_requests_permission !== "write") return <small>Pull requests 只读</small>;
+  return row.error_message ? <small>{row.error_message}</small> : null;
+}

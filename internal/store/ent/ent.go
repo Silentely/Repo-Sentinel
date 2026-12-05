@@ -16,6 +16,9 @@ import (
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/adminsession"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/auditlog"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/event"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncrun"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncrunitem"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncstate"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/githubinstallation"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/notificationchannel"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/notificationoutbox"
@@ -93,6 +96,9 @@ func checkColumn(t, c string) error {
 			adminsession.Table:        adminsession.ValidColumn,
 			auditlog.Table:            auditlog.ValidColumn,
 			event.Table:               event.ValidColumn,
+			forksyncrun.Table:         forksyncrun.ValidColumn,
+			forksyncrunitem.Table:     forksyncrunitem.ValidColumn,
+			forksyncstate.Table:       forksyncstate.ValidColumn,
 			githubinstallation.Table:  githubinstallation.ValidColumn,
 			notificationchannel.Table: notificationchannel.ValidColumn,
 			notificationoutbox.Table:  notificationoutbox.ValidColumn,

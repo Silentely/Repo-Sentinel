@@ -1175,8 +1175,11 @@ export async function executeChatOpsWebAction(req: ChatOpsWebActionRequest): Pro
   });
 }
 
-export async function fetchGitHubManifest(): Promise<Record<string, unknown>> {
-  return await apiRequest<Record<string, unknown>>("/api/v1/github/manifest");
+export async function fetchGitHubManifest(options?: { forkSyncWrite: boolean; forkSyncWorkflows: boolean }): Promise<Record<string, unknown>> {
+  const params = new URLSearchParams();
+  if (options?.forkSyncWrite) params.set("fork_sync_write", "true");
+  if (options?.forkSyncWrite && options.forkSyncWorkflows) params.set("fork_sync_workflows", "true");
+  return apiRequest<Record<string, unknown>>("/api/v1/github/manifest" + (params.size ? "?" + params : ""));
 }
 
 export async function exchangeGitHubManifest(code: string): Promise<{ success: boolean; app_id: number; client_id: string }> {

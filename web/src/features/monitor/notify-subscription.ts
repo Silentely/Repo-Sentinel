@@ -3,7 +3,7 @@
 export const SUBSCRIBABLE_KINDS: Array<{
   value: string;
   label: string;
-  featureKey:
+  featureKey?:
     | "feature.issues"
     | "feature.pull_requests"
     | "feature.actions"
@@ -21,6 +21,7 @@ export const SUBSCRIBABLE_KINDS: Array<{
   { value: "star", label: "Star", featureKey: "feature.stars" },
   { value: "watch", label: "Watch", featureKey: "feature.watches" },
   { value: "release", label: "Release", featureKey: "feature.starred_releases" },
+  { value: "fork_sync", label: "上游同步" },
 ];
 
 // uiCheckedKinds 将后端的 event_kinds（null/undefined=订阅全部）映射为 UI 勾选态数组。

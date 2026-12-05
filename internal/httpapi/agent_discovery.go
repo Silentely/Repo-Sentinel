@@ -1514,6 +1514,36 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 		}),
 	}
 
+	for _, endpoint := range []struct{ path, method, operation, code string }{
+		{"/overview", "get", "getForkSyncOverview", "200"},
+		{"/settings", "get", "getForkSyncSettings", "200"},
+		{"/settings", "put", "updateForkSyncSettings", "200"},
+		{"/repositories", "get", "listForkSyncRepositories", "200"},
+		{"/repositories/policy", "put", "updateForkSyncPolicy", "200"},
+		{"/runs", "get", "listForkSyncRuns", "200"},
+		{"/runs", "post", "enqueueForkSyncRun", "202"},
+		{"/runs/{id}", "get", "getForkSyncRun", "200"},
+		{"/runs/{id}/cancel", "post", "cancelForkSyncRun", "202"},
+		{"/runs/{id}/retry", "post", "retryForkSyncRun", "202"},
+	} {
+		path := "/api/v1/fork-sync" + endpoint.path
+		entry, ok := paths[path].(map[string]any)
+		if !ok {
+			entry = map[string]any{}
+			paths[path] = entry
+		}
+		operation := map[string]any{"operationId": endpoint.operation, "responses": map[string]any{endpoint.code: jsonResponse("Fork Sync", map[string]any{"type": "object"})}}
+		if endpoint.method == "get" {
+			operation["security"] = []any{authed}
+		} else {
+			operation["description"] = "需要管理员 Cookie 会话与 CSRF 令牌。"
+		}
+		if strings.Contains(path, "{id}") {
+			operation["parameters"] = []any{map[string]any{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "string"}}}
+		}
+		entry[endpoint.method] = operation
+	}
+
 	return map[string]any{
 		"openapi": "3.1.0",
 		"info": map[string]any{

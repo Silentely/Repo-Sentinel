@@ -1,6 +1,7 @@
 package githubx
 
 import (
+	"bytes"
 	"context"
 	"crypto/rsa"
 	"crypto/x509"
@@ -34,16 +35,18 @@ type AppClient struct {
 	HTTP          *http.Client
 	BaseURL       string // 默认 https://api.github.com
 
-	mu    sync.Mutex
-	key   *rsa.PrivateKey
-	cache map[int64]cachedToken
+	mu        sync.Mutex
+	key       *rsa.PrivateKey
+	cache     map[int64]cachedToken
+	readCache map[int64]cachedToken
 	// inflight 合并同一 installation 的并发 token 获取，避免对签发端点惊群请求。
 	inflight map[int64]*tokenCall
 }
 
 type cachedToken struct {
-	Token     string
-	ExpiresAt time.Time
+	Token       string
+	ExpiresAt   time.Time
+	Permissions map[string]string
 }
 
 // tokenCall 代表一个在途的 installation token 获取；done 关闭后结果可用。
@@ -77,6 +80,7 @@ func (c *AppClient) Configure(appID int64, privateKeyPath, privateKeyPEM string)
 	c.PrivateKeyPEM = strings.TrimSpace(privateKeyPEM)
 	c.key = nil
 	c.cache = make(map[int64]cachedToken)
+	c.readCache = nil
 	c.inflight = make(map[int64]*tokenCall)
 }
 
@@ -218,13 +222,16 @@ func (c *AppClient) InstallationToken(ctx context.Context, installationID int64)
 	go func() {
 		fetchCtx, fetchCancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer fetchCancel()
-		token, expiresAt, err := c.fetchInstallationToken(fetchCtx, installationID)
+		result, err := c.fetchInstallationToken(fetchCtx, installationID, nil)
 
 		c.mu.Lock()
-		if err == nil && c.cache != nil {
-			c.cache[installationID] = cachedToken{Token: token, ExpiresAt: expiresAt}
+		if err == nil {
+			if c.cache == nil {
+				c.cache = make(map[int64]cachedToken)
+			}
+			c.cache[installationID] = result
 		}
-		call.token, call.err = token, err
+		call.token, call.err = result.Token, err
 		close(call.done)
 		delete(c.inflight, installationID)
 		c.mu.Unlock()
@@ -238,47 +245,108 @@ func (c *AppClient) InstallationToken(ctx context.Context, installationID int64)
 	}
 }
 
+// CachedInstallationToken returns an existing token without issuing a request.
+func (c *AppClient) CachedInstallationToken(installationID int64) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	tok, ok := c.cache[installationID]
+	if !ok || time.Now().After(tok.ExpiresAt.Add(-2*time.Minute)) {
+		return ""
+	}
+	return tok.Token
+}
+
+func (c *AppClient) CachedReadInstallationToken(id int64) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	token := c.readCache[id]
+	if time.Until(token.ExpiresAt) > 2*time.Minute {
+		return token.Token
+	}
+	return ""
+}
+
+func (c *AppClient) ReadInstallationToken(ctx context.Context, id int64) (string, error) {
+	if token := c.CachedReadInstallationToken(id); token != "" {
+		return token, nil
+	}
+	permissions := map[string]string{"contents": "read", "pull_requests": "read"}
+	body, err := json.Marshal(map[string]any{"permissions": permissions})
+	if err != nil {
+		return "", err
+	}
+	token, err := c.fetchInstallationToken(ctx, id, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	for _, level := range token.Permissions {
+		if level != "read" {
+			return "", errors.New("installation token has non-read permissions")
+		}
+	}
+	if token.Token == "" || token.Permissions["contents"] != "read" || token.Permissions["pull_requests"] != "read" || time.Until(token.ExpiresAt) <= 2*time.Minute {
+		return "", errors.New("installation token lacks required read permissions")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.readCache == nil {
+		c.readCache = make(map[int64]cachedToken)
+	}
+	c.readCache[id] = token
+	return token.Token, nil
+}
+
 // fetchInstallationToken 执行实际的 token 签发请求（须在锁外调用）。
-func (c *AppClient) fetchInstallationToken(ctx context.Context, installationID int64) (string, time.Time, error) {
+func (c *AppClient) CachedInstallationPermission(installationID int64, permission string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cache[installationID].Permissions[permission]
+}
+
+func (c *AppClient) fetchInstallationToken(ctx context.Context, installationID int64, bodyReader io.Reader) (cachedToken, error) {
 	jwtToken, err := c.AppJWT()
 	if err != nil {
-		return "", time.Time{}, err
+		return cachedToken{}, err
 	}
 	base := strings.TrimSpace(c.BaseURL)
 	if base == "" {
 		base = "https://api.github.com"
 	}
 	url := base + "/app/installations/" + strconv.FormatInt(installationID, 10) + "/access_tokens"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bodyReader)
 	if err != nil {
-		return "", time.Time{}, err
+		return cachedToken{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+jwtToken)
 	req.Header.Set("Accept", "application/vnd.github+json")
+	if bodyReader != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
-		return "", time.Time{}, err
+		return cachedToken{}, err
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if ok, rle := parseRateLimitError(resp, body); ok {
-		return "", time.Time{}, rle
+		return cachedToken{}, rle
 	}
 	if resp.StatusCode == http.StatusForbidden {
-		return "", time.Time{}, fmt.Errorf("installation_token_http_%d", resp.StatusCode)
+		return cachedToken{}, fmt.Errorf("installation_token_http_%d", resp.StatusCode)
 	}
 	if resp.StatusCode >= 300 {
-		return "", time.Time{}, fmt.Errorf("installation_token_http_%d", resp.StatusCode)
+		return cachedToken{}, fmt.Errorf("installation_token_http_%d", resp.StatusCode)
 	}
 	var parsed struct {
-		Token     string    `json:"token"`
-		ExpiresAt time.Time `json:"expires_at"`
+		Token       string            `json:"token"`
+		ExpiresAt   time.Time         `json:"expires_at"`
+		Permissions map[string]string `json:"permissions"`
 	}
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return "", time.Time{}, err
+		return cachedToken{}, err
 	}
-	return parsed.Token, parsed.ExpiresAt, nil
+	return cachedToken{Token: parsed.Token, ExpiresAt: parsed.ExpiresAt, Permissions: parsed.Permissions}, nil
 }
 
 // ProbeRateLimit 查询首个未暂停安装的 REST 配额，不汇总各安装的独立配额。
@@ -401,11 +469,23 @@ func (c *AppClient) baseURL() string {
 // 其余 403/4xx/5xx → HTTPStatusError（403 需区分限流与权限/功能未开启，不能一律当限流）；
 // 304（条件请求命中）→ errNotModified。
 func (c *AppClient) doJSONReq(ctx context.Context, method, path, token, ifNoneMatch string, out any) (rateRemaining int, link, etag string, err error) {
+	return c.doJSONWithBody(ctx, method, path, token, ifNoneMatch, nil, out)
+}
+
+func (c *AppClient) doJSONWithBody(ctx context.Context, method, path, token, ifNoneMatch string, input, out any) (rateRemaining int, link, etag string, err error) {
+	var requestBody io.Reader
+	if input != nil {
+		raw, err := json.Marshal(input)
+		if err != nil {
+			return 0, "", "", err
+		}
+		requestBody = bytes.NewReader(raw)
+	}
 	full := path
 	if strings.HasPrefix(path, "/") {
 		full = c.baseURL() + path
 	}
-	req, err := http.NewRequestWithContext(ctx, method, full, nil)
+	req, err := http.NewRequestWithContext(ctx, method, full, requestBody)
 	if err != nil {
 		return 0, "", "", err
 	}
@@ -419,7 +499,16 @@ func (c *AppClient) doJSONReq(ctx context.Context, method, path, token, ifNoneMa
 	if ifNoneMatch != "" {
 		req.Header.Set("If-None-Match", ifNoneMatch)
 	}
-	resp, err := c.httpClient().Do(req)
+	client := c.httpClient()
+	if requestBody != nil {
+		req.Header.Set("Content-Type", "application/json")
+		// A rename or transfer can redirect to a different API resource.
+		// Require callers to rediscover the destination before writing to it.
+		writeClient := *client
+		writeClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &writeClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, "", "", err
 	}

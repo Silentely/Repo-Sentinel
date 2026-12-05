@@ -57,6 +57,42 @@ func (f EventFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.EventMutation", m)
 }
 
+// The ForkSyncRunFunc type is an adapter to allow the use of ordinary
+// function as ForkSyncRun mutator.
+type ForkSyncRunFunc func(context.Context, *ent.ForkSyncRunMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ForkSyncRunFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ForkSyncRunMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ForkSyncRunMutation", m)
+}
+
+// The ForkSyncRunItemFunc type is an adapter to allow the use of ordinary
+// function as ForkSyncRunItem mutator.
+type ForkSyncRunItemFunc func(context.Context, *ent.ForkSyncRunItemMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ForkSyncRunItemFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ForkSyncRunItemMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ForkSyncRunItemMutation", m)
+}
+
+// The ForkSyncStateFunc type is an adapter to allow the use of ordinary
+// function as ForkSyncState mutator.
+type ForkSyncStateFunc func(context.Context, *ent.ForkSyncStateMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ForkSyncStateFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ForkSyncStateMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ForkSyncStateMutation", m)
+}
+
 // The GitHubInstallationFunc type is an adapter to allow the use of ordinary
 // function as GitHubInstallation mutator.
 type GitHubInstallationFunc func(context.Context, *ent.GitHubInstallationMutation) (ent.Value, error)

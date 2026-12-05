@@ -3,6 +3,7 @@ import {
   Archive,
   Bell,
   FolderGit2,
+  GitFork,
   GitPullRequest,
   Info,
   ListTodo,
@@ -43,6 +44,7 @@ export function mobileTitleFor(pathname: string): string {
   if (pathname.startsWith("/notifications/outbox")) return "投递记录";
   if (pathname.startsWith("/webhooks")) return "Webhook 检查";
   if (pathname.startsWith("/notifications")) return "渠道配置";
+  if (pathname.startsWith("/fork-sync")) return "上游同步";
   if (pathname.startsWith("/repos")) return "仓库管理";
   if (pathname.startsWith("/issues")) return "Issues";
   if (pathname.startsWith("/pull-requests")) return "Pull Requests";
@@ -214,6 +216,10 @@ export function RootLayout({ session }: RootLayoutProps) {
           <Link to="/repos" activeProps={{ "aria-current": "page" }}>
             <Archive aria-hidden="true" size={17} />
             <span>仓库管理</span>
+          </Link>
+          <Link to="/fork-sync" activeProps={{ "aria-current": "page" }}>
+            <GitFork aria-hidden="true" size={17} />
+            <span>上游同步</span>
           </Link>
           <span className="app-nav__label">工作区</span>
           {featureIssues ? (

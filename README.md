@@ -209,6 +209,16 @@ REPOSENTINEL_GITHUB_WEBHOOK_SECRET=dev-secret \
 
 ---
 
+### Fork Sync 上游同步
+
+管理员可在 **上游同步**（`/fork-sync`）发现 GitHub App 已获授权的 Fork，检查与直接上游的差异，按仓库选择只读监控、安全快进或提交待审核 PR，并查看逐仓运行历史。
+
+1. 确认 GitHub App 已安装到目标 Fork。在 **上游同步** 保留默认 `Monitor`，先执行手动检查。
+2. 对小范围试点仓库批准所需的 GitHub App 写权限，设置 `PR` 或 `Direct` 策略后先执行 **预演**。确认上游、目标分支与拟执行动作，再手动同步。
+3. 确认试点结果后，按需在 **设置** 启用定时同步。默认关闭定时同步，管理员仍可手动执行。
+
+参见 [Fork Sync 配置、运维与 Forkkeeper 迁移指南](docs/guide/fork-sync.md)。
+
 ## 文档
 
 完整使用文档见已部署的**文档站**：[https://repo.cosr.eu.org](https://repo.cosr.eu.org)。

@@ -17,6 +17,7 @@ import (
 	"github.com/Silentely/Repo-Sentinel/internal/config"
 	"github.com/Silentely/Repo-Sentinel/internal/cryptox"
 	"github.com/Silentely/Repo-Sentinel/internal/digest"
+	"github.com/Silentely/Repo-Sentinel/internal/forksync"
 	"github.com/Silentely/Repo-Sentinel/internal/githubx"
 	"github.com/Silentely/Repo-Sentinel/internal/httpapi"
 	"github.com/Silentely/Repo-Sentinel/internal/jev"
@@ -229,8 +230,10 @@ func buildWithDependencies(ctx context.Context, cfg config.Config, dependencies 
 			return nil, newPublicError("database_unavailable", "无法写入 star 追踪用户名。", err)
 		}
 	}
+	forkSync := &forksync.Service{Store: data, GitHub: ghClient, Logger: logger}
 	scheduler := &syncx.Scheduler{
-		Leases: data.Leases(), Reconciler: reconciler, External: external, Starred: starred, Digest: digestGen, Logger: logger,
+		ForkSync: forkSync.Tick,
+		Leases:   data.Leases(), Reconciler: reconciler, External: external, Starred: starred, Digest: digestGen, Logger: logger,
 	}
 	build := buildinfo.Current()
 	updateChecker := &updatecheck.Checker{

@@ -30,7 +30,7 @@ import { SUBSCRIBABLE_KINDS, subscriptionSummary, uiCheckedKinds } from "./notif
 import { IncidentTagSelect } from "./incident-tag-select";
 
 function kindGloballyEnabled(settings: SystemSettings | undefined, featureKey: (typeof SUBSCRIBABLE_KINDS)[number]["featureKey"]) {
-  return settings?.[featureKey] !== false;
+  return featureKey === undefined || settings?.[featureKey] !== false;
 }
 
 // ---- ChannelForm：Telegram 与 HTTP Webhook 共用的渠道配置表单 ----

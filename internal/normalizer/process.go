@@ -22,6 +22,8 @@ type Processor struct {
 	Store store.Store
 	// Logger 可选；跳过采集等静默路径留痕用（Debug 级，正常不刷屏）。
 	Logger *slog.Logger
+	// ForkSyncPullRequest is set only for opening webhooks verified by the Fork Sync service.
+	ForkSyncPullRequest bool
 }
 
 // Result 描述单次规范化结果。
@@ -681,7 +683,8 @@ func (p *Processor) processWorkItem(ctx context.Context, repo store.Repository, 
 			p.logAutoUnarchive(repo, saved, action, sender.Login)
 		}
 	}
-	suppress := repo.SyncStatus == store.SyncStatusBaseline || repo.SyncStatus == store.SyncStatusArchived
+	forkSyncOrigin := p.ForkSyncPullRequest && kind == store.WorkItemKindPR && action == "opened"
+	suppress := repo.SyncStatus == store.SyncStatusBaseline || repo.SyncStatus == store.SyncStatusArchived || forkSyncOrigin
 	fp := Fingerprint("webhook", repo.FullName, kind, ResourceIdentity(kind, int64(saved.Number), 0), action, saved.SourceUpdatedAt, item.StateHash)
 	if _, err := p.Store.Events().GetByFingerprint(ctx, fp); err == nil {
 		p.eventDuplicate(repo, kind, normalizeAction(action))
@@ -692,6 +695,9 @@ func (p *Processor) processWorkItem(ctx context.Context, repo store.Repository, 
 	payloadSummary := map[string]any{
 		"state": saved.State, "draft": saved.Draft,
 		"labels": item.LabelsJSON, "assignees": item.AssigneesJSON, "milestone": item.Milestone,
+	}
+	if forkSyncOrigin {
+		payloadSummary["automation_source"] = "fork_sync"
 	}
 	if len(extraPayload) > 0 && extraPayload[0] != nil {
 		for k, v := range extraPayload[0] {

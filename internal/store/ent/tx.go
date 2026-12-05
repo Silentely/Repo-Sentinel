@@ -20,6 +20,12 @@ type Tx struct {
 	AuditLog *AuditLogClient
 	// Event is the client for interacting with the Event builders.
 	Event *EventClient
+	// ForkSyncRun is the client for interacting with the ForkSyncRun builders.
+	ForkSyncRun *ForkSyncRunClient
+	// ForkSyncRunItem is the client for interacting with the ForkSyncRunItem builders.
+	ForkSyncRunItem *ForkSyncRunItemClient
+	// ForkSyncState is the client for interacting with the ForkSyncState builders.
+	ForkSyncState *ForkSyncStateClient
 	// GitHubInstallation is the client for interacting with the GitHubInstallation builders.
 	GitHubInstallation *GitHubInstallationClient
 	// NotificationChannel is the client for interacting with the NotificationChannel builders.
@@ -181,6 +187,9 @@ func (tx *Tx) init() {
 	tx.AdminSession = NewAdminSessionClient(tx.config)
 	tx.AuditLog = NewAuditLogClient(tx.config)
 	tx.Event = NewEventClient(tx.config)
+	tx.ForkSyncRun = NewForkSyncRunClient(tx.config)
+	tx.ForkSyncRunItem = NewForkSyncRunItemClient(tx.config)
+	tx.ForkSyncState = NewForkSyncStateClient(tx.config)
 	tx.GitHubInstallation = NewGitHubInstallationClient(tx.config)
 	tx.NotificationChannel = NewNotificationChannelClient(tx.config)
 	tx.NotificationOutbox = NewNotificationOutboxClient(tx.config)

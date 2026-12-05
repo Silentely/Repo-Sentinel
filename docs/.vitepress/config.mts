@@ -130,6 +130,7 @@ export default defineConfig({
         text: "使用指南",
         items: [
           { text: "管理员与 Session", link: "/guide/administrator" },
+          { text: "Fork Sync 上游同步", link: "/guide/fork-sync" },
           { text: "健康检查与版本", link: "/guide/health-and-version" },
           { text: "列表 API 查询参数", link: "/guide/list-api" },
           { text: "Jev 决策引擎运维", link: "/guide/jev-operations" },

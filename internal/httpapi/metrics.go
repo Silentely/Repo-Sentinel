@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Silentely/Repo-Sentinel/internal/ai"
+	"github.com/Silentely/Repo-Sentinel/internal/forksync"
 	"github.com/Silentely/Repo-Sentinel/internal/jev"
 	"github.com/Silentely/Repo-Sentinel/internal/store"
 )
@@ -136,6 +137,8 @@ func (s *server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	writeMetric("reposentinel_outbox_sent_total", "Successfully delivered notifications", "counter", metricOutboxSent.Load())
 	writeMetric("reposentinel_outbox_dead_total", "Notifications moved to dead letter", "counter", metricOutboxDead.Load())
 	writeMetric("reposentinel_reconcile_runs_total", "Reconcile job executions", "counter", metricReconcileRuns.Load())
+
+	forksync.WriteMetrics(&b)
 
 	// SSE 实时推流：在线订阅数与因背压丢弃的事件数（慢客户端会导致丢弃，需可观测）。
 	if s.sseHub != nil {

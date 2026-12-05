@@ -157,6 +157,151 @@ var (
 			},
 		},
 	}
+	// ForkSyncRunsColumns holds the columns for the "fork_sync_runs" table.
+	ForkSyncRunsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString},
+		{Name: "config", Type: field.TypeJSON},
+		{Name: "trigger", Type: field.TypeString, Default: ""},
+		{Name: "mode", Type: field.TypeString, Default: ""},
+		{Name: "status", Type: field.TypeString, Default: ""},
+		{Name: "requested_by", Type: field.TypeString, Default: ""},
+		{Name: "claim_token", Type: field.TypeString, Default: ""},
+		{Name: "started_at", Type: field.TypeTime, Nullable: true},
+		{Name: "finished_at", Type: field.TypeTime, Nullable: true},
+		{Name: "cancel_requested_at", Type: field.TypeTime, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// ForkSyncRunsTable holds the schema information for the "fork_sync_runs" table.
+	ForkSyncRunsTable = &schema.Table{
+		Name:       "fork_sync_runs",
+		Columns:    ForkSyncRunsColumns,
+		PrimaryKey: []*schema.Column{ForkSyncRunsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "fork_sync_runs_status_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{ForkSyncRunsColumns[4], ForkSyncRunsColumns[10]},
+			},
+			{
+				Name:    "fork_sync_runs_finished_at",
+				Unique:  false,
+				Columns: []*schema.Column{ForkSyncRunsColumns[8]},
+			},
+			{
+				Name:    "fork_sync_runs_single_running",
+				Unique:  true,
+				Columns: []*schema.Column{ForkSyncRunsColumns[4]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "status = 'running'",
+				},
+			},
+		},
+	}
+	// ForkSyncRunItemsColumns holds the columns for the "fork_sync_run_items" table.
+	ForkSyncRunItemsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString},
+		{Name: "github_repo_id", Type: field.TypeInt64},
+		{Name: "repository", Type: field.TypeString, Default: ""},
+		{Name: "parent_full_name", Type: field.TypeString, Default: ""},
+		{Name: "strategy", Type: field.TypeString, Default: ""},
+		{Name: "status", Type: field.TypeString, Default: ""},
+		{Name: "error_code", Type: field.TypeString, Default: ""},
+		{Name: "error_message", Type: field.TypeString, Default: ""},
+		{Name: "fork_sha", Type: field.TypeString, Default: ""},
+		{Name: "upstream_sha", Type: field.TypeString, Default: ""},
+		{Name: "after_sha", Type: field.TypeString, Default: ""},
+		{Name: "pr_url", Type: field.TypeString, Default: ""},
+		{Name: "attempts", Type: field.TypeInt, Default: 0},
+		{Name: "attempt_history", Type: field.TypeJSON, Nullable: true},
+		{Name: "ahead", Type: field.TypeInt, Default: 0},
+		{Name: "behind", Type: field.TypeInt, Default: 0},
+		{Name: "pr_number", Type: field.TypeInt, Default: 0},
+		{Name: "started_at", Type: field.TypeTime, Nullable: true},
+		{Name: "finished_at", Type: field.TypeTime, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "run_id", Type: field.TypeString},
+	}
+	// ForkSyncRunItemsTable holds the schema information for the "fork_sync_run_items" table.
+	ForkSyncRunItemsTable = &schema.Table{
+		Name:       "fork_sync_run_items",
+		Columns:    ForkSyncRunItemsColumns,
+		PrimaryKey: []*schema.Column{ForkSyncRunItemsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "fork_sync_run_items_fork_sync_runs_items",
+				Columns:    []*schema.Column{ForkSyncRunItemsColumns[21]},
+				RefColumns: []*schema.Column{ForkSyncRunsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "fork_sync_run_items_run_id_github_repo_id",
+				Unique:  true,
+				Columns: []*schema.Column{ForkSyncRunItemsColumns[21], ForkSyncRunItemsColumns[1]},
+			},
+			{
+				Name:    "fork_sync_run_items_run_id_status",
+				Unique:  false,
+				Columns: []*schema.Column{ForkSyncRunItemsColumns[21], ForkSyncRunItemsColumns[5]},
+			},
+		},
+	}
+	// ForkSyncStatesColumns holds the columns for the "fork_sync_states" table.
+	ForkSyncStatesColumns = []*schema.Column{
+		{Name: "github_repo_id", Type: field.TypeInt64, Increment: true},
+		{Name: "installation_id", Type: field.TypeInt64},
+		{Name: "parent_repo_id", Type: field.TypeInt64, Default: 0},
+		{Name: "source_repo_id", Type: field.TypeInt64, Default: 0},
+		{Name: "full_name", Type: field.TypeString, Default: ""},
+		{Name: "default_branch", Type: field.TypeString, Default: ""},
+		{Name: "parent_full_name", Type: field.TypeString, Default: ""},
+		{Name: "parent_default_branch", Type: field.TypeString, Default: ""},
+		{Name: "source_full_name", Type: field.TypeString, Default: ""},
+		{Name: "source_default_branch", Type: field.TypeString, Default: ""},
+		{Name: "visibility", Type: field.TypeString, Default: ""},
+		{Name: "status", Type: field.TypeString, Default: ""},
+		{Name: "error_code", Type: field.TypeString, Default: ""},
+		{Name: "error_message", Type: field.TypeString, Default: ""},
+		{Name: "fork_sha", Type: field.TypeString, Default: ""},
+		{Name: "upstream_sha", Type: field.TypeString, Default: ""},
+		{Name: "archived", Type: field.TypeBool, Default: false},
+		{Name: "disabled", Type: field.TypeBool, Default: false},
+		{Name: "authorized", Type: field.TypeBool, Default: false},
+		{Name: "contents_read", Type: field.TypeBool, Default: false},
+		{Name: "contents_write", Type: field.TypeBool, Default: false},
+		{Name: "pull_requests_read", Type: field.TypeBool, Default: false},
+		{Name: "pull_requests_write", Type: field.TypeBool, Default: false},
+		{Name: "workflows_read", Type: field.TypeBool, Default: false},
+		{Name: "workflows_write", Type: field.TypeBool, Default: false},
+		{Name: "ahead", Type: field.TypeInt, Default: 0},
+		{Name: "behind", Type: field.TypeInt, Default: 0},
+		{Name: "pr_number", Type: field.TypeInt, Default: 0},
+		{Name: "pr_url", Type: field.TypeString, Default: ""},
+		{Name: "last_checked_at", Type: field.TypeTime, Nullable: true},
+		{Name: "last_synced_at", Type: field.TypeTime, Nullable: true},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// ForkSyncStatesTable holds the schema information for the "fork_sync_states" table.
+	ForkSyncStatesTable = &schema.Table{
+		Name:       "fork_sync_states",
+		Columns:    ForkSyncStatesColumns,
+		PrimaryKey: []*schema.Column{ForkSyncStatesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "fork_sync_states_installation_id",
+				Unique:  false,
+				Columns: []*schema.Column{ForkSyncStatesColumns[1]},
+			},
+			{
+				Name:    "fork_sync_states_status_id",
+				Unique:  false,
+				Columns: []*schema.Column{ForkSyncStatesColumns[11], ForkSyncStatesColumns[0]},
+			},
+		},
+	}
 	// GithubInstallationsColumns holds the columns for the "github_installations" table.
 	GithubInstallationsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString},
@@ -704,6 +849,9 @@ var (
 		AdminSessionsTable,
 		AuditLogsTable,
 		EventsTable,
+		ForkSyncRunsTable,
+		ForkSyncRunItemsTable,
+		ForkSyncStatesTable,
 		GithubInstallationsTable,
 		NotificationChannelsTable,
 		NotificationOutboxTable,
@@ -725,6 +873,18 @@ func init() {
 	EventsTable.Annotation = &entsql.Annotation{
 		Table: "events",
 	}
+	ForkSyncRunsTable.Annotation = &entsql.Annotation{
+		Table: "fork_sync_runs",
+	}
+	ForkSyncRunItemsTable.ForeignKeys[0].RefTable = ForkSyncRunsTable
+	ForkSyncRunItemsTable.Annotation = &entsql.Annotation{
+		Table: "fork_sync_run_items",
+	}
+	ForkSyncStatesTable.Annotation = &entsql.Annotation{
+		Table: "fork_sync_states",
+	}
+	ForkSyncStatesTable.Annotation.Incremental = new(bool)
+	*ForkSyncStatesTable.Annotation.Incremental = false
 	GithubInstallationsTable.Annotation = &entsql.Annotation{
 		Table: "github_installations",
 	}

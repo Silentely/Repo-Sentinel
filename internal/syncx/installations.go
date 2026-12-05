@@ -61,6 +61,9 @@ func (r *Reconciler) SyncInstallations(ctx context.Context, maxPages int) (SyncI
 			continue
 		}
 		instID := inst.ID
+		if _, err := r.GitHub.ReadInstallationToken(ctx, inst.InstallationID); err != nil {
+			r.warn("read-only installation token failed", inst.InstallationID, "installation_read_token_failed", err)
+		}
 		for page := 1; page <= maxPages; page++ {
 			repos, _, err := r.GitHub.ListInstallationRepositories(ctx, token, page)
 			if err != nil {

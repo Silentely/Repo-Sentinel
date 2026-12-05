@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Silentely/Repo-Sentinel/internal/ai"
+	"github.com/Silentely/Repo-Sentinel/internal/forksync"
 	"github.com/Silentely/Repo-Sentinel/internal/githubx"
 	"github.com/Silentely/Repo-Sentinel/internal/jev"
 	"github.com/Silentely/Repo-Sentinel/internal/normalizer"
@@ -166,7 +167,11 @@ func (s *Service) Process(rowID, eventType, deliveryID, claimToken string, body 
 		}
 	}()
 	// 关闭期间 Background 已取消：状态标记必须脱离取消，且预算从标记时刻起算（见 markContext）。
-	proc := &normalizer.Processor{Store: s.Store, Logger: s.Logger}
+	forkSyncPR := false
+	if s.Store != nil && eventType == "pull_request" {
+		forkSyncPR = forksync.IsSyncPROpened(processCtx, s.Store.Settings(), eventType, body)
+	}
+	proc := &normalizer.Processor{Store: s.Store, Logger: s.Logger, ForkSyncPullRequest: forkSyncPR}
 	res, err := proc.Process(processCtx, eventType, deliveryID, body)
 	if err != nil {
 		s.markFailed(rowID, deliveryID, eventType, "normalize_failed", claimToken)
@@ -180,7 +185,9 @@ func (s *Service) Process(rowID, eventType, deliveryID, claimToken string, body 
 	if res.Event != nil && s.OnBroadcast != nil {
 		s.OnBroadcast("events.created", "event", res.Event.ID)
 	}
-	s.maybeTriggerAICodeReview(res, body)
+	if !forkSyncPR {
+		s.maybeTriggerAICodeReview(res, body)
+	}
 
 	if res.Event != nil && !res.SuppressNotify {
 		var err error

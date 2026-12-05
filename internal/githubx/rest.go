@@ -362,6 +362,7 @@ func (c *AppClient) GetPRDetail(ctx context.Context, token, owner, repo string, 
 
 // InstallationRepo 是 GET /installation/repositories 的条目。
 type InstallationRepo struct {
+	Fork     bool   `json:"fork"`
 	ID       int64  `json:"id"`
 	Name     string `json:"name"`
 	FullName string `json:"full_name"`

@@ -18,6 +18,15 @@ type AuditLog func(*sql.Selector)
 // Event is the predicate function for event builders.
 type Event func(*sql.Selector)
 
+// ForkSyncRun is the predicate function for forksyncrun builders.
+type ForkSyncRun func(*sql.Selector)
+
+// ForkSyncRunItem is the predicate function for forksyncrunitem builders.
+type ForkSyncRunItem func(*sql.Selector)
+
+// ForkSyncState is the predicate function for forksyncstate builders.
+type ForkSyncState func(*sql.Selector)
+
 // GitHubInstallation is the predicate function for githubinstallation builders.
 type GitHubInstallation func(*sql.Selector)
 

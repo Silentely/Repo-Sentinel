@@ -35,6 +35,8 @@ export function GitHubPage() {
     await copyText("webhook", webhookURL);
   }
   const [formMessage, setFormMessage] = useAutoDismiss();
+  const [forkSyncWrite, setForkSyncWrite] = useState(false);
+  const [forkSyncWorkflows, setForkSyncWorkflows] = useState(false);
   const [manifestLoading, setManifestLoading] = useState(false);
   const [manifestError, setManifestError] = useState<string | null>(null);
   const [syncMessage, setSyncMessage] = useAutoDismiss();
@@ -68,7 +70,7 @@ export function GitHubPage() {
     setManifestLoading(true);
     setManifestError(null);
     try {
-      const manifest = await fetchGitHubManifest();
+      const manifest = await fetchGitHubManifest({ forkSyncWrite, forkSyncWorkflows });
       const form = document.createElement("form");
       form.method = "POST";
       form.action = "https://github.com/settings/apps/new";
@@ -240,6 +242,19 @@ export function GitHubPage() {
               <span>{manifestLoading ? "正在启动 GitHub 向导…" : "启动 GitHub 官方向导"}</span>
             </button>
           </div>
+          <label className="check-row">
+            <input type="checkbox" checked={forkSyncWrite} disabled={manifestLoading || cfg?.can_edit_in_ui === false} onChange={(event) => {
+              setForkSyncWrite(event.target.checked);
+              if (!event.target.checked) setForkSyncWorkflows(false);
+            }} />
+            <span>授予 Fork Sync 所需的 Contents 写权限</span>
+          </label>
+          {forkSyncWrite && (
+            <label className="check-row">
+              <input type="checkbox" checked={forkSyncWorkflows} disabled={manifestLoading || cfg?.can_edit_in_ui === false} onChange={(event) => setForkSyncWorkflows(event.target.checked)} />
+              <span>允许同步 GitHub 工作流变更（Workflows 写权限）</span>
+            </label>
+          )}
           {manifestError ? <p style={{ margin: "0.4rem 0 0", fontSize: "0.75rem", color: "var(--danger-fg, #ef4444)" }}>{manifestError}</p> : null}
         </div>
 
