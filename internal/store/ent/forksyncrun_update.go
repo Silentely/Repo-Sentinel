@@ -4,7 +4,7 @@ package ent
 
 import (
 	"context"
-	"encoding/json/jsontext"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -32,13 +32,13 @@ func (_u *ForkSyncRunUpdate) Where(ps ...predicate.ForkSyncRun) *ForkSyncRunUpda
 }
 
 // SetConfig sets the "config" field.
-func (_u *ForkSyncRunUpdate) SetConfig(v jsontext.Value) *ForkSyncRunUpdate {
+func (_u *ForkSyncRunUpdate) SetConfig(v json.RawMessage) *ForkSyncRunUpdate {
 	_u.mutation.SetConfig(v)
 	return _u
 }
 
 // AppendConfig appends value to the "config" field.
-func (_u *ForkSyncRunUpdate) AppendConfig(v jsontext.Value) *ForkSyncRunUpdate {
+func (_u *ForkSyncRunUpdate) AppendConfig(v json.RawMessage) *ForkSyncRunUpdate {
 	_u.mutation.AppendConfig(v)
 	return _u
 }
@@ -374,13 +374,13 @@ type ForkSyncRunUpdateOne struct {
 }
 
 // SetConfig sets the "config" field.
-func (_u *ForkSyncRunUpdateOne) SetConfig(v jsontext.Value) *ForkSyncRunUpdateOne {
+func (_u *ForkSyncRunUpdateOne) SetConfig(v json.RawMessage) *ForkSyncRunUpdateOne {
 	_u.mutation.SetConfig(v)
 	return _u
 }
 
 // AppendConfig appends value to the "config" field.
-func (_u *ForkSyncRunUpdateOne) AppendConfig(v jsontext.Value) *ForkSyncRunUpdateOne {
+func (_u *ForkSyncRunUpdateOne) AppendConfig(v json.RawMessage) *ForkSyncRunUpdateOne {
 	_u.mutation.AppendConfig(v)
 	return _u
 }
