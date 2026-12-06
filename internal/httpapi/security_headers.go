@@ -18,9 +18,9 @@ func (s *server) securityHeadersMiddleware(next http.Handler) http.Handler {
 
 		var csp string
 		if isTMAPath {
-			csp = "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self' https://web.telegram.org; img-src 'self' data:; style-src 'self'; form-action 'self'"
+			csp = "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self' https://web.telegram.org; img-src 'self' data: https://avatars.githubusercontent.com; style-src 'self'; form-action 'self'"
 		} else {
-			csp = "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; img-src 'self' data:; style-src 'self'; form-action 'self'"
+			csp = "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; img-src 'self' data: https://avatars.githubusercontent.com; style-src 'self'; form-action 'self'"
 		}
 		if secure {
 			csp += "; upgrade-insecure-requests"
