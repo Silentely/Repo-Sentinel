@@ -1,11 +1,25 @@
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Info, LayoutGrid, List, PauseCircle, Play, PlayCircle, Power, RefreshCw, ScanSearch, SlidersHorizontal, X } from "lucide-react";
+import { Play, PlayCircle, RefreshCw, ScanSearch, SlidersHorizontal } from "lucide-react";
 import { Fragment, useDeferredValue, useState, type FormEvent } from "react";
 
 import { EmptyState } from "../../components/empty-state";
+import {
+  AccountSelector,
+  BatchActionBar,
+  ConfigurationDrawer,
+  DataTable,
+  EnableDisableButton,
+  ExpandableTableRow,
+  FilterToolbar,
+  PermissionNotice,
+  ResourceCard,
+  ResourceCardGrid,
+  SegmentedActions,
+  ViewModeSwitch,
+  type ViewMode,
+} from "../../components/module";
 import { QueryGate } from "../../components/query-gate";
-import { useModalLayer } from "../../lib/use-modal-layer";
 import { forkQueryKey, getAccountRepositories, getForkInstallations, getRepositories, restoreRepositories, savePolicy, setRepositoriesDisabled, type ForkRepository, type RunMode, type Strategy } from "./api";
 import { BranchEditor, BranchSummary, ExpandedBranchPanel } from "./branches";
 import { dateLabel, Failure, Pagination, PullLink, Status, strategies } from "./display";
@@ -29,7 +43,7 @@ type EditingState = { ids: number[]; strategy: Strategy; period?: number; row?: 
 
 const VIEW_STORAGE_KEY = "reposentinel-fork-view";
 
-function loadViewMode(): "list" | "cards" {
+function loadViewMode(): ViewMode {
   try {
     return localStorage.getItem(VIEW_STORAGE_KEY) === "cards" ? "cards" : "list";
   } catch {
@@ -158,17 +172,18 @@ export function Repositories({
   }
 
   return (
-    <section aria-label="Fork 仓库" className="fork-stack">
-      <div className="fork-toolbar fork-filter-bar">
+    <section aria-label="Fork 仓库" className="rs-stack">
+      <FilterToolbar>
         <input type="search" className="search-input" aria-label="搜索仓库或上游" placeholder="搜索仓库或上游…" value={search} onChange={(event) => changeFilter(setSearch, event.target.value)} />
-        <select aria-label="所属账户" value={account} onChange={(event) => changeFilter(setAccount, event.target.value)} disabled={installations.isLoading || installations.isError}>
-          <option value="">全部账户与组织</option>
-          {installations.data?.items.map((entry) => (
-            <option key={entry.installation_id} value={entry.installation_id}>
-              {entry.account_login} · {entry.account_type === "Organization" ? "组织" : "个人"}{!entry.fork_sync_enabled ? "（未启用同步）" : ""}
-            </option>
-          ))}
-        </select>
+        <AccountSelector
+          value={account}
+          onChange={(value) => changeFilter(setAccount, value)}
+          disabled={installations.isLoading || installations.isError}
+          options={(installations.data?.items ?? []).map((entry) => ({
+            value: entry.installation_id,
+            label: `${entry.account_login} · ${entry.account_type === "Organization" ? "组织" : "个人"}${!entry.fork_sync_enabled ? "（未启用同步）" : ""}`,
+          }))}
+        />
         <select aria-label="同步状态" value={status} onChange={(event) => changeFilter(setStatus, event.target.value)}>
           {filters.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
@@ -180,36 +195,27 @@ export function Repositories({
         {hasActiveFilters && (
           <button type="button" className="quiet-button fork-mini-btn" onClick={resetFilters}>重置筛选</button>
         )}
-        <div className="fork-view-switch" role="group" aria-label="视图切换">
-          <button type="button" aria-pressed={viewMode === "list"} onClick={() => setViewMode("list")}><List size={14} aria-hidden="true" /> 列表</button>
-          <button type="button" aria-pressed={viewMode === "cards"} onClick={() => setViewMode("cards")}><LayoutGrid size={14} aria-hidden="true" /> 卡片</button>
-        </div>
-      </div>
+        <ViewModeSwitch value={viewMode} onChange={setViewMode} />
+      </FilterToolbar>
       {installations.error && <Failure error={installations.error} />}
 
       {disabledOrgs.length > 0 && (
-        <div className="fork-org-notice" role="status">
-          <Info size={16} aria-hidden="true" />
-          <span>
-            组织安装（{disabledOrgs.map((org) => org.account_login).join("、")}）默认未开启上游同步。如需同步组织下的 Fork 仓库，请先前往{" "}
-            <Link to="/github">GitHub 配置</Link> 开启对应组织的「上游同步」开关，再点击「检查全部」发现仓库。
-          </span>
-        </div>
+        <PermissionNotice>
+          组织安装（{disabledOrgs.map((org) => org.account_login).join("、")}）默认未开启上游同步。如需同步组织下的 Fork 仓库，请先前往{" "}
+          <Link to="/github">GitHub 配置</Link> 开启对应组织的「上游同步」开关，再点击「检查全部」发现仓库。
+        </PermissionNotice>
       )}
 
       {selected.length > 0 && (
-        <div className="fork-toolbar fork-selected" aria-live="polite">
-          <strong className="fork-selected__count">已选 {selected.length} 个仓库</strong>
-          <div className="fork-selected__actions">
-            <button type="button" className="secondary-button" disabled={busy || !runnable.length} onClick={() => action("check", runnable)}>检查所选</button>
-            <button type="button" className="secondary-button" disabled={busy || !runnable.length} onClick={() => action("dry_run", runnable)}>预演所选</button>
-            <button type="button" className="primary-button" disabled={busy || !runnable.length} onClick={() => action("sync", runnable)}>同步所选</button>
-            <button type="button" className="secondary-button" disabled={!runnable.length} onClick={() => edit(runnable, "monitor")}>批量修改策略</button>
-            {paused.length > 0 && <button type="button" className="secondary-button" disabled={toggleDisabled.isPending} onClick={() => toggleDisabled.mutate({ ids: paused, disabled: false })}>批量恢复</button>}
-            {enabled.length > 0 && <button type="button" className="quiet-button fork-icon-btn--danger" disabled={toggleDisabled.isPending} onClick={() => toggleDisabled.mutate({ ids: enabled, disabled: true })}>批量停用</button>}
-            <button type="button" className="quiet-button" onClick={() => setSelected([])}>清除选择</button>
-          </div>
-        </div>
+        <BatchActionBar countLabel={`已选 ${selected.length} 个仓库`}>
+          <button type="button" className="secondary-button" disabled={busy || !runnable.length} onClick={() => action("check", runnable)}>检查所选</button>
+          <button type="button" className="secondary-button" disabled={busy || !runnable.length} onClick={() => action("dry_run", runnable)}>预演所选</button>
+          <button type="button" className="primary-button" disabled={busy || !runnable.length} onClick={() => action("sync", runnable)}>同步所选</button>
+          <button type="button" className="secondary-button" disabled={!runnable.length} onClick={() => edit(runnable, "monitor")}>批量修改策略</button>
+          {paused.length > 0 && <button type="button" className="secondary-button" disabled={toggleDisabled.isPending} onClick={() => toggleDisabled.mutate({ ids: paused, disabled: false })}>批量恢复</button>}
+          {enabled.length > 0 && <button type="button" className="quiet-button fork-icon-btn--danger" disabled={toggleDisabled.isPending} onClick={() => toggleDisabled.mutate({ ids: enabled, disabled: true })}>批量停用</button>}
+          <button type="button" className="quiet-button" onClick={() => setSelected([])}>清除选择</button>
+        </BatchActionBar>
       )}
 
       {toggleDisabled.error && <Failure error={toggleDisabled.error} />}
@@ -226,45 +232,64 @@ export function Repositories({
         }
       >
         {viewMode === "cards" ? (
-          <div className="fork-card-grid" aria-label="Fork 仓库卡片列表">
+          <ResourceCardGrid ariaLabel="Fork 仓库卡片列表">
             {rows.map((row) => {
               const isExpanded = Boolean(expanded[row.github_repo_id]);
               return (
-                <article key={row.github_repo_id} className="fork-repo-card" data-disabled={row.user_disabled ? "true" : undefined}>
-                  <header className="fork-repo-card__head">
-                    <div className="fork-repo-card__title">
-                      <input type="checkbox" aria-label={`选择 ${row.full_name}`} checked={selected.includes(row.github_repo_id)} onChange={() => toggle(row.github_repo_id)} />
-                      <div>
-                        <div className="fork-repo-name">
-                          <RepoLink fullName={row.full_name} />
-                          {row.visibility && <span className="fork-vis-badge">{row.visibility === "private" ? "私有" : row.visibility === "public" ? "公开" : row.visibility}</span>}
+                <ResourceCard
+                  key={row.github_repo_id}
+                  disabled={row.user_disabled}
+                  header={
+                    <>
+                      <div className="rs-resource-card__title">
+                        <input type="checkbox" aria-label={`选择 ${row.full_name}`} checked={selected.includes(row.github_repo_id)} onChange={() => toggle(row.github_repo_id)} />
+                        <div>
+                          <div className="fork-repo-name">
+                            <RepoLink fullName={row.full_name} />
+                            {row.visibility && <span className="fork-vis-badge">{row.visibility === "private" ? "私有" : row.visibility === "public" ? "公开" : row.visibility}</span>}
+                          </div>
+                          <small className="rs-mono rs-muted">
+                            上游 {row.parent_full_name ? <RepoLink fullName={row.parent_full_name} subtle /> : "—"}{row.parent_default_branch ? ` · ${row.parent_default_branch}` : ""}
+                          </small>
                         </div>
-                        <small className="fork-mono fork-muted">
-                          上游 {row.parent_full_name ? <RepoLink fullName={row.parent_full_name} subtle /> : "—"}{row.parent_default_branch ? ` · ${row.parent_default_branch}` : ""}
-                        </small>
                       </div>
-                    </div>
-                    <button
-                      type="button"
-                      className={`fork-power-btn ${row.user_disabled ? "is-off" : "is-on"}`}
-                      title={row.user_disabled ? "恢复同步" : "停用仓库"}
-                      aria-label={row.user_disabled ? `恢复 ${row.full_name}` : `停用 ${row.full_name}`}
-                      disabled={toggleDisabled.isPending}
-                      onClick={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: !row.user_disabled })}
-                    >
-                      <Power size={14} aria-hidden="true" />
-                    </button>
-                  </header>
-
-                  <div className="fork-repo-card__badges">
-                    <Status value={row.status} />
-                    {row.has_pending_pr && row.status !== "pending_pr" && <Status value="pending_pr" />}
-                    <span className="fork-vis-badge">{strategies[row.strategy] || "—"}</span>
-                    <span className="fork-diff-pill fork-mono" data-ahead={row.ahead > 0 ? "true" : undefined}>↑ {row.ahead ?? 0}</span>
-                    <span className="fork-diff-pill fork-mono" data-behind={row.behind > 0 ? "true" : undefined}>↓ {row.behind ?? 0}</span>
-                    <PullLink url={row.pr_url} />
-                  </div>
-
+                      <EnableDisableButton
+                        variant="icon"
+                        disabledState={Boolean(row.user_disabled)}
+                        pending={toggleDisabled.isPending}
+                        enableLabel="恢复同步"
+                        disableLabel="停用仓库"
+                        ariaLabel={row.user_disabled ? `恢复 ${row.full_name}` : `停用 ${row.full_name}`}
+                        onToggle={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: !row.user_disabled })}
+                      />
+                    </>
+                  }
+                  badges={
+                    <>
+                      <Status value={row.status} />
+                      {row.has_pending_pr && row.status !== "pending_pr" && <Status value="pending_pr" />}
+                      <span className="fork-vis-badge">{strategies[row.strategy] || "—"}</span>
+                      <span className="fork-diff-pill rs-mono" data-ahead={row.ahead > 0 ? "true" : undefined}>↑ {row.ahead ?? 0}</span>
+                      <span className="fork-diff-pill rs-mono" data-behind={row.behind > 0 ? "true" : undefined}>↓ {row.behind ?? 0}</span>
+                      <PullLink url={row.pr_url} />
+                    </>
+                  }
+                  footerLeft={<span className="rs-mono rs-muted">{dateLabel(row.last_checked_at)}</span>}
+                  footerActions={
+                    row.user_disabled ? (
+                      <button type="button" className="secondary-button fork-mini-btn" disabled={toggleDisabled.isPending} onClick={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: false })}>
+                        <PlayCircle size={13} aria-hidden="true" /> 恢复
+                      </button>
+                    ) : (
+                      <>
+                        <button type="button" className="quiet-button fork-mini-btn" title="检查" disabled={busy || !canOperate(row)} onClick={() => action("check", [row.github_repo_id])}><ScanSearch size={13} aria-hidden="true" /> 检查</button>
+                        <button type="button" className="quiet-button fork-mini-btn" title="预演" disabled={busy || !canOperate(row)} onClick={() => action("dry_run", [row.github_repo_id])}><Play size={13} aria-hidden="true" /> 预演</button>
+                        <button type="button" className="quiet-button fork-mini-btn fork-action-btn--policy" title="同步" disabled={busy || !canOperate(row) || row.strategy === "disabled"} onClick={() => action("sync", [row.github_repo_id])}><RefreshCw size={13} aria-hidden="true" /> 同步</button>
+                        <button type="button" className="quiet-button fork-mini-btn" title="策略" disabled={!canOperate(row)} onClick={() => edit([row.github_repo_id], row.strategy, row.period_minutes, row)}><SlidersHorizontal size={13} aria-hidden="true" /> 策略</button>
+                      </>
+                    )
+                  }
+                >
                   <PermissionNote row={row} />
                   <BranchSummary
                     row={row}
@@ -280,154 +305,145 @@ export function Repositories({
                       showRun={showRun}
                     />
                   )}
-
-                  <footer className="fork-repo-card__foot">
-                    <span className="fork-mono fork-muted">{dateLabel(row.last_checked_at)}</span>
-                    <div className="fork-repo-card__actions">
+                </ResourceCard>
+              );
+            })}
+          </ResourceCardGrid>
+        ) : (
+        <DataTable
+          ariaLabel="Fork 仓库明细"
+          tableClassName="fork-repo-table"
+          head={
+            <tr>
+              <th scope="col" className="fork-col-check"><input type="checkbox" aria-label="选择此页仓库" disabled={!eligible.length} checked={pageSelected} onChange={togglePage} /></th>
+              <th scope="col">仓库 / 上游</th>
+              <th scope="col">所属账户</th>
+              <th scope="col">提交差异</th>
+              <th scope="col">策略 / 状态</th>
+              <th scope="col">最近检查 / 同步</th>
+              <th scope="col" className="fork-col-actions">操作</th>
+            </tr>
+          }
+        >
+          {rows.map((row) => {
+            const isExpanded = Boolean(expanded[row.github_repo_id]);
+            return (
+              <Fragment key={row.github_repo_id}>
+                <tr data-disabled={row.user_disabled ? "true" : undefined} data-expanded={isExpanded ? "true" : undefined}>
+                  <td className="fork-cell-select">
+                    <input type="checkbox" aria-label={`选择 ${row.full_name}`} checked={selected.includes(row.github_repo_id)} onChange={() => toggle(row.github_repo_id)} />
+                  </td>
+                  <th scope="row" className="fork-cell-repo">
+                    <div className="fork-repo-name">
+                      <RepoLink fullName={row.full_name} />
+                      {row.visibility && <span className="fork-vis-badge">{row.visibility === "private" ? "私有" : row.visibility === "public" ? "公开" : row.visibility}</span>}
+                    </div>
+                    <small className="rs-mono">
+                      上游 {row.parent_full_name ? <RepoLink fullName={row.parent_full_name} subtle /> : "—"}{row.parent_default_branch ? ` · ${row.parent_default_branch}` : ""}
+                    </small>
+                    {row.authorized && (
+                      <small className="fork-perm-line">
+                        Contents {permissionLevel(row.contents_read, row.contents_write)} · PR {permissionLevel(row.pull_requests_read, row.pull_requests_write)} · Workflows {permissionLevel(row.workflows_read, row.workflows_write)}
+                      </small>
+                    )}
+                  </th>
+                  <td className="fork-cell-account" data-label="所属账户">
+                    <span>{owners.get(row.installation_id)?.account_login ?? row.full_name.split("/")[0]}</span>
+                    {owners.has(row.installation_id) && <small>{owners.get(row.installation_id)?.account_type === "Organization" ? "组织" : "个人"}</small>}
+                  </td>
+                  <td className="rs-mono fork-cell-diff" data-label="提交差异">
+                    <div className="fork-diff-badges">
+                      <span className="fork-diff-pill" data-ahead={row.ahead > 0 ? "true" : undefined} title="领先上游">↑ {row.ahead ?? 0}</span>
+                      <span className="fork-diff-pill" data-behind={row.behind > 0 ? "true" : undefined} title="落后上游">↓ {row.behind ?? 0}</span>
+                    </div>
+                  </td>
+                  <td data-label="策略 / 状态" className="fork-cell-status">
+                    <div className="fork-status-line">
+                      <Status value={row.status} />
+                      {row.has_pending_pr && row.status !== "pending_pr" && <Status value="pending_pr" />}
+                      <span className="fork-strategy-tag">{strategies[row.strategy] || "—"}</span>
+                      <PullLink url={row.pr_url} />
+                    </div>
+                    <PermissionNote row={row} />
+                    <BranchSummary
+                      row={row}
+                      expanded={isExpanded}
+                      onToggle={() => setExpanded((current) => ({ ...current, [row.github_repo_id]: !current[row.github_repo_id] }))}
+                    />
+                  </td>
+                  <td className="rs-mono fork-cell-time" data-label="最近检查 / 同步">
+                    <span>{dateLabel(row.last_checked_at)}</span>
+                    <small>{dateLabel(row.last_synced_at)}</small>
+                  </td>
+                  <td className="fork-cell-actions">
+                    <div className="fork-row-actions">
                       {row.user_disabled ? (
-                        <button type="button" className="secondary-button fork-mini-btn" disabled={toggleDisabled.isPending} onClick={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: false })}>
-                          <PlayCircle size={13} aria-hidden="true" /> 恢复
-                        </button>
+                        <EnableDisableButton
+                          disabledState
+                          pending={toggleDisabled.isPending}
+                          className="fork-action-btn"
+                          onToggle={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: false })}
+                        />
                       ) : (
                         <>
-                          <button type="button" className="quiet-button fork-mini-btn" title="检查" disabled={busy || !canOperate(row)} onClick={() => action("check", [row.github_repo_id])}><ScanSearch size={13} aria-hidden="true" /> 检查</button>
-                          <button type="button" className="quiet-button fork-mini-btn" title="预演" disabled={busy || !canOperate(row)} onClick={() => action("dry_run", [row.github_repo_id])}><Play size={13} aria-hidden="true" /> 预演</button>
-                          <button type="button" className="quiet-button fork-mini-btn fork-action-btn--policy" title="同步" disabled={busy || !canOperate(row) || row.strategy === "disabled"} onClick={() => action("sync", [row.github_repo_id])}><RefreshCw size={13} aria-hidden="true" /> 同步</button>
-                          <button type="button" className="quiet-button fork-mini-btn" title="策略" disabled={!canOperate(row)} onClick={() => edit([row.github_repo_id], row.strategy, row.period_minutes, row)}><SlidersHorizontal size={13} aria-hidden="true" /> 策略</button>
+                          <SegmentedActions
+                            className="fork-action-group"
+                            items={[
+                              {
+                                key: "check",
+                                label: "检查",
+                                icon: <ScanSearch size={13} aria-hidden="true" />,
+                                disabled: busy || !canOperate(row),
+                                onClick: () => action("check", [row.github_repo_id]),
+                              },
+                              {
+                                key: "dry_run",
+                                label: "预演",
+                                icon: <Play size={13} aria-hidden="true" />,
+                                disabled: busy || !canOperate(row),
+                                onClick: () => action("dry_run", [row.github_repo_id]),
+                              },
+                              {
+                                key: "sync",
+                                label: "同步",
+                                icon: <RefreshCw size={13} aria-hidden="true" />,
+                                accent: true,
+                                disabled: busy || !canOperate(row) || row.strategy === "disabled",
+                                onClick: () => action("sync", [row.github_repo_id]),
+                              },
+                            ]}
+                          />
+                          <div className="fork-action-group fork-action-group--secondary">
+                            <button type="button" className="quiet-button fork-action-btn fork-action-btn--policy" disabled={!canOperate(row)} onClick={() => edit([row.github_repo_id], row.strategy, row.period_minutes, row)}>
+                              <SlidersHorizontal size={13} aria-hidden="true" /> 策略
+                            </button>
+                            <EnableDisableButton
+                              disabledState={false}
+                              pending={toggleDisabled.isPending}
+                              className="fork-action-btn fork-icon-btn--danger"
+                              onToggle={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: true })}
+                            />
+                          </div>
                         </>
                       )}
                     </div>
-                  </footer>
-                </article>
-              );
-            })}
-          </div>
-        ) : (
-        <div className="fork-table-scroll" tabIndex={0} aria-label="Fork 仓库明细">
-          <table className="fork-table fork-repo-table">
-            <thead>
-              <tr>
-                <th scope="col" className="fork-col-check"><input type="checkbox" aria-label="选择此页仓库" disabled={!eligible.length} checked={pageSelected} onChange={togglePage} /></th>
-                <th scope="col">仓库 / 上游</th>
-                <th scope="col">所属账户</th>
-                <th scope="col">提交差异</th>
-                <th scope="col">策略 / 状态</th>
-                <th scope="col">最近检查 / 同步</th>
-                <th scope="col" className="fork-col-actions">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => {
-                const isExpanded = Boolean(expanded[row.github_repo_id]);
-                return (
-                  <Fragment key={row.github_repo_id}>
-                    <tr data-disabled={row.user_disabled ? "true" : undefined} data-expanded={isExpanded ? "true" : undefined}>
-                      <td className="fork-cell-select">
-                        <input type="checkbox" aria-label={`选择 ${row.full_name}`} checked={selected.includes(row.github_repo_id)} onChange={() => toggle(row.github_repo_id)} />
-                      </td>
-                      <th scope="row" className="fork-cell-repo">
-                        <div className="fork-repo-name">
-                          <RepoLink fullName={row.full_name} />
-                          {row.visibility && <span className="fork-vis-badge">{row.visibility === "private" ? "私有" : row.visibility === "public" ? "公开" : row.visibility}</span>}
-                        </div>
-                        <small className="fork-mono">
-                          上游 {row.parent_full_name ? <RepoLink fullName={row.parent_full_name} subtle /> : "—"}{row.parent_default_branch ? ` · ${row.parent_default_branch}` : ""}
-                        </small>
-                        {row.authorized && (
-                          <small className="fork-perm-line">
-                            Contents {permissionLevel(row.contents_read, row.contents_write)} · PR {permissionLevel(row.pull_requests_read, row.pull_requests_write)} · Workflows {permissionLevel(row.workflows_read, row.workflows_write)}
-                          </small>
-                        )}
-                      </th>
-                      <td className="fork-cell-account" data-label="所属账户">
-                        <span>{owners.get(row.installation_id)?.account_login ?? row.full_name.split("/")[0]}</span>
-                        {owners.has(row.installation_id) && <small>{owners.get(row.installation_id)?.account_type === "Organization" ? "组织" : "个人"}</small>}
-                      </td>
-                      <td className="fork-mono fork-cell-diff" data-label="提交差异">
-                        <div className="fork-diff-badges">
-                          <span className="fork-diff-pill" data-ahead={row.ahead > 0 ? "true" : undefined} title="领先上游">↑ {row.ahead ?? 0}</span>
-                          <span className="fork-diff-pill" data-behind={row.behind > 0 ? "true" : undefined} title="落后上游">↓ {row.behind ?? 0}</span>
-                        </div>
-                      </td>
-                      <td data-label="策略 / 状态" className="fork-cell-status">
-                        <div className="fork-status-line">
-                          <Status value={row.status} />
-                          {row.has_pending_pr && row.status !== "pending_pr" && <Status value="pending_pr" />}
-                          <span className="fork-strategy-tag">{strategies[row.strategy] || "—"}</span>
-                          <PullLink url={row.pr_url} />
-                        </div>
-                        <PermissionNote row={row} />
-                        <BranchSummary
-                          row={row}
-                          expanded={isExpanded}
-                          onToggle={() => setExpanded((current) => ({ ...current, [row.github_repo_id]: !current[row.github_repo_id] }))}
-                        />
-                      </td>
-                      <td className="fork-mono fork-cell-time" data-label="最近检查 / 同步">
-                        <span>{dateLabel(row.last_checked_at)}</span>
-                        <small>{dateLabel(row.last_synced_at)}</small>
-                      </td>
-                      <td className="fork-cell-actions">
-                        <div className="fork-row-actions">
-                          {row.user_disabled ? (
-                            <button
-                              type="button"
-                              className="secondary-button fork-action-btn"
-                              disabled={toggleDisabled.isPending}
-                              onClick={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: false })}
-                            >
-                              <PlayCircle size={14} aria-hidden="true" /> 恢复
-                            </button>
-                          ) : (
-                            <>
-                              <div className="fork-action-group fork-segmented-group">
-                                <button type="button" className="fork-seg-btn" disabled={busy || !canOperate(row)} onClick={() => action("check", [row.github_repo_id])}>
-                                  <ScanSearch size={13} aria-hidden="true" /> 检查
-                                </button>
-                                <button type="button" className="fork-seg-btn" disabled={busy || !canOperate(row)} onClick={() => action("dry_run", [row.github_repo_id])}>
-                                  <Play size={13} aria-hidden="true" /> 预演
-                                </button>
-                                <button type="button" className="fork-seg-btn fork-seg-btn--sync" disabled={busy || !canOperate(row) || row.strategy === "disabled"} onClick={() => action("sync", [row.github_repo_id])}>
-                                  <RefreshCw size={13} aria-hidden="true" /> 同步
-                                </button>
-                              </div>
-                              <div className="fork-action-group fork-action-group--secondary">
-                                <button type="button" className="quiet-button fork-action-btn fork-action-btn--policy" disabled={!canOperate(row)} onClick={() => edit([row.github_repo_id], row.strategy, row.period_minutes, row)}>
-                                  <SlidersHorizontal size={13} aria-hidden="true" /> 策略
-                                </button>
-                                <button
-                                  type="button"
-                                  className="quiet-button fork-action-btn fork-icon-btn--danger"
-                                  disabled={toggleDisabled.isPending}
-                                  onClick={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: true })}
-                                >
-                                  <PauseCircle size={13} aria-hidden="true" /> 停用
-                                </button>
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                    {isExpanded && (
-                      <tr className="fork-expand-row">
-                        <td colSpan={7}>
-                          <ExpandedBranchPanel
-                            row={row}
-                            busy={busy}
-                            blocked={!canOperate(row)}
-                            action={action}
-                            showRun={showRun}
-                          />
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                  </td>
+                </tr>
+                {isExpanded && (
+                  <ExpandableTableRow colSpan={7}>
+                    <ExpandedBranchPanel
+                      row={row}
+                      busy={busy}
+                      blocked={!canOperate(row)}
+                      action={action}
+                      showRun={showRun}
+                    />
+                  </ExpandableTableRow>
+                )}
+              </Fragment>
+            );
+          })}
+        </DataTable>
         )}
       </QueryGate>
       {total > pageSize && <Pagination page={page} total={total} size={pageSize} setPage={(next) => { setSelected([]); setPage(next); }} />}
@@ -462,69 +478,52 @@ function PolicyDrawer({
   onClose: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
-  const panelRef = useModalLayer<HTMLDivElement>({ open, onClose });
-
   if (!open || !editing) {
     return null;
   }
 
-  const title = liveEditingRow ? `仓库策略 · ${liveEditingRow.full_name}` : `批量修改 ${editing.ids.length} 个仓库的策略`;
+  const ariaLabel = liveEditingRow ? `仓库策略 · ${liveEditingRow.full_name}` : `批量修改 ${editing.ids.length} 个仓库的策略`;
 
   return (
-    <div className="fork-drawer-overlay" onClick={onClose} role="presentation">
-      <div
-        ref={panelRef}
-        className="fork-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        tabIndex={-1}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="fork-drawer__header">
-          <div>
-            <span className="fork-eyebrow">POLICY & BRANCH MAPPING</span>
-            <h2>{liveEditingRow ? "策略与分支同步配置" : `修改 ${editing.ids.length} 个仓库的策略`}</h2>
-            {liveEditingRow && (
-              <p className="fork-mono fork-muted">
-                {liveEditingRow.full_name}
-                {liveEditingRow.parent_full_name ? ` ← ${liveEditingRow.parent_full_name}` : ""}
-              </p>
-            )}
-          </div>
-          <button type="button" className="quiet-button quiet-button--icon" aria-label="关闭策略面板" onClick={onClose}>
-            <X size={18} aria-hidden="true" />
-          </button>
+    <ConfigurationDrawer
+      open={open}
+      ariaLabel={ariaLabel}
+      eyebrow="POLICY & BRANCH MAPPING"
+      title={liveEditingRow ? "策略与分支同步配置" : `修改 ${editing.ids.length} 个仓库的策略`}
+      subtitle={
+        liveEditingRow
+          ? `${liveEditingRow.full_name}${liveEditingRow.parent_full_name ? ` ← ${liveEditingRow.parent_full_name}` : ""}`
+          : undefined
+      }
+      closeLabel="关闭策略面板"
+      onClose={onClose}
+      bodyKey={editing.ids.join(",")}
+    >
+      <form className="rs-drawer-section rs-stack" onSubmit={onSubmit}>
+        <div className="fork-section-head">
+          <h3>同步策略</h3>
         </div>
-
-        <div className="fork-drawer__body fork-stack" key={editing.ids.join(",")}>
-          <form className="fork-drawer-section fork-stack" onSubmit={onSubmit}>
-            <div className="fork-section-head">
-              <h3>同步策略</h3>
-            </div>
-            <div className="fork-policy-grid">
-              <label className="fork-field">
-                <span>同步策略</span>
-                <select name="strategy" defaultValue={editing.strategy}>
-                  {Object.entries(strategies).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-                </select>
-              </label>
-              <label className="fork-field">
-                <span>同步周期（分钟）</span>
-                <input name="period" type="number" min="5" max="10080" placeholder="沿用全局周期" defaultValue={editing.period} />
-              </label>
-            </div>
-            {error ? <Failure error={error} /> : null}
-            <div className="fork-toolbar fork-drawer-actions">
-              <button type="button" className="quiet-button" disabled={pending} onClick={onClose}>取消编辑</button>
-              <button type="submit" className="primary-button" disabled={pending}>{pending ? "正在保存…" : "保存策略"}</button>
-            </div>
-          </form>
-
-          {liveEditingRow && <BranchEditor row={liveEditingRow} onSaved={onClose} />}
+        <div className="fork-policy-grid">
+          <label className="fork-field">
+            <span>同步策略</span>
+            <select name="strategy" defaultValue={editing.strategy}>
+              {Object.entries(strategies).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+            </select>
+          </label>
+          <label className="fork-field">
+            <span>同步周期（分钟）</span>
+            <input name="period" type="number" min="5" max="10080" placeholder="沿用全局周期" defaultValue={editing.period} />
+          </label>
         </div>
-      </div>
-    </div>
+        {error ? <Failure error={error} /> : null}
+        <div className="rs-toolbar fork-drawer-actions">
+          <button type="button" className="quiet-button" disabled={pending} onClick={onClose}>取消编辑</button>
+          <button type="submit" className="primary-button" disabled={pending}>{pending ? "正在保存…" : "保存策略"}</button>
+        </div>
+      </form>
+
+      {liveEditingRow && <BranchEditor row={liveEditingRow} onSaved={onClose} />}
+    </ConfigurationDrawer>
   );
 }
 

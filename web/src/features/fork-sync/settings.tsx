@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 
+import { SemanticStatus, SettingsSection } from "../../components/module";
 import { forkQueryKey, getForkInstallations, saveSettings, type ForkSettings, type Strategy } from "./api";
 import { Failure, strategies } from "./display";
 
@@ -53,27 +54,25 @@ export function Settings({ initial }: { initial: ForkSettings }) {
   }
 
   return (
-    <form className="fork-settings fork-stack" onSubmit={submit}>
-      <fieldset>
-        <legend>账户与组织</legend>
+    <form className="fork-settings rs-stack" onSubmit={submit}>
+      <SettingsSection legend="账户与组织">
         {installations.error && <Failure error={installations.error} />}
-        {installations.isLoading && <p className="fork-muted">正在加载 Installation…</p>}
+        {installations.isLoading && <p className="rs-muted">正在加载 Installation…</p>}
         {installations.data?.items.map((installation) => (
           <div className="fork-installation-row" key={installation.installation_id}>
             {installation.avatar_url && <img src={installation.avatar_url} alt="" loading="lazy" />}
-            <div><strong>{installation.account_login || "（未知账号）"}</strong><span className="fork-muted">{installation.account_type || "Account"} · Installation {installation.installation_id}</span></div>
-            <span className="fork-muted">{installation.authorization_status === "suspended" ? "已挂起" : installation.authorized ? "已授权" : "未授权"} · Fork {installation.discovered_forks}</span>
-            <span className="fork-status" data-tone={installation.fork_sync_enabled ? "success" : undefined}>{installation.fork_sync_enabled ? "上游同步已启用" : "上游同步已停用"}</span>
+            <div><strong>{installation.account_login || "（未知账号）"}</strong><span className="rs-muted">{installation.account_type || "Account"} · Installation {installation.installation_id}</span></div>
+            <span className="rs-muted">{installation.authorization_status === "suspended" ? "已挂起" : installation.authorized ? "已授权" : "未授权"} · Fork {installation.discovered_forks}</span>
+            <SemanticStatus label={installation.fork_sync_enabled ? "上游同步已启用" : "上游同步已停用"} tone={installation.fork_sync_enabled ? "success" : "neutral"} />
           </div>
         ))}
-        {installations.data?.items.length === 0 && <p className="fork-muted">尚未发现 GitHub App Installation。</p>}
-        <p className="fork-muted">组织安装默认关闭上游同步，如需调整各账户或组织的同步范围，请前往 <Link to="/github">GitHub 配置</Link>。</p>
-      </fieldset>
-      <fieldset>
-        <legend>同步与调度</legend>
+        {installations.data?.items.length === 0 && <p className="rs-muted">尚未发现 GitHub App Installation。</p>}
+        <p className="rs-muted">组织安装默认关闭上游同步，如需调整各账户或组织的同步范围，请前往 <Link to="/github">GitHub 配置</Link>。</p>
+      </SettingsSection>
+      <SettingsSection legend="同步与调度">
         <label className="fork-switch"><input type="checkbox" name="enabled" defaultChecked={initial.enabled} /> 启用定时同步</label>
-        {!initial.enabled && <p className="fork-muted">自动同步已关闭，手动操作仍可用</p>}
-        <p className="fork-muted">单仓库周期只会在下一次全局批次唤醒时生效，短周期不会单独唤醒调度器。</p>
+        {!initial.enabled && <p className="rs-muted">自动同步已关闭，手动操作仍可用</p>}
+        <p className="rs-muted">单仓库周期只会在下一次全局批次唤醒时生效，短周期不会单独唤醒调度器。</p>
         <div className="fork-settings-grid">
           <label>新发现 Fork 的默认策略
             <select name="default_strategy" defaultValue={initial.default_strategy}>
@@ -84,16 +83,14 @@ export function Settings({ initial }: { initial: ForkSettings }) {
             <label key={name}>{label}<input required type="number" name={name} min={min} max={max} defaultValue={initial[name]} /></label>
           ))}
         </div>
-      </fieldset>
-      <fieldset>
-        <legend>通知</legend>
+      </SettingsSection>
+      <SettingsSection legend="通知">
         {notifications.map(([name, label]) => <label key={name} className="fork-switch"><input type="checkbox" name={name} defaultChecked={initial[name]} /> {label}</label>)}
-      </fieldset>
-      <fieldset>
-        <legend>GitHub App 权限与安全</legend>
+      </SettingsSection>
+      <SettingsSection legend="GitHub App 权限与安全">
         <p>仅监控使用只读权限。直接同步需要 Contents 写权限，通过 PR 同步还需要 Pull requests 写权限。同步 GitHub 工作流变更时需要额外的 Workflows 写权限。</p>
         <p>此模块使用非强制更新并遵循分支保护规则。仓库列表和运行详情会显示权限降级和失败原因。<Link to="/github">管理 GitHub App</Link></p>
-      </fieldset>
+      </SettingsSection>
       {update.error && <Failure error={update.error} />}
       {update.isSuccess && <p role="status">设置已保存。</p>}
       <button type="submit" className="primary-button" disabled={update.isPending}>{update.isPending ? "正在保存…" : "保存设置"}</button>
