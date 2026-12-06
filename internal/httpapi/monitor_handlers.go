@@ -1016,7 +1016,7 @@ func (s *server) runWorkItemAITriage(item store.WorkItem, repo store.Repository,
 	if err != nil {
 		return err
 	}
-	if !allowed {
+	if !allowed || !store.RepositoryAllowsModule(ctx, s.dependencies.Store, repo, store.ModuleIssues) {
 		return errRepositoryMonitorScope
 	}
 	current, err := currentTriageIssue(ctx, s.dependencies.Store, item, repo)

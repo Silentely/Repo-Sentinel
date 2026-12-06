@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -56,7 +55,7 @@ func (s *server) handleUpdateInstallationCapabilities(w http.ResponseWriter, r *
 		return
 	}
 	var body moduleCapabilityUpdateRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeJSON(w, r, &body); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -79,6 +78,19 @@ func (s *server) handleUpdateInstallationCapabilities(w http.ResponseWriter, r *
 	session, _ := sessionFromContext(r.Context())
 	actor := session.AdminID
 	repoID := strings.TrimSpace(body.RepositoryID)
+	if repoID != "" {
+		repo, repoErr := s.dependencies.Store.Repositories().Get(r.Context(), repoID)
+		if repoErr != nil {
+			s.writeMappedError(w, r, repoErr)
+			return
+		}
+		if repo.Type != store.RepositoryTypeInstallation || repo.InstallationID == nil || !matchesInstallationBinding(*repo.InstallationID, installation) {
+			s.writeAPIError(w, r, http.StatusForbidden, errorCodeForbidden, map[string]any{
+				"reason": "repository_installation_mismatch",
+			})
+			return
+		}
+	}
 
 	err = s.dependencies.Store.WithTx(r.Context(), func(tx store.Store) error {
 		if body.Reset {
@@ -151,4 +163,12 @@ func (s *server) handleUpdateInstallationCapabilities(w http.ResponseWriter, r *
 		return
 	}
 	writeJSON(w, http.StatusOK, resolved)
+}
+
+func matchesInstallationBinding(binding string, installation store.GitHubInstallation) bool {
+	trimmed := strings.TrimSpace(binding)
+	if trimmed == "" {
+		return false
+	}
+	return trimmed == installation.ID || trimmed == strconv.FormatInt(installation.InstallationID, 10)
 }

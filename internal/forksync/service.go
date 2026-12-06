@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -363,6 +364,13 @@ func (s *Service) collect(ctx context.Context, installations []store.GitHubInsta
 		if !install.AllowsForkSync() {
 			continue
 		}
+		if err := checkForkSyncModuleScope(ctx, s.Store, install, 0, scheduled, mode); err != nil {
+			if errors.Is(err, errInstallationScopeDisabled) {
+				disabledInstallations[install.InstallationID] = true
+				continue
+			}
+			return nil, failures, err
+		}
 		if err := waitCooldown(ctx); err != nil {
 			return nil, failures, err
 		}
@@ -553,6 +561,9 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 		if err := checkRepositoryObservation(ctx, s.Store, task); err != nil {
 			return err
 		}
+		if err := checkForkSyncModuleScope(ctx, s.Store, task.install, item.GitHubRepoID, run.Trigger == "scheduled", "sync"); err != nil {
+			return err
+		}
 		settings, err := LoadSettings(ctx, s.Store.Settings())
 		if err != nil {
 			return err
@@ -607,6 +618,9 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 	err := task.discoveryErr
 	if err == nil {
 		err = checkRepositoryObservation(repoCtx, s.Store, task)
+	}
+	if err == nil {
+		err = checkForkSyncModuleScope(repoCtx, s.Store, task.install, item.GitHubRepoID, run.Trigger == "scheduled", run.Mode)
 	}
 	if err == nil {
 		settings, settingsErr := LoadSettings(repoCtx, s.Store.Settings())
@@ -710,6 +724,8 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 			item.Status = "cancelled"
 		} else if errors.Is(err, errRepositorySyncDisabled) {
 			item.Status, item.ErrorCode, item.ErrorMessage = "skipped", "user_disabled", ""
+		} else if errors.Is(err, errInstallationScopeDisabled) {
+			item.Status, item.ErrorCode, item.ErrorMessage = "skipped", "installation_scope_disabled", ""
 		} else if errors.Is(err, errBranchRebindConflict) {
 			item.Status, item.ErrorCode, item.ErrorMessage = "skipped", "branch_mapping_rebind_conflict", "安装授权或仓库状态已变更，本批跳过分支映射重绑。"
 		} else if errors.Is(err, errBranchPolicyChanged) {
@@ -940,6 +956,41 @@ func checkRepositoryObservation(ctx context.Context, data store.Store, task cand
 func checkInstallation(ctx context.Context, installations store.InstallationStore, expected store.GitHubInstallation) error {
 	current, err := installations.GetByInstallationID(ctx, expected.InstallationID)
 	return checkInstallationIdentity(current, err, expected)
+}
+
+func checkForkSyncModuleScope(ctx context.Context, data store.Store, install store.GitHubInstallation, githubRepoID int64, scheduled bool, mode string) error {
+	var (
+		scope store.ResolvedModuleScope
+		err   error
+	)
+	if githubRepoID > 0 {
+		repo, repoErr := data.Repositories().GetByGitHubRepoID(ctx, githubRepoID)
+		if repoErr == nil && repo.Type == store.RepositoryTypeInstallation && repo.InstallationID != nil && strings.TrimSpace(*repo.InstallationID) != "" {
+			scope, err = store.ResolveRepositoryModuleScope(ctx, data, repo, store.ModuleForkSync)
+		} else if repoErr == nil || errors.Is(repoErr, store.ErrNotFound) {
+			scope, err = store.ResolveAccountModuleScope(ctx, data, install, store.ModuleForkSync)
+		} else {
+			return repoErr
+		}
+	} else {
+		scope, err = store.ResolveAccountModuleScope(ctx, data, install, store.ModuleForkSync)
+	}
+	if err != nil {
+		return err
+	}
+	if !scope.Authorized || !scope.Allowed {
+		return errInstallationScopeDisabled
+	}
+	if scheduled && !scope.AutoEnabled {
+		return errInstallationScopeDisabled
+	}
+	if !scheduled && mode != "sync" && !scope.ManualReadAllowed {
+		return errInstallationScopeDisabled
+	}
+	if mode == "sync" && !scope.WriteAllowed {
+		return errInstallationScopeDisabled
+	}
+	return nil
 }
 
 func checkInstallationIdentity(current store.GitHubInstallation, err error, expected store.GitHubInstallation) error {

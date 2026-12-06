@@ -623,6 +623,9 @@ func (s *Service) TriggerWorkItemReviewWithOptions(ctx context.Context, workItem
 	if allowed, err := store.MonitorScopeAt(ctx, s.Store, repoRec, started); err != nil || !allowed {
 		return "", fmt.Errorf("%w: installation monitor scope disabled", ErrReviewUnavailable)
 	}
+	if !store.RepositoryAllowsModule(ctx, s.Store, repoRec, store.ModuleAIReview) {
+		return "", fmt.Errorf("%w: ai_review module capability disabled", ErrReviewUnavailable)
+	}
 	owner, repo := repoRec.Owner, repoRec.Name
 	if owner == "" || repo == "" {
 		owner, repo = store.SplitFullName(repoRec.FullName)

@@ -189,6 +189,17 @@ func (s *server) getAppClient() *githubx.AppClient {
 
 var errRepositoryMonitorScope = errors.New("repository outside monitoring scope")
 
+func tmaActionModule(action string) string {
+	switch strings.TrimSpace(action) {
+	case "workflow_rerun":
+		return store.ModuleActions
+	case "pr_quick_approve", "pr_snooze", "pr_comment":
+		return store.ModulePullRequests
+	default:
+		return ""
+	}
+}
+
 func monitoredRepository(ctx context.Context, data store.Store, id string) (store.Repository, error) {
 	repo, err := data.Repositories().Get(ctx, id)
 	if err != nil || !repo.MonitorEnabled || repo.IsArchived ||
@@ -716,6 +727,16 @@ func (s *server) handleTMAAction(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		recordAudit("denied", "unmonitored_or_archived_repo", "")
 		s.writeAPIError(w, r, http.StatusForbidden, errorCodeForbidden, nil)
+		return
+	}
+	if module := tmaActionModule(req.Action); module != "" &&
+		repo.Type == store.RepositoryTypeInstallation && repo.InstallationID != nil && strings.TrimSpace(*repo.InstallationID) != "" &&
+		!store.RepositoryAllowsModuleWrite(r.Context(), s.dependencies.Store, repo, module) {
+		recordAudit("denied", "module_write_disabled", "")
+		s.writeAPIError(w, r, http.StatusForbidden, errorCodeForbidden, map[string]any{
+			"reason": "module_write_disabled",
+			"module": module,
+		})
 		return
 	}
 
