@@ -1,46 +1,37 @@
+import type { NavRoutePath } from "../../app/navigation";
 import type { SemanticTone } from "../../components/module";
 import { formatDuration } from "../../lib/format";
-import { computeTaskMetrics, type TaskOverviewMetrics } from "../tasks/display";
+import {
+  ACTIVE_STATUS_FILTER,
+  FAILED_STATUS_FILTER,
+  computeTaskMetrics,
+  type TaskOverviewMetrics,
+} from "../tasks/display";
 import type {
   DashboardStats,
   ForkOverview,
   SyncFreshnessSummary,
   SystemHealthDiagnostics,
+  TaskOverview,
   TaskRunSummary,
 } from "./api";
 
 export interface DashboardRouteTarget {
-  to: string;
+  to: NavRoutePath;
   search?: Record<string, string>;
 }
 
-/**
- * 统一的指标跳转目标映射：
- * 严格对齐各目标模块 useUrlState 支持的查询参数，保证指标语义与目标列表筛选结果一致。
- */
 export const DASHBOARD_METRIC_LINKS = {
-  reposActive: { to: "/repos" } as DashboardRouteTarget,
-  reposBaseline: { to: "/settings" } as DashboardRouteTarget,
-  openIssues: { to: "/issues", search: { status: "open" } } as DashboardRouteTarget,
-  openPulls: { to: "/pull-requests", search: { state: "open" } } as DashboardRouteTarget,
-  failedActions: { to: "/actions", search: { status: "failure" } } as DashboardRouteTarget,
-  openSecurity: { to: "/security", search: { state: "open" } } as DashboardRouteTarget,
-  outboxDead: { to: "/notifications/outbox", search: { status: "dead" } } as DashboardRouteTarget,
-  outboxAll: { to: "/notifications/outbox" } as DashboardRouteTarget,
-  channelsEnabled: { to: "/notifications", search: { status: "enabled" } } as DashboardRouteTarget,
-  forkSync: { to: "/fork-sync" } as DashboardRouteTarget,
-  tasksAll: { to: "/tasks" } as DashboardRouteTarget,
-  tasksRunning: { to: "/tasks", search: { status: "running" } } as DashboardRouteTarget,
-  tasksFailed: { to: "/tasks", search: { status: "failed" } } as DashboardRouteTarget,
-} as const;
-
-export function buildHref(target: DashboardRouteTarget): string {
-  if (!target.search || Object.keys(target.search).length === 0) {
-    return target.to;
-  }
-  const qs = new URLSearchParams(target.search).toString();
-  return qs ? `${target.to}?${qs}` : target.to;
-}
+  reposActive: { to: "/repos" },
+  openIssues: { to: "/issues", search: { state: "open" } },
+  openPulls: { to: "/pull-requests", search: { state: "open" } },
+  failedActions: { to: "/actions", search: { status: "failure" } },
+  openSecurity: { to: "/security", search: { state: "open" } },
+  outboxDead: { to: "/notifications/outbox", search: { status: "dead" } },
+  channelsEnabled: { to: "/notifications", search: { status: "enabled" } },
+  tasksRunning: { to: "/tasks", search: { status: ACTIVE_STATUS_FILTER } },
+  tasksFailed: { to: "/tasks", search: { status: FAILED_STATUS_FILTER } },
+} satisfies Record<string, DashboardRouteTarget>;
 
 export interface FreshnessStatusView {
   tone: SemanticTone;
@@ -202,11 +193,11 @@ export function computeForkSyncHealth(overview?: ForkOverview): ForkSyncHealthSu
   };
 }
 
-export function computeDashboardTasksSummary(items: TaskRunSummary[]): TaskOverviewMetrics & {
+export function computeDashboardTasksSummary(items: TaskRunSummary[], overview?: TaskOverview): TaskOverviewMetrics & {
   tone: SemanticTone;
   statusLabel: string;
 } {
-  const base = computeTaskMetrics(items);
+  const base = computeTaskMetrics(items, overview);
   if (base.failed > 0) {
     return { ...base, tone: "danger", statusLabel: `${base.failed} 个任务异常` };
   }

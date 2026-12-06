@@ -49,7 +49,7 @@ A: 避免 HTTP 层编排领域流程；后台 panic/取消语义与请求生命�
 A: 规范化成功且通知被抑制时仍标记 processed（不 Evaluate）。
 
 **Q: 同一 PR 重放 webhook、重复点击手动触发会重复审查吗？**  
-A: 不会。在途判定以 `<full_name>#<pr>#<headSHA>` 为键抢占（`reviewTracker.acquire`），命中即拒绝登记；手动触发另以 `<full_name>#<pr>#` 前缀快速拒绝，只要该 PR 有审查在途（**不限 head SHA**）即返回 `ai_review_in_progress`，省掉一次注定无法并行的令牌解析与 `GetPRDetail`。该前缀比 SHA 粒度更宽是有意的：同 PR 换 commit 后并发审查会重复消耗 AI 配额，并争抢同一 `ai.pr_review.<itemID>` 挂载点（后写覆盖先写）；代价是新 head SHA 的手动触发需等在途任务结束后重试。此外自动路径同一 head SHA 已有审查结果时 `skipStored` 直接跳过；手动触发为强制刷新，恒为 false。
+A: 不会。在途判定以 `<full_name>#<pr>#<headSHA>` 为键抢占（`reviewTracker.acquire`），命中即拒绝登记；手动触发另以 `<full_name>#<pr>#` 前缀快速拒绝，只要该 PR 有审查在途（**不限 head SHA**）即返回 `ai_review_in_progress`，省掉一次注定无法并行的令牌解析与 `GetPRDetail`。该前缀比 SHA 粒度更宽是有意的：同 PR 换 commit 后并发审查会重复消耗 AI 配额，并争抢同一 `ai.pr_review.<itemID>` 挂载点（后写覆盖先写）；代价是新 head SHA 的手动触发需等在途任务结束后重试。自动触发会跳过同一 head SHA 的已有审查结果，手动触发会强制刷新。排队后的任务在拉取 Diff 和调用 AI 前重新检查对应的自动或手动能力。
 
 ## 相关文件清单
 

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixtures = vi.hoisted(() => ({
@@ -90,20 +90,19 @@ const fixtures = vi.hoisted(() => ({
       const body = init.body ? JSON.parse(String(init.body)) : {};
       fixtures.capCalls.push({ path, body });
       return {
+        module: body.module,
         installation_id: 101,
         account_id: 1001,
-        account_login: "alice-dev",
-        account_type: "User",
+        allowed: body.enabled !== false,
+        auto_enabled: body.enabled !== false,
+        manual_read_allowed: body.enabled !== false,
+        write_allowed: body.enabled !== false && body.write_enabled !== false,
+        authorized: true,
+        explicit: true,
+        source: "account",
+        gate_reason: body.enabled === false ? "account_module_disabled" : undefined,
         monitor_enabled: true,
         fork_sync_enabled: true,
-        items: [
-          { module: "issues", enabled: false, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          { module: "pull_requests", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          { module: "actions", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          { module: "security", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          { module: "fork_sync", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          { module: "ai_review", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-        ],
       };
     }
     if (path.endsWith("/capabilities")) {
@@ -115,14 +114,17 @@ const fixtures = vi.hoisted(() => ({
         account_type: id === 101 ? "User" : "Organization",
         monitor_enabled: id === 101,
         fork_sync_enabled: true,
-        items: [
-          { module: "issues", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          { module: "pull_requests", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          { module: "actions", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          { module: "security", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          { module: "fork_sync", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          { module: "ai_review", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-        ],
+        items: ["issues", "pull_requests", "actions", "security", "fork_sync", "ai_review"].map((module) => {
+          const authorized = id === 101 || (id === 202 && module === "fork_sync");
+          const allowed = authorized && module !== "actions";
+          return {
+            module, installation_id: id, account_id: id * 10,
+            allowed, auto_enabled: allowed, manual_read_allowed: allowed, write_allowed: allowed,
+            authorized, explicit: module === "actions", source: module === "actions" ? "account" : "global",
+            gate_reason: authorized && !allowed ? "account_module_disabled" : undefined,
+            monitor_enabled: id === 101, fork_sync_enabled: id !== 303,
+          };
+        }),
       };
     }
     return {};
@@ -181,19 +183,51 @@ describe("GitHubAppPage", () => {
     fireEvent.click(buttons[0]!);
 
     const dialog = await screen.findByRole("dialog", { name: "账户作用域与模块能力矩阵" });
-    expect(within(dialog).getByText("Issues 值守")).toBeTruthy();
+    expect(await within(dialog).findByText("Issues 值守")).toBeTruthy();
 
     // 切换 Issues 启用开关
     const issuesBlock = dialog.querySelector('[data-module="issues"]') as HTMLElement;
     const enableCheckbox = within(issuesBlock).getByLabelText("启用模块");
     fireEvent.click(enableCheckbox);
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(fixtures.capCalls).toHaveLength(1);
+      expect(enableCheckbox).not.toBeChecked();
     });
     expect(fixtures.capCalls[0]).toEqual({
       path: "/api/v1/github/installations/101/capabilities",
       body: { module: "issues", enabled: false },
+    });
+    expect(within(issuesBlock).getByLabelText("自动任务")).toBeDisabled();
+    const actionsBlock = dialog.querySelector('[data-module="actions"]') as HTMLElement;
+    expect(within(actionsBlock).getByLabelText("启用模块")).not.toBeChecked();
+    const securityBlock = dialog.querySelector('[data-module="security"]') as HTMLElement;
+    expect(within(securityBlock).getByLabelText("启用模块")).toBeChecked();
+  });
+
+  it("按 write_allowed 显示写权限并用 write_enabled 提交关闭与开启", async () => {
+    renderPage();
+    await screen.findByText("alice-dev");
+    fireEvent.click(screen.getAllByRole("button", { name: "能力矩阵" })[0]!);
+    const dialog = await screen.findByRole("dialog", { name: "账户作用域与模块能力矩阵" });
+    await within(dialog).findByText("Issues 值守");
+    const block = dialog.querySelector('[data-module="issues"]') as HTMLElement;
+    const writeToggle = within(block).getByLabelText("允许写操作");
+    expect(writeToggle).toBeChecked();
+
+    fireEvent.click(writeToggle);
+    await waitFor(() => expect(writeToggle).not.toBeChecked());
+    expect(fixtures.capCalls[0]).toEqual({
+      path: "/api/v1/github/installations/101/capabilities",
+      body: { module: "issues", write_enabled: false },
+    });
+    expect(within(block).getByLabelText("启用模块")).toBeChecked();
+
+    fireEvent.click(writeToggle);
+    await waitFor(() => expect(writeToggle).toBeChecked());
+    expect(fixtures.capCalls[1]).toEqual({
+      path: "/api/v1/github/installations/101/capabilities",
+      body: { module: "issues", write_enabled: true },
     });
   });
 });

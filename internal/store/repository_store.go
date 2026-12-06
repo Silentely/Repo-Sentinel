@@ -364,6 +364,22 @@ func (s *repositoryStore) CountByType(ctx context.Context, repoType string) (int
 	return n, mapStoreError(err)
 }
 
+func (s *repositoryStore) CountVisibleByInstallationBinding(ctx context.Context) (map[string]int, error) {
+	var rows []struct {
+		InstallationID string `sql:"installation_id"`
+		Count          int
+	}
+	if err := s.client.Repository.Query().Where(repository.TypeEQ(RepositoryTypeInstallation), visibleMonitorRepository).
+		GroupBy(repository.FieldInstallationID).Aggregate(entclient.Count()).Scan(ctx, &rows); err != nil {
+		return nil, mapStoreError(err)
+	}
+	counts := make(map[string]int, len(rows))
+	for _, row := range rows {
+		counts[row.InstallationID] = row.Count
+	}
+	return counts, nil
+}
+
 func repositoryFromEntity(e *entclient.Repository) Repository {
 	return Repository{
 		ID: e.ID, Type: e.Type, SyncStatus: e.SyncStatus, GitHubRepoID: e.GithubRepoID,

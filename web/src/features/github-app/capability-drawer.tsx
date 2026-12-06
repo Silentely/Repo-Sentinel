@@ -10,6 +10,7 @@ import {
 } from "../../components/module";
 import {
   type Installation,
+  type InstallationCapabilitiesResponse,
   type UpdateInstallationCapabilityInput,
   getInstallationCapabilities,
   saveInstallationScope,
@@ -31,9 +32,10 @@ export interface CapabilityDrawerProps {
 export function CapabilityDrawer({ installation, onClose }: CapabilityDrawerProps) {
   const queryClient = useQueryClient();
   const installationID = installation?.installation_id ?? 0;
+  const capabilityQueryKey = ["installation-capabilities", installationID] as const;
 
   const capabilitiesQuery = useQuery({
-    queryKey: ["installation-capabilities", installationID],
+    queryKey: capabilityQueryKey,
     queryFn: ({ signal }) => getInstallationCapabilities(installationID, signal),
     enabled: Boolean(installation && installationID > 0),
     staleTime: 15_000,
@@ -45,7 +47,7 @@ export function CapabilityDrawer({ installation, onClose }: CapabilityDrawerProp
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["installations"] }),
-        queryClient.invalidateQueries({ queryKey: ["installation-capabilities", installationID] }),
+        queryClient.invalidateQueries({ queryKey: capabilityQueryKey }),
       ]);
     },
   });
@@ -53,9 +55,15 @@ export function CapabilityDrawer({ installation, onClose }: CapabilityDrawerProp
   const capabilityMutation = useMutation({
     mutationFn: (input: UpdateInstallationCapabilityInput) =>
       updateInstallationCapability(installationID, input),
-    onSuccess: async (data) => {
-      queryClient.setQueryData(["installation-capabilities", installationID], data);
-      await queryClient.invalidateQueries({ queryKey: ["installations"] });
+    onSuccess: async (updated) => {
+      const queryKey = ["installation-capabilities", updated.installation_id] as const;
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData<InstallationCapabilitiesResponse>(queryKey, (current) =>
+        current && {
+          ...current,
+          items: current.items.map((item) => item.module === updated.module ? updated : item),
+        },
+      );
     },
   });
 
@@ -136,9 +144,10 @@ export function CapabilityDrawer({ installation, onClose }: CapabilityDrawerProp
                 {CAPABILITY_MODULES.map((meta) => {
                   const item = capMap.get(meta.key);
                   const upperOpen = meta.gate === "fork_sync" ? effectiveForkSync : effectiveMonitor;
-                  const enabled = item?.enabled ?? true;
-                  const autoEnabled = item?.auto_enabled ?? true;
-                  const writeEnabled = item?.write_enabled ?? false;
+                  const enabled = item?.allowed ?? false;
+                  const autoEnabled = item?.auto_enabled ?? false;
+                  const writeEnabled = item?.write_allowed ?? false;
+                  const canEditModule = canEditScope && upperOpen && item?.authorized === true && !busy;
                   const blockedReason =
                     !canEditScope
                       ? statusHint || "Installation 未授权"
@@ -146,7 +155,7 @@ export function CapabilityDrawer({ installation, onClose }: CapabilityDrawerProp
                         ? meta.gate === "fork_sync"
                           ? "上层 Fork Sync 作用域已关闭"
                           : "上层仓库值守作用域已关闭"
-                        : item?.blocked_reason;
+                        : item?.authorized === false ? "Installation 未授权" : undefined;
 
                   const chipStatus = blockedReason ? "permission_denied" : enabled ? "active" : "disabled";
 
@@ -165,13 +174,15 @@ export function CapabilityDrawer({ installation, onClose }: CapabilityDrawerProp
                         <p className="rs-muted" style={{ fontSize: "0.75rem" }}>
                           门控原因：{blockedReason}
                         </p>
+                      ) : item?.gate_reason === "account_module_disabled" ? (
+                        <p className="rs-muted" style={{ fontSize: "0.75rem" }}>已在账户级停用</p>
                       ) : null}
                       <div className="gh-drawer-cap-controls">
                         <label className="gh-scope-toggle">
                           <input
                             type="checkbox"
                             checked={enabled}
-                            disabled={!canEditScope || !upperOpen || busy}
+                            disabled={!canEditModule}
                             onChange={(e) =>
                               capabilityMutation.mutate({
                                 module: meta.key,
@@ -185,7 +196,7 @@ export function CapabilityDrawer({ installation, onClose }: CapabilityDrawerProp
                           <input
                             type="checkbox"
                             checked={autoEnabled}
-                            disabled={!canEditScope || !upperOpen || !enabled || busy}
+                            disabled={!canEditModule || !enabled}
                             onChange={(e) =>
                               capabilityMutation.mutate({
                                 module: meta.key,
@@ -199,7 +210,7 @@ export function CapabilityDrawer({ installation, onClose }: CapabilityDrawerProp
                           <input
                             type="checkbox"
                             checked={writeEnabled}
-                            disabled={!canEditScope || !upperOpen || !enabled || busy}
+                            disabled={!canEditModule || !enabled}
                             onChange={(e) =>
                               capabilityMutation.mutate({
                                 module: meta.key,

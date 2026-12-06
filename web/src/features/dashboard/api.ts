@@ -21,6 +21,7 @@ import {
 import {
   tasksOverviewQueryOptions,
   tasksQueryKey,
+  type TaskOverview,
   type TaskRunSummary,
 } from "../tasks/api";
 
@@ -51,5 +52,6 @@ export {
   type JevConfigDTO,
   type SyncFreshnessSummary,
   type SystemHealthDiagnostics,
+  type TaskOverview,
   type TaskRunSummary,
 };

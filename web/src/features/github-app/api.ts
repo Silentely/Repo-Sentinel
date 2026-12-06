@@ -4,11 +4,14 @@ import {
   type GitHubRuntimeConfig,
   type GitHubRuntimeConfigInput,
   type Installation,
+  type InstallationCapabilitiesResponse,
+  type InstallationCapabilityItem,
   type SyncInstallationReposResult,
   type VersionInfo,
   addExternalRepository,
   exchangeGitHubManifest,
   fetchGitHubManifest,
+  getInstallationCapabilities,
   githubConfigQueryOptions,
   installationsQueryOptions,
   saveGitHubConfig,
@@ -21,11 +24,14 @@ export {
   type GitHubRuntimeConfig,
   type GitHubRuntimeConfigInput,
   type Installation,
+  type InstallationCapabilitiesResponse,
+  type InstallationCapabilityItem,
   type SyncInstallationReposResult,
   type VersionInfo,
   addExternalRepository,
   exchangeGitHubManifest,
   fetchGitHubManifest,
+  getInstallationCapabilities,
   githubConfigQueryOptions,
   installationsQueryOptions,
   saveGitHubConfig,
@@ -33,26 +39,6 @@ export {
   syncInstallationRepositories,
   versionQueryOptions,
 };
-
-export interface InstallationCapabilityItem {
-  module: string;
-  enabled: boolean;
-  auto_enabled: boolean;
-  manual_read_enabled: boolean;
-  write_enabled: boolean;
-  source?: string;
-  blocked_reason?: string;
-}
-
-export interface InstallationCapabilitiesResponse {
-  installation_id: number;
-  account_id: number;
-  account_login: string;
-  account_type: string;
-  monitor_enabled: boolean;
-  fork_sync_enabled: boolean;
-  items: InstallationCapabilityItem[];
-}
 
 export interface UpdateInstallationCapabilityInput {
   module: string;
@@ -64,21 +50,11 @@ export interface UpdateInstallationCapabilityInput {
   write_enabled?: boolean;
 }
 
-export function getInstallationCapabilities(
-  installationID: number,
-  signal?: AbortSignal,
-): Promise<InstallationCapabilitiesResponse> {
-  return apiRequest<InstallationCapabilitiesResponse>(
-    `/api/v1/github/installations/${installationID}/capabilities`,
-    { signal },
-  );
-}
-
 export function updateInstallationCapability(
   installationID: number,
   body: UpdateInstallationCapabilityInput,
-): Promise<InstallationCapabilitiesResponse> {
-  return apiRequest<InstallationCapabilitiesResponse>(
+): Promise<InstallationCapabilityItem> {
+  return apiRequest<InstallationCapabilityItem>(
     `/api/v1/github/installations/${installationID}/capabilities`,
     {
       method: "PUT",

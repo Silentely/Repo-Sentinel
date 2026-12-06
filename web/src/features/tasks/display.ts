@@ -1,5 +1,5 @@
 import type { SemanticStatusSpec } from "../../components/module";
-import type { TaskDrilldown, TaskModule, TaskRunSummary } from "./api";
+import type { TaskDrilldown, TaskModule, TaskOverview, TaskRunSummary } from "./api";
 
 export const TASK_MODULE_OPTIONS: ReadonlyArray<{ value: TaskModule; label: string }> = [
   { value: "fork_sync", label: "上游同步" },
@@ -28,6 +28,7 @@ export const TASK_STATUS_MAP: Record<string, SemanticStatusSpec> = {
   failed: { label: "失败", tone: "danger" },
   cancelled: { label: "已取消", tone: "neutral" },
   interrupted: { label: "已中断", tone: "warning" },
+  skipped: { label: "已跳过", tone: "neutral" },
 };
 
 export const TASK_TRIGGER_LABELS: Record<string, string> = {
@@ -111,15 +112,16 @@ export interface ResolvedDrilldown {
 
 export function resolveDrilldownTarget(drilldown: TaskDrilldown): ResolvedDrilldown {
   const path = drilldown.path || "/";
-  if (path === "/repositories") {
+  if (path === "/repositories" || path === "/repos") {
     return { to: "/repos", label: "前往仓库管理" };
   }
-  if (path === "/notifications" && drilldown.tab === "outbox") {
+  if (path === "/notifications/outbox" || (path === "/notifications" && drilldown.tab === "outbox")) {
     return { to: "/notifications/outbox", label: "前往投递记录" };
   }
   if (path === "/fork-sync") {
     const search: Record<string, string> = {};
-    if (drilldown.tab) search.tab = drilldown.tab;
+    if (drilldown.tab === "runs") search.tab = "history";
+    if (drilldown.run_id) search.run_id = drilldown.run_id;
     return {
       to: "/fork-sync",
       search: Object.keys(search).length > 0 ? search : undefined,
@@ -141,7 +143,18 @@ export interface TaskOverviewMetrics {
   latestSucceededAt?: string;
 }
 
-export function computeTaskMetrics(items: TaskRunSummary[]): TaskOverviewMetrics {
+export function computeTaskMetrics(items: TaskRunSummary[], overview?: TaskOverview): TaskOverviewMetrics {
+  if (overview) {
+    return {
+      total: overview.total,
+      running: overview.running,
+      failed: overview.failed,
+      succeeded: overview.succeeded,
+      neverRun: overview.never_run,
+      latestSucceededAt: overview.latest_succeeded_at,
+    };
+  }
+
   let running = 0;
   let failed = 0;
   let succeeded = 0;

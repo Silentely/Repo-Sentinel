@@ -1,6 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
-
-import { apiRequest } from "../../lib/api/client";
+import { useInfiniteList } from "../monitor/components/list-primitives";
 import {
   type Installation,
   type Repository,
@@ -20,23 +18,15 @@ export interface SecurityAlert extends BaseSecurityAlert {
   updated_at?: string;
 }
 
-export interface SecurityAlertListResponse {
-  items: SecurityAlert[];
-  total: number;
-  page?: number;
-  per_page?: number;
-}
-
-export function securityAlertsListQueryOptions() {
-  return queryOptions({
-    queryKey: ["security-alerts", "security-module"] as const,
-    queryFn: ({ signal }) => {
-      const qs = new URLSearchParams();
-      qs.set("ignored", "all");
-      qs.set("per_page", "100");
-      qs.set("page", "1");
-      return apiRequest<SecurityAlertListResponse>(`/api/v1/security-alerts?${qs.toString()}`, { signal });
-    },
+export function useSecurityAlertsList(repositoryId: string) {
+  return useInfiniteList<SecurityAlert>({
+    queryKey: ["security-alerts", "security-module", repositoryId],
+    endpoint: "/api/v1/security-alerts",
+    perPage: 100,
     staleTime: 15_000,
+    buildParams: (qs) => {
+      qs.set("ignored", "all");
+      if (repositoryId) qs.set("repository_id", repositoryId);
+    },
   });
 }

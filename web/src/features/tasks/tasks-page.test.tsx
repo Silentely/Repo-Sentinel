@@ -142,10 +142,10 @@ describe("TasksPage display helpers", () => {
       resolveDrilldownTarget({ module: "notification_delivery", path: "/notifications", tab: "outbox" }).to,
     ).toBe("/notifications/outbox");
     expect(
-      resolveDrilldownTarget({ module: "fork_sync", path: "/fork-sync", tab: "runs" }),
+      resolveDrilldownTarget({ module: "fork_sync", path: "/fork-sync", tab: "runs", run_id: "run-failed-1" }),
     ).toEqual({
       to: "/fork-sync",
-      search: { tab: "runs" },
+      search: { tab: "history", run_id: "run-failed-1" },
       label: "前往上游同步",
     });
   });

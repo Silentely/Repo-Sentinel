@@ -83,7 +83,7 @@ CLI (serve | version | config validate | admin reset-password)
 ## 作用域与任务聚合
 
 - **五层模块作用域解析**：按全局开关 → Installation 授权与吊销状态 → 普通值守/Fork Sync 上层门控 → 账户级模块能力策略（`ModuleCapabilityPolicy`）→ 仓库级覆盖逐层裁决，下级配置不可绕过上层停用或 GitHub 撤权。
-- **只读任务聚合**：`GET /api/v1/tasks` 聚合对账、外部仓/Star Release 轮询、Fork Sync、AI 审查、定期报告与 Outbox 投递的真实运行状态与失败详情，避免引入额外队列中间件。
+- **只读任务聚合**：`GET /api/v1/tasks` 仅管理员 Cookie 会话可访问。对账、外部仓轮询、Star 列表同步和 Release 轮询使用最近一次调度快照，进程重启后重新采集。Outbox 汇总当前队列状态。Fork Sync 最多纳入最近 100 批持久化运行，完整历史见上游同步模块。响应的 `overview` 在模块与时间筛选后、状态筛选与分页前计算。
 
 ## 前端结构
 

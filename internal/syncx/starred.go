@@ -165,6 +165,10 @@ func NotifyPrerelease(ctx context.Context, s store.SettingsStore) bool {
 // 枚举用户公开 star → fork/archived 预过滤 → 新仓注册追踪并做首次基线探测；
 // 完整拉全分页后才执行 unstar 移除（中途限流不误删）。
 func (p *StarredReleasePoller) SyncStars(ctx context.Context) error {
+	return p.syncStars(ctx, nil)
+}
+
+func (p *StarredReleasePoller) syncStars(ctx context.Context, observe func() func(error)) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := time.Now().UTC()
@@ -174,7 +178,7 @@ func (p *StarredReleasePoller) SyncStars(ctx context.Context) error {
 	if !p.lastStarSync.IsZero() && now.Sub(p.lastStarSync) < StarSyncInterval(ctx, p.Store.Settings()) {
 		return nil
 	}
-	return p.syncStarsLocked(ctx)
+	return p.syncStarsLocked(ctx, observe)
 }
 
 // SyncStarsNow 强制立即执行一轮 star 同步（绕过周期自判），
@@ -185,7 +189,7 @@ func (p *StarredReleasePoller) SyncStarsNow(ctx context.Context) error {
 	if p.Store == nil {
 		return nil
 	}
-	return p.syncStarsLocked(ctx)
+	return p.syncStarsLocked(ctx, nil)
 }
 
 // LastStarSyncAt 返回最近一次完整 star 同步的落定时刻（零值表示尚未同步）。
@@ -202,7 +206,7 @@ func (p *StarredReleasePoller) LastStarSyncAt() time.Time {
 
 // syncStarsLocked 执行 star 枚举与注册（须在持锁下调用）；末尾按结果推进 lastStarSync：
 // 成功/确定性跳过推进（避免空转与刷屏），临时失败不推进（下轮节拍快速重试）。
-func (p *StarredReleasePoller) syncStarsLocked(ctx context.Context) error {
+func (p *StarredReleasePoller) syncStarsLocked(ctx context.Context, observe func() func(error)) (runErr error) {
 	now := time.Now().UTC()
 	username := StarredUsername(ctx, p.Store.Settings())
 	if username == "" {
@@ -218,6 +222,10 @@ func (p *StarredReleasePoller) syncStarsLocked(ctx context.Context) error {
 		p.warn("star sync skipped", "reason", "invalid_username",
 			"error_code", "star_sync_invalid_username", "username", username)
 		return nil
+	}
+	if observe != nil {
+		finish := observe()
+		defer func() { finish(runErr) }()
 	}
 	client := p.Public
 	if client == nil {
@@ -417,6 +425,10 @@ func (p *StarredReleasePoller) removeUnstarred(ctx context.Context, seen map[str
 // PollReleases 按周期自判执行：未到期直接返回。
 // 对 tracking 仓以 ETag 条件请求轮询最新 release；新 release 事件化（走通知管线）。
 func (p *StarredReleasePoller) PollReleases(ctx context.Context) error {
+	return p.pollReleases(ctx, nil)
+}
+
+func (p *StarredReleasePoller) pollReleases(ctx context.Context, observe func() func(error)) (runErr error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := time.Now().UTC()
@@ -440,6 +452,9 @@ func (p *StarredReleasePoller) PollReleases(ctx context.Context) error {
 	}
 	candidates, err := p.Store.StarredTrackers().ListPollCandidates(ctx, maxPollCandidatesPerRound)
 	if err != nil {
+		if observe != nil {
+			observe()(err)
+		}
 		return err
 	}
 	// 无候选时不推进记账：新仓注册后下个节拍立即接管。
@@ -453,6 +468,10 @@ func (p *StarredReleasePoller) PollReleases(ctx context.Context) error {
 		// 令牌不可用（多为 App 未配置/无安装的确定性状态）：推进记账避免每 1m 刷屏。
 		p.lastReleasePoll = now
 		return nil // 原因已留痕
+	}
+	if observe != nil {
+		finish := observe()
+		defer func() { finish(runErr) }()
 	}
 	backfill := 0
 	for _, tk := range candidates {

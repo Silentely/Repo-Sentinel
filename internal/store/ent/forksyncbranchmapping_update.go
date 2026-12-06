@@ -4,7 +4,7 @@ package ent
 
 import (
 	"context"
-	"encoding/json/jsontext"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -164,13 +164,13 @@ func (_u *ForkSyncBranchMappingUpdate) SetNillableConfigVersion(v *string) *Fork
 }
 
 // SetLastResult sets the "last_result" field.
-func (_u *ForkSyncBranchMappingUpdate) SetLastResult(v jsontext.Value) *ForkSyncBranchMappingUpdate {
+func (_u *ForkSyncBranchMappingUpdate) SetLastResult(v json.RawMessage) *ForkSyncBranchMappingUpdate {
 	_u.mutation.SetLastResult(v)
 	return _u
 }
 
 // AppendLastResult appends value to the "last_result" field.
-func (_u *ForkSyncBranchMappingUpdate) AppendLastResult(v jsontext.Value) *ForkSyncBranchMappingUpdate {
+func (_u *ForkSyncBranchMappingUpdate) AppendLastResult(v json.RawMessage) *ForkSyncBranchMappingUpdate {
 	_u.mutation.AppendLastResult(v)
 	return _u
 }
@@ -480,13 +480,13 @@ func (_u *ForkSyncBranchMappingUpdateOne) SetNillableConfigVersion(v *string) *F
 }
 
 // SetLastResult sets the "last_result" field.
-func (_u *ForkSyncBranchMappingUpdateOne) SetLastResult(v jsontext.Value) *ForkSyncBranchMappingUpdateOne {
+func (_u *ForkSyncBranchMappingUpdateOne) SetLastResult(v json.RawMessage) *ForkSyncBranchMappingUpdateOne {
 	_u.mutation.SetLastResult(v)
 	return _u
 }
 
 // AppendLastResult appends value to the "last_result" field.
-func (_u *ForkSyncBranchMappingUpdateOne) AppendLastResult(v jsontext.Value) *ForkSyncBranchMappingUpdateOne {
+func (_u *ForkSyncBranchMappingUpdateOne) AppendLastResult(v json.RawMessage) *ForkSyncBranchMappingUpdateOne {
 	_u.mutation.AppendLastResult(v)
 	return _u
 }

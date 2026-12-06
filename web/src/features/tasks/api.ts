@@ -19,7 +19,8 @@ export type TaskStatus =
   | "partial_failed"
   | "failed"
   | "cancelled"
-  | "interrupted";
+  | "interrupted"
+  | "skipped";
 
 export interface TaskCapabilities {
   cancel: boolean;
@@ -51,11 +52,21 @@ export interface TaskRunSummary {
   drilldown: TaskDrilldown;
 }
 
+export interface TaskOverview {
+  total: number;
+  running: number;
+  failed: number;
+  succeeded: number;
+  never_run: number;
+  latest_succeeded_at?: string;
+}
+
 export interface TaskListResponse {
   items: TaskRunSummary[];
   total: number;
   page: number;
   page_size: number;
+  overview?: TaskOverview;
 }
 
 export interface TaskListParams {
@@ -99,23 +110,14 @@ export function tasksListQueryOptions(params: TaskListParams = {}) {
     ],
     queryFn: ({ signal }) => fetchTasks(params, signal),
     refetchInterval: (query) => {
-      const items = query.state.data?.items ?? [];
-      const hasActive = items.some((item) => item.status === "running" || item.status === "queued");
-      return hasActive ? 5000 : false;
+      const overview = query.state.data?.overview;
+      return query.state.status === "error" ? false : overview?.running ? 5000 : 30000;
     },
   });
 }
 
-export function tasksOverviewQueryOptions(params: Omit<TaskListParams, "status" | "page" | "pageSize"> = {}) {
-  return queryOptions({
-    queryKey: [...tasksQueryKey, "overview", params.module ?? "", params.from ?? "", params.to ?? ""],
-    queryFn: ({ signal }) => fetchTasks({ ...params, page: 1, pageSize: 100 }, signal),
-    refetchInterval: (query) => {
-      const items = query.state.data?.items ?? [];
-      const hasActive = items.some((item) => item.status === "running" || item.status === "queued");
-      return hasActive ? 5000 : false;
-    },
-  });
+export function tasksOverviewQueryOptions() {
+  return tasksListQueryOptions({ pageSize: 3 });
 }
 
 export async function cancelTaskRun(task: TaskRunSummary): Promise<void> {

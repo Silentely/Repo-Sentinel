@@ -1,38 +1,15 @@
-import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../../lib/api/errors";
 import {
-  DASHBOARD_METRIC_LINKS,
-  buildHref,
   computeDashboardTasksSummary,
   computeForkSyncHealth,
   computeNotificationHealth,
   resolveFreshnessView,
 } from "./display";
-
-const navigateSpy = vi.hoisted(() => vi.fn());
-
-vi.mock("@tanstack/react-router", () => ({
-  Link: ({
-    to,
-    children,
-    className,
-    ...rest
-  }: {
-    to: string;
-    children?: ReactNode;
-    className?: string;
-    [key: string]: unknown;
-  }) => (
-    <a href={to} className={className} {...rest}>
-      {children}
-    </a>
-  ),
-  useNavigate: () => navigateSpy,
-}));
 
 const fixtures = vi.hoisted(() => ({
   dashboardError: null as Error | null,
@@ -183,23 +160,27 @@ function renderPage() {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const rootRoute = createRootRoute();
+  const dashboardRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/",
+    component: DashboardPage,
+  });
+  const targets = ["/actions", "/issues", "/security", "/tasks", "/notifications/outbox"] as const;
+  const routeTree = rootRoute.addChildren([
+    dashboardRoute,
+    ...targets.map((path) => createRoute({ getParentRoute: () => rootRoute, path })),
+  ]);
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ["/"] }) });
+  render(
     <QueryClientProvider client={qc}>
-      <DashboardPage />
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return router;
 }
 
 describe("dashboard display helpers", () => {
-  it("buildHref 正确拼接目标模块筛选参数", () => {
-    expect(buildHref(DASHBOARD_METRIC_LINKS.failedActions)).toBe("/actions?status=failure");
-    expect(buildHref(DASHBOARD_METRIC_LINKS.openIssues)).toBe("/issues?status=open");
-    expect(buildHref(DASHBOARD_METRIC_LINKS.openPulls)).toBe("/pull-requests?state=open");
-    expect(buildHref(DASHBOARD_METRIC_LINKS.openSecurity)).toBe("/security?state=open");
-    expect(buildHref(DASHBOARD_METRIC_LINKS.outboxDead)).toBe("/notifications/outbox?status=dead");
-    expect(buildHref(DASHBOARD_METRIC_LINKS.reposActive)).toBe("/repos");
-  });
-
   it("resolveFreshnessView 区分正常/延迟/滞后", () => {
     const asOf = "2026-12-06T12:00:00Z";
     expect(resolveFreshnessView({ max_lag_seconds: 12, lagging_repo_count: 0, has_sync_error: false, as_of: asOf })?.tone).toBe("success");
@@ -216,25 +197,32 @@ describe("dashboard display helpers", () => {
 
 describe("DashboardPage (新模块)", () => {
   beforeEach(() => {
-    navigateSpy.mockReset();
+    vi.spyOn(window, "scrollTo").mockImplementation(() => {});
     fixtures.dashboardError = null;
     window.localStorage.clear();
   });
 
-  it("点击指标卡片跳转到对应模块并带入匹配筛选参数", async () => {
-    renderPage();
+  it.each([
+    [/失败 Actions/, "/actions", { status: "failure" }],
+    [/开放 Issue/, "/issues", { state: "open" }],
+    [/开放安全告警/, "/security", { state: "open" }],
+  ])("点击 %s 时通过路由传递列表筛选", async (name, pathname, search) => {
+    const router = renderPage();
 
-    const failedActionsBtn = await screen.findByRole("button", { name: /失败 Actions/ });
-    fireEvent.click(failedActionsBtn);
-    expect(navigateSpy).toHaveBeenCalledWith({ to: "/actions?status=failure" });
+    fireEvent.click(await screen.findByRole("button", { name }));
 
-    const openIssuesBtn = screen.getByRole("button", { name: /开放 Issue/ });
-    fireEvent.click(openIssuesBtn);
-    expect(navigateSpy).toHaveBeenCalledWith({ to: "/issues?status=open" });
+    await waitFor(() => expect(router.state.location).toMatchObject({ pathname, search }));
+  });
 
-    const openSecurityBtn = screen.getByRole("button", { name: /开放安全告警/ });
-    fireEvent.click(openSecurityBtn);
-    expect(navigateSpy).toHaveBeenCalledWith({ to: "/security?state=open" });
+  it.each([
+    [/运行中任务/, { status: "running,queued" }],
+    [/异常任务/, { status: "failed,partial_failed,interrupted" }],
+  ])("点击 %s 时覆盖指标统计的全部任务状态", async (name, search) => {
+    const router = renderPage();
+
+    fireEvent.click(await screen.findByRole("link", { name }));
+
+    await waitFor(() => expect(router.state.location).toMatchObject({ pathname: "/tasks", search }));
   });
 
   it("渲染 Fork Sync 状态与后台任务/通知健康双栏面板", async () => {

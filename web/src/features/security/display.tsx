@@ -111,6 +111,7 @@ export function matchesStateFilter(alert: SecurityAlert, filter: SecurityStateFi
   if (filter === "ignored") return Boolean(alert.ignored);
   if (alert.ignored) return false;
   const state = (alert.state ?? "open").trim().toLowerCase();
+  if (filter === "open") return state === "open" || state === "reopened";
   if (filter === "dismissed") return state === "dismissed" || state === "auto_dismissed";
   return state === filter;
 }
@@ -200,7 +201,7 @@ export function computeSecuritySummary(alerts: SecurityAlert[]): SecuritySummary
       summary.localIgnored += 1;
       continue;
     }
-    if ((alert.state ?? "open").trim().toLowerCase() !== "open") {
+    if (!matchesStateFilter(alert, "open")) {
       continue;
     }
     summary.totalOpen += 1;

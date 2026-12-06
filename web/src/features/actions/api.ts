@@ -1,6 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
-
-import { apiRequest } from "../../lib/api/client";
+import { useInfiniteList } from "../monitor/components/list-primitives";
 import {
   type Installation,
   type Repository,
@@ -20,30 +18,15 @@ export {
   setWorkflowRunIgnored,
 };
 
-export interface WorkflowRunListResponse {
-  items: WorkflowRun[];
-  total: number;
-  page?: number;
-  per_page?: number;
-}
-
-export interface ActionsQueryParams {
-  repositoryId?: string;
-}
-
-export function workflowRunsListQueryOptions(params: ActionsQueryParams = {}) {
-  return queryOptions({
-    queryKey: ["workflow-runs", "actions-module", params.repositoryId ?? ""] as const,
-    queryFn: ({ signal }) => {
-      const qs = new URLSearchParams();
-      qs.set("ignored", "all");
-      qs.set("per_page", "100");
-      qs.set("page", "1");
-      if (params.repositoryId) qs.set("repository_id", params.repositoryId);
-      return apiRequest<WorkflowRunListResponse>(`/api/v1/workflow-runs?${qs.toString()}`, {
-        signal,
-      });
-    },
+export function useWorkflowRunsList(repositoryId: string) {
+  return useInfiniteList<WorkflowRun>({
+    queryKey: ["workflow-runs", "actions-module", repositoryId],
+    endpoint: "/api/v1/workflow-runs",
+    perPage: 100,
     staleTime: 15_000,
+    buildParams: (qs) => {
+      qs.set("ignored", "all");
+      if (repositoryId) qs.set("repository_id", repositoryId);
+    },
   });
 }

@@ -40,9 +40,12 @@ function runSummary(run: ForkRun) {
 
 export function ForkSyncPage() {
   const client = useQueryClient();
-  const [view, setView] = useState<View>("overview");
+  const [view, setView] = useState<View>(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    return views.find((item) => item.key === tab)?.key ?? "overview";
+  });
   const [repoStatusFilter, setRepoStatusFilter] = useState("enabled");
-  const [selectedRun, setSelectedRun] = useState<string>();
+  const [selectedRun, setSelectedRun] = useState(() => new URLSearchParams(window.location.search).get("run_id") ?? undefined);
   const [historyPage, setHistoryPage] = useState(1);
   const [confirmation, setConfirmation] = useState<{ ids?: number[]; mappingID?: string; cancelRun?: string }>();
   const settings = useQuery({

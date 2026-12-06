@@ -585,7 +585,7 @@ export function GitHubAppPage() {
               <tr>
                 <th>账户</th>
                 <th>状态</th>
-                <th>已授权仓库</th>
+                <th>本地值守仓库</th>
                 <th>上层作用域</th>
                 <th>模块能力矩阵</th>
                 <th>操作</th>
@@ -731,7 +731,7 @@ export function GitHubAppPage() {
                 >
                   <div className="rs-stack" style={{ gap: "0.65rem" }}>
                     <div className="gh-card-stats">
-                      <span>已授权仓库：<strong className="rs-mono">{repoCount}</strong></span>
+                      <span>本地值守仓库：<strong className="rs-mono">{repoCount}</strong></span>
                       <span>Fork 仓库：<strong className="rs-mono">{inst.discovered_forks}</strong></span>
                     </div>
                     {hint ? <PermissionNotice tone="warning">{hint}</PermissionNotice> : null}

@@ -122,3 +122,25 @@ it("defaults to enabled repositories, opens policy drawer, and allows manual bra
   );
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "仓库策略 · team/widget" })).not.toBeInTheDocument());
 });
+
+it("opens the exact run linked from the task center", async () => {
+  window.history.replaceState({}, "", "/fork-sync?tab=history&run_id=linked-run");
+  request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/settings")) return { enabled: false };
+    if (path.endsWith("/runs/linked-run")) {
+      return {
+        id: "linked-run",
+        status: "failed",
+        items: [{ id: "item-1", github_repo_id: 42, repository: "team/widget", status: "failed", error_message: "该批次的失败详情" }],
+      };
+    }
+    return { items: [], total: 0, page: 1, page_size: 20 };
+  });
+  try {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><ForkSyncPage /></QueryClientProvider>);
+    expect(await screen.findByText("该批次的失败详情")).toBeInTheDocument();
+  } finally {
+    window.history.replaceState({}, "", "/");
+  }
+});

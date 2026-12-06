@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +17,60 @@ import (
 	"github.com/Silentely/Repo-Sentinel/internal/githubx"
 	"github.com/Silentely/Repo-Sentinel/internal/store"
 )
+
+func TestListInstallationsCountsVisibleRepositoriesWithBothBindingFormats(t *testing.T) {
+	fixture := newHTTPTestFixture(t, httpTestOptions{})
+	fixture.bootstrapAdmin(t)
+	cookies := fixture.login(t, httpTestPassword)
+
+	active, err := fixture.store.Installations().Upsert(t.Context(), store.GitHubInstallation{
+		InstallationID: 7001, AccountID: 8001, AccountLogin: "acme", AccountType: "User",
+	})
+	if err != nil {
+		t.Fatalf("upsert active installation: %v", err)
+	}
+	disabled, err := fixture.store.Installations().Upsert(t.Context(), store.GitHubInstallation{
+		InstallationID: 7002, AccountID: 8002, AccountLogin: "other", AccountType: "Organization",
+	})
+	if err != nil {
+		t.Fatalf("upsert disabled installation: %v", err)
+	}
+	legacyBinding := strconv.FormatInt(active.InstallationID, 10)
+	disabledLegacyBinding := strconv.FormatInt(disabled.InstallationID, 10)
+	for _, repo := range []store.Repository{
+		{Type: store.RepositoryTypeInstallation, InstallationID: &active.ID, Owner: "acme", Name: "local", FullName: "acme/local"},
+		{Type: store.RepositoryTypeInstallation, InstallationID: &legacyBinding, Owner: "acme", Name: "legacy", FullName: "acme/legacy"},
+		{Type: store.RepositoryTypeExternal, InstallationID: &disabledLegacyBinding, Owner: "other", Name: "external", FullName: "other/external"},
+		{Type: store.RepositoryTypeInstallation, InstallationID: &disabled.ID, Owner: "other", Name: "disabled", FullName: "other/disabled"},
+	} {
+		if _, err := fixture.store.Repositories().Upsert(t.Context(), repo); err != nil {
+			t.Fatalf("upsert repository %s: %v", repo.FullName, err)
+		}
+	}
+
+	rec := fixture.request(t, http.MethodGet, "/api/v1/github/installations", "", "127.0.0.1:45001", cookies, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list installations status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var response struct {
+		Items []struct {
+			InstallationID  int64 `json:"installation_id"`
+			RepositoryCount *int  `json:"repository_count"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	counts := make(map[int64]*int, len(response.Items))
+	for _, item := range response.Items {
+		counts[item.InstallationID] = item.RepositoryCount
+	}
+	for id, want := range map[int64]int{active.InstallationID: 2, disabled.InstallationID: 0} {
+		if got := counts[id]; got == nil || *got != want {
+			t.Errorf("installation %d: want %d visible repositories, response=%s", id, want, rec.Body.String())
+		}
+	}
+}
 
 // TestActivateRepositoryWritesBaselineFinishedAt 验证基线仓库激活后状态与
 // 基线结束时间一次写回（Upsert 单次更新，非 UpdateSyncStatus + Get + Upsert 三步）。

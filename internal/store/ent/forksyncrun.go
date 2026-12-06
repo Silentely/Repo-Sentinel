@@ -4,7 +4,6 @@ package ent
 
 import (
 	"encoding/json"
-	"encoding/json/jsontext"
 	"fmt"
 	"strings"
 	"time"
@@ -20,7 +19,7 @@ type ForkSyncRun struct {
 	// ID of the ent.
 	ID string `json:"id,omitempty"`
 	// Config holds the value of the "config" field.
-	Config jsontext.Value `json:"config,omitempty"`
+	Config json.RawMessage `json:"config,omitempty"`
 	// Trigger holds the value of the "trigger" field.
 	Trigger string `json:"trigger,omitempty"`
 	// Mode holds the value of the "mode" field.

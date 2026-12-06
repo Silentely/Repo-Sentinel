@@ -134,6 +134,7 @@ export function ReposPage() {
     const map = new Map<string, Installation>();
     for (const inst of installations) {
       map.set(String(inst.installation_id), inst);
+      if (inst.id) map.set(inst.id, inst);
     }
     return map;
   }, [installations]);
@@ -150,10 +151,10 @@ export function ReposPage() {
   });
 
   const capabilitiesByInstallationId = useMemo(() => {
-    const map = new Map<string, InstallationCapabilitiesResponse>();
+    const map = new Map<number, InstallationCapabilitiesResponse>();
     for (const q of capabilityQueries) {
       if (q.data) {
-        map.set(String(q.data.installation_id), q.data);
+        map.set(q.data.installation_id, q.data);
       }
     }
     return map;
@@ -309,7 +310,8 @@ export function ReposPage() {
           if (repo.type !== "external_public") return false;
         } else if (accountFilter.startsWith("inst:")) {
           const targetInst = accountFilter.slice(5);
-          if (repo.installation_id !== targetInst) return false;
+          const installationID = inst ? String(inst.installation_id) : repo.installation_id;
+          if (installationID !== targetInst) return false;
         } else if (accountFilter.startsWith("owner:")) {
           const targetOwner = accountFilter.slice(6);
           if (repo.owner !== targetOwner) return false;
@@ -534,9 +536,7 @@ export function ReposPage() {
               const inst = repo.installation_id
                 ? installationById.get(repo.installation_id)
                 : undefined;
-              const instCaps = repo.installation_id
-                ? capabilitiesByInstallationId.get(repo.installation_id)
-                : undefined;
+              const instCaps = inst ? capabilitiesByInstallationId.get(inst.installation_id) : undefined;
               const semanticStatus = resolveRepoSemanticStatus(repo, inst);
               const capabilities = resolveRepoCapabilities(
                 repo,
@@ -658,9 +658,7 @@ export function ReposPage() {
               const inst = repo.installation_id
                 ? installationById.get(repo.installation_id)
                 : undefined;
-              const instCaps = repo.installation_id
-                ? capabilitiesByInstallationId.get(repo.installation_id)
-                : undefined;
+              const instCaps = inst ? capabilitiesByInstallationId.get(inst.installation_id) : undefined;
               const semanticStatus = resolveRepoSemanticStatus(repo, inst);
               const capabilities = resolveRepoCapabilities(
                 repo,

@@ -75,6 +75,8 @@ test("GitHub App 页面：桌面/移动端零溢出、亮暗主题、筛选、�
 
   const scopeUpdates: Array<{ url: string; body: unknown }> = [];
   const capUpdates: Array<{ url: string; body: unknown }> = [];
+  const disabledIssues = new Set<number>();
+  const disabledWrites = new Set<string>();
 
   await page.route("**/api/v1/github/installations", (route) =>
     route.fulfill({ json: MOCK_INSTALLATIONS }),
@@ -85,44 +87,34 @@ test("GitHub App 页面：桌面/移动端零溢出、亮暗主题、筛选、�
   });
   await page.route("**/api/v1/github/installations/*/capabilities", (route) => {
     const id = Number(route.request().url().split("/").slice(-2, -1)[0]);
+    const installation = MOCK_INSTALLATIONS.items.find((item) => item.installation_id === id);
+    if (!installation) return route.fulfill({ status: 404 });
+    const { account_id, account_login, account_type, monitor_enabled, fork_sync_enabled } = installation;
+    const capability = (module: string) => {
+      const authorized = installation.authorized && (module === "fork_sync" ? fork_sync_enabled : monitor_enabled);
+      const explicit = module === "issues" && disabledIssues.has(id);
+      const allowed = authorized && !explicit;
+      return {
+        module, installation_id: id, account_id,
+        allowed, auto_enabled: allowed, manual_read_allowed: allowed, write_allowed: allowed && !disabledWrites.has(`${id}/${module}`),
+        authorized, explicit, source: explicit ? "account" : "global",
+        gate_reason: explicit ? "account_module_disabled" : undefined,
+        monitor_enabled, fork_sync_enabled,
+      };
+    };
     if (route.request().method() === "PUT") {
       const body = route.request().postDataJSON();
       capUpdates.push({ url: route.request().url(), body });
-      return route.fulfill({
-        json: {
-          installation_id: id,
-          account_id: id * 10,
-          account_login: id === 101 ? "alice-personal" : "enterprise-platform-engineering-organization-long-name",
-          account_type: id === 101 ? "User" : "Organization",
-          monitor_enabled: id === 101,
-          fork_sync_enabled: true,
-          items: [
-            { module: "issues", enabled: body.module === "issues" ? Boolean(body.enabled) : true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-            { module: "pull_requests", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-            { module: "actions", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-            { module: "security", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-            { module: "fork_sync", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-            { module: "ai_review", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          ],
-        },
-      });
+      if (body.module === "issues" && body.enabled === false) disabledIssues.add(id);
+      if (body.write_enabled === false) disabledWrites.add(`${id}/${body.module}`);
+      if (body.write_enabled === true) disabledWrites.delete(`${id}/${body.module}`);
+      return route.fulfill({ json: capability(body.module) });
     }
     return route.fulfill({
       json: {
         installation_id: id,
-        account_id: id * 10,
-        account_login: id === 101 ? "alice-personal" : "enterprise-platform-engineering-organization-long-name",
-        account_type: id === 101 ? "User" : "Organization",
-        monitor_enabled: id === 101,
-        fork_sync_enabled: true,
-        items: [
-          { module: "issues", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          { module: "pull_requests", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          { module: "actions", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          { module: "security", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          { module: "fork_sync", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          { module: "ai_review", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-        ],
+        account_id, account_login, account_type, monitor_enabled, fork_sync_enabled,
+        items: ["issues", "pull_requests", "actions", "security", "fork_sync", "ai_review"].map(capability),
       },
     });
   });
@@ -157,8 +149,19 @@ test("GitHub App 页面：桌面/移动端零溢出、亮暗主题、筛选、�
   await page.getByRole("button", { name: "配置能力矩阵" }).first().click();
   const drawer = page.getByRole("dialog", { name: "账户作用域与模块能力矩阵" });
   await expect(drawer).toBeVisible();
-  await drawer.locator('[data-module="issues"]').getByLabel("启用模块").click();
-  await expect.poll(() => capUpdates.length).toBe(1);
+  const issues = drawer.locator('[data-module="issues"]');
+  await expect(issues.getByLabel("启用模块")).toBeChecked();
+  await expect(issues.getByLabel("允许写操作")).toBeChecked();
+  await issues.getByLabel("允许写操作").click();
+  await expect(issues.getByLabel("允许写操作")).not.toBeChecked();
+  expect(capUpdates[0]?.body).toEqual({ module: "issues", write_enabled: false });
+  await expect(issues.getByLabel("启用模块")).toBeChecked();
+  await issues.getByLabel("启用模块").click();
+  await expect.poll(() => capUpdates.length).toBe(2);
+  expect(capUpdates[1]?.body).toEqual({ module: "issues", enabled: false });
+  await expect(issues.getByLabel("启用模块")).not.toBeChecked();
+  await expect(issues.getByLabel("自动任务")).toBeDisabled();
+  await expect(drawer.locator('[data-module="actions"]').getByLabel("启用模块")).toBeChecked();
   await drawer.getByRole("button", { name: "关闭面板" }).click();
 
   // 清理入口可见

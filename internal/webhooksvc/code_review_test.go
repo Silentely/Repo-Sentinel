@@ -832,11 +832,8 @@ func TestServiceAICodeReviewDebounce(t *testing.T) {
 	}`
 
 	row1 := seedDelivery(t, data, "del-deb-1", "pull_request", []byte(payload1))
-	svc.Process(row1, "pull_request", "del-deb-1", "", []byte(payload1))
-
-	// 在 150ms 防抖窗口内触发第二次 push
-	time.Sleep(40 * time.Millisecond)
 	row2 := seedDelivery(t, data, "del-deb-2", "pull_request", []byte(payload2))
+	svc.Process(row1, "pull_request", "del-deb-1", "", []byte(payload1))
 	svc.Process(row2, "pull_request", "del-deb-2", "", []byte(payload2))
 
 	// 等待防抖窗口结束及异步落库

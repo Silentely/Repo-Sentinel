@@ -1,6 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
-
-import { apiRequest } from "../../lib/api/client";
+import { useInfiniteList } from "../monitor/components/list-primitives";
 import {
   type Installation,
   type IssueTriageResult,
@@ -29,13 +27,6 @@ export {
   triggerWorkItemAITriage,
 };
 
-export interface WorkItemListResponse {
-  items: WorkItem[];
-  total: number;
-  page?: number;
-  per_page?: number;
-}
-
 export interface IssueQueryParams {
   repositoryId?: string;
   author?: string;
@@ -43,8 +34,8 @@ export interface IssueQueryParams {
   searchText?: string;
 }
 
-export function issuesListQueryOptions(params: IssueQueryParams) {
-  return queryOptions({
+export function useIssuesList(params: IssueQueryParams) {
+  return useInfiniteList<WorkItem>({
     queryKey: [
       "work-items",
       "issues-module",
@@ -52,19 +43,17 @@ export function issuesListQueryOptions(params: IssueQueryParams) {
       params.author ?? "",
       params.isBot ?? "",
       params.searchText ?? "",
-    ] as const,
-    queryFn: ({ signal }) => {
-      const qs = new URLSearchParams();
+    ],
+    endpoint: "/api/v1/work-items",
+    perPage: 100,
+    staleTime: 15_000,
+    buildParams: (qs) => {
       qs.set("kind", "issue");
       qs.set("ignored", "all");
-      qs.set("per_page", "100");
-      qs.set("page", "1");
       if (params.repositoryId) qs.set("repository_id", params.repositoryId);
       if (params.author) qs.set("author", params.author);
       if (params.isBot) qs.set("is_bot", params.isBot);
       if (params.searchText?.trim()) qs.set("search", params.searchText.trim());
-      return apiRequest<WorkItemListResponse>(`/api/v1/work-items?${qs.toString()}`, { signal });
     },
-    staleTime: 15_000,
   });
 }

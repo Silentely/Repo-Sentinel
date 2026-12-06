@@ -34,6 +34,7 @@ import { RelativeTime } from "../../components/relative-time";
 import { toApiError } from "../../lib/api/errors";
 import { parseSearchSyntax, serializeSearchSyntax } from "../../lib/search-syntax";
 import { useUrlState } from "../../lib/use-url-state";
+import { ListFooter } from "../monitor/components/list-primitives";
 import { FeatureGuard } from "../monitor/list-shared";
 import { filterWorkItemsByText, resolveRepoId } from "../monitor/work-item-helpers";
 import {
@@ -43,9 +44,9 @@ import {
   batchSetWorkItemIgnored,
   deleteWorkItem,
   installationsQueryOptions,
-  issuesListQueryOptions,
   repositoriesQueryOptions,
   setWorkItemIgnored,
+  useIssuesList,
 } from "./api";
 import {
   ISSUE_PRIORITY_MAP,
@@ -153,14 +154,12 @@ function IssuesWorkspace() {
 
   const reposQuery = useQuery(repositoriesQueryOptions);
   const installationsQuery = useQuery(installationsQueryOptions);
-  const issuesQuery = useQuery(
-    issuesListQueryOptions({
-      repositoryId: repoId || undefined,
-      author: author || undefined,
-      isBot: isBot || undefined,
-      searchText: textQuery || undefined,
-    }),
-  );
+  const { q: issuesQuery, items: rawItems, total: loadedScopeTotal } = useIssuesList({
+    repositoryId: repoId || undefined,
+    author: author || undefined,
+    isBot: isBot || undefined,
+    searchText: textQuery || undefined,
+  });
 
   const allRepos = useMemo(
     () => reposQuery.data?.items ?? [],
@@ -368,11 +367,6 @@ function IssuesWorkspace() {
     onError: (err) => setActionError(toApiError(err).message || "删除 Issue 失败"),
   });
 
-  const rawItems = useMemo(
-    () => issuesQuery.data?.items ?? [],
-    [issuesQuery.data?.items],
-  );
-
   // 为每条 Issue 预计算语义状态、优先级、停滞时长与账户归属
   const enrichedItems = useMemo(() => {
     return filterWorkItemsByText(rawItems, textQuery).map((item) => {
@@ -568,6 +562,9 @@ function IssuesWorkspace() {
         }
       />
 
+      {issuesQuery.hasNextPage ? (
+        <p className="rs-muted">指标和筛选结果基于已加载记录，更多记录可在列表底部加载。</p>
+      ) : null}
       <MetricGrid>
         <MetricFilterLink
           label="待处理"
@@ -760,7 +757,7 @@ function IssuesWorkspace() {
       ) : null}
 
       <QueryGate
-        query={issuesQuery}
+        query={{ ...issuesQuery, isError: issuesQuery.isError && !issuesQuery.isFetchNextPageError }}
         isEmpty={filteredItems.length === 0}
         emptyState={
           <EmptyState
@@ -1006,6 +1003,18 @@ function IssuesWorkspace() {
               setPage={setPage}
             />
       </QueryGate>
+
+      {issuesQuery.hasNextPage ? (
+        <ListFooter
+          countLabel="已加载"
+          shown={rawItems.length}
+          total={loadedScopeTotal}
+          hasNextPage
+          fetchingNextPage={issuesQuery.isFetching}
+          loadError={issuesQuery.isFetchNextPageError ? issuesQuery.error : undefined}
+          onLoadMore={() => void issuesQuery.fetchNextPage()}
+        />
+      ) : null}
 
       <IssueDetailDrawer
         item={detailEntry?.item ?? null}

@@ -44,7 +44,7 @@ const SAMPLE_ALERTS: SecurityAlert[] = [
     repository_full_name: "acme-org/very-long-service-repository-name-alpha",
     alert_kind: "code_scanning",
     alert_number: 102,
-    state: "open",
+    state: "reopened",
     severity: "high",
     rule_or_dependency: "go/sql-injection",
     html_url: "https://github.com/acme-org/very-long-service-repository-name-alpha/security/code-scanning/102",
@@ -211,6 +211,42 @@ describe("SecurityPage", () => {
     });
     expect(screen.getByText("openssl >= 3.0.0 remote code execution vulnerability")).toBeTruthy();
     expect(screen.getByText("go/sql-injection")).toBeTruthy();
+  });
+
+  it("首批没有匹配结果时仍可按需加载后续告警", async () => {
+    const defaultRequest = mockApiRequest.getMockImplementation()!;
+    let nextPageAttempts = 0;
+    mockApiRequest.mockImplementation(async (url: string, ...args) => {
+      if (!url.startsWith("/api/v1/security-alerts")) return defaultRequest(url, ...args);
+
+      const params = new URL(url, "http://localhost").searchParams;
+      const page = Number(params.get("page"));
+      const perPage = Number(params.get("per_page"));
+      if (page === 1) {
+        return {
+          items: Array.from({ length: perPage }, (_, index) => ({
+            ...SAMPLE_ALERTS[0],
+            id: `fixed-${index}`,
+            state: "fixed",
+          })),
+          page,
+          per_page: perPage,
+          total: perPage + 1,
+        };
+      }
+      if (++nextPageAttempts === 1) throw new Error("下一页暂时不可用");
+      return { items: [SAMPLE_ALERTS[0]], page, per_page: perPage, total: perPage + 1 };
+    });
+    renderWithQuery(<SecurityPage />);
+
+    const loadMore = await screen.findByRole("button", { name: "加载更多" });
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(mockApiRequest.mock.calls.filter(([url]) => url.startsWith("/api/v1/security-alerts"))).toHaveLength(1);
+    fireEvent.click(loadMore);
+    fireEvent.click(await screen.findByRole("button", { name: "加载失败，点击重试" }));
+
+    expect(await screen.findByText("openssl >= 3.0.0 remote code execution vulnerability")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "加载更多" })).toBeNull();
   });
 
   it("支持展开行与打开详情抽屉，无后端数据时显示「无数据」", async () => {

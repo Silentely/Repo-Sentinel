@@ -33,7 +33,7 @@ const sampleRepos = [
     id: "repo-1",
     type: "github_installation",
     sync_status: "active",
-    installation_id: "101",
+    installation_id: "inst-acme",
     full_name: "acme/web-platform",
     owner: "acme",
     name: "web-platform",
@@ -96,11 +96,12 @@ const sampleRepos = [
 
 const sampleInstallations = [
   {
+    id: "inst-acme",
     installation_id: 101,
     account_id: 5001,
     account_login: "acme",
     account_type: "Organization",
-    suspended: "",
+    suspended: "false",
     monitor_enabled: true,
     fork_sync_enabled: true,
     avatar_url: "",
@@ -156,14 +157,10 @@ describe("ReposPage", () => {
           account_type: "Organization",
           monitor_enabled: true,
           fork_sync_enabled: true,
-          items: [
-            { module: "issues", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-            { module: "pull_requests", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-            { module: "actions", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-            { module: "security", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-            { module: "fork_sync", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-            { module: "ai_review", enabled: true, auto_enabled: true, manual_read_enabled: true, write_enabled: false },
-          ],
+          items: ["issues", "pull_requests", "actions", "security", "fork_sync", "ai_review"].map((module) => {
+            const allowed = module !== "issues";
+            return { module, allowed, authorized: true, auto_enabled: allowed, manual_read_allowed: allowed, write_allowed: allowed };
+          }),
         };
       }
       return {};
@@ -197,6 +194,8 @@ describe("ReposPage", () => {
     expect(screen.getByRole("link", { name: /Actions/ })).toBeTruthy();
     expect(screen.getByRole("link", { name: /安全告警/ })).toBeTruthy();
     expect(screen.getByRole("link", { name: /Fork Sync/ })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Issues 受限" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Actions 已启用" })).toBeInTheDocument();
   });
 
   it("preserves user input when drawer save fails and closes on success", async () => {

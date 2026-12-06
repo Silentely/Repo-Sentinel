@@ -4,7 +4,7 @@ package ent
 
 import (
 	"context"
-	"encoding/json/jsontext"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -220,13 +220,13 @@ func (_u *ForkSyncRunItemUpdate) AddAttempts(v int) *ForkSyncRunItemUpdate {
 }
 
 // SetAttemptHistory sets the "attempt_history" field.
-func (_u *ForkSyncRunItemUpdate) SetAttemptHistory(v jsontext.Value) *ForkSyncRunItemUpdate {
+func (_u *ForkSyncRunItemUpdate) SetAttemptHistory(v json.RawMessage) *ForkSyncRunItemUpdate {
 	_u.mutation.SetAttemptHistory(v)
 	return _u
 }
 
 // AppendAttemptHistory appends value to the "attempt_history" field.
-func (_u *ForkSyncRunItemUpdate) AppendAttemptHistory(v jsontext.Value) *ForkSyncRunItemUpdate {
+func (_u *ForkSyncRunItemUpdate) AppendAttemptHistory(v json.RawMessage) *ForkSyncRunItemUpdate {
 	_u.mutation.AppendAttemptHistory(v)
 	return _u
 }
@@ -702,13 +702,13 @@ func (_u *ForkSyncRunItemUpdateOne) AddAttempts(v int) *ForkSyncRunItemUpdateOne
 }
 
 // SetAttemptHistory sets the "attempt_history" field.
-func (_u *ForkSyncRunItemUpdateOne) SetAttemptHistory(v jsontext.Value) *ForkSyncRunItemUpdateOne {
+func (_u *ForkSyncRunItemUpdateOne) SetAttemptHistory(v json.RawMessage) *ForkSyncRunItemUpdateOne {
 	_u.mutation.SetAttemptHistory(v)
 	return _u
 }
 
 // AppendAttemptHistory appends value to the "attempt_history" field.
-func (_u *ForkSyncRunItemUpdateOne) AppendAttemptHistory(v jsontext.Value) *ForkSyncRunItemUpdateOne {
+func (_u *ForkSyncRunItemUpdateOne) AppendAttemptHistory(v json.RawMessage) *ForkSyncRunItemUpdateOne {
 	_u.mutation.AppendAttemptHistory(v)
 	return _u
 }

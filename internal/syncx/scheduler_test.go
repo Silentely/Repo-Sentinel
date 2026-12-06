@@ -54,20 +54,18 @@ func TestSchedulerSuccessLogsAtDebug(t *testing.T) {
 	}
 }
 
-// TestSchedulerStarredTasksLogged 验证 star 同步与 release 轮询经调度留痕。
-func TestSchedulerStarredTasksLogged(t *testing.T) {
-	var logBuffer bytes.Buffer
-	// Store 为 nil 时 Poller 快速跳过，仅验证调度包装与留痕。
-	s := &Scheduler{
-		Starred: &StarredReleasePoller{},
-		Logger:  slog.New(slog.NewJSONHandler(&logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug})),
+func TestSchedulerStarredKeepsLastRunUntilNextSync(t *testing.T) {
+	env := newStarredTestEnv(t, nil)
+	s := &Scheduler{Starred: env.poller}
+	s.runStarred(t.Context())
+	first, ok := s.TaskSnapshot("star_sync")
+	if !ok || first.Status != "succeeded" {
+		t.Fatalf("expected completed star sync, got %+v", first)
 	}
-	s.runStarred(context.Background())
-	logs := logBuffer.String()
-	for _, want := range []string{`"task":"star_sync"`, `"task":"release_poll"`, `"level":"DEBUG"`} {
-		if !strings.Contains(logs, want) {
-			t.Fatalf("starred 调度留痕应包含 %s，实际: %s", want, logs)
-		}
+	s.runStarred(t.Context())
+	next, ok := s.TaskSnapshot("star_sync")
+	if !ok || next.RunID != first.RunID || next.FinishedAt != first.FinishedAt {
+		t.Fatalf("tick before the next interval changed the snapshot: %+v", next)
 	}
 }
 
@@ -183,5 +181,26 @@ func TestSchedulerContextCanceledOnShutdownNotLoggedAsError(t *testing.T) {
 	}
 	if !strings.Contains(logs, `"scheduled task stopped on shutdown"`) {
 		t.Fatalf("优雅关停应输出 DEBUG scheduled task stopped on shutdown，实际: %s", logs)
+	}
+}
+
+func TestSchedulerStarredSkipsDoNotRecordSuccess(t *testing.T) {
+	scheduler := &Scheduler{Starred: &StarredReleasePoller{Store: openSyncStore(t)}}
+	scheduler.runStarred(t.Context())
+	for _, task := range []string{"star_sync", "release_poll"} {
+		if snapshot, ok := scheduler.TaskSnapshot(task); ok {
+			t.Errorf("unconfigured %s recorded a run: %+v", task, snapshot)
+		}
+	}
+}
+
+func TestSchedulerSnapshotDoesNotExposeRawError(t *testing.T) {
+	scheduler := &Scheduler{}
+	scheduler.runScheduledTask(t.Context(), "external_poll", "poll failed", "external_poll_failed", func(context.Context) error {
+		return errors.New("private upstream details")
+	})
+	snapshot, ok := scheduler.TaskSnapshot("external_poll")
+	if !ok || snapshot.Status != "failed" || snapshot.ErrorCode != "external_poll_failed" || snapshot.ErrorMessage != "" {
+		t.Fatalf("unexpected public snapshot: %+v", snapshot)
 	}
 }

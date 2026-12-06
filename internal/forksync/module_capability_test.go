@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/Silentely/Repo-Sentinel/internal/config"
 	"github.com/Silentely/Repo-Sentinel/internal/githubx"
@@ -156,5 +155,57 @@ func TestForkSyncModuleCapabilityGatesBlockUpstreamRequests(t *testing.T) {
 	if err := checkForkSyncModuleScope(ctx, data, installation, 0, false, "sync"); err != errInstallationScopeDisabled {
 		t.Fatalf("expected errInstallationScopeDisabled for write-disabled policy, got %v", err)
 	}
-	_ = time.Now()
+}
+
+func TestForkSyncModuleScopeUsesExecutionInstallation(t *testing.T) {
+	ctx := t.Context()
+	data, err := store.Open(ctx, config.DatabaseConfig{Driver: "sqlite", URL: "file:" + filepath.Join(t.TempDir(), "fork_scope.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = data.Close() })
+	actual, err := data.Installations().Upsert(ctx, store.GitHubInstallation{
+		InstallationID: 101, AccountID: 201, AccountLogin: "actual", AccountType: "User",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	monitor, err := data.Installations().Upsert(ctx, store.GitHubInstallation{
+		InstallationID: 102, AccountID: 202, AccountLogin: "monitor", AccountType: "User",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repoID := int64(123)
+	repo, err := data.Repositories().Upsert(ctx, store.Repository{
+		Type: store.RepositoryTypeInstallation, InstallationID: &monitor.ID,
+		GitHubRepoID: &repoID, FullName: "actual/fork", MonitorEnabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := store.ModuleCapabilityPolicy{
+		AccountID: actual.AccountID, Module: store.ModuleForkSync, Enabled: true,
+		AutoEnabled: true, ManualReadEnabled: true, WriteEnabled: false,
+	}
+	if _, err := data.ModuleCapabilities().Upsert(ctx, policy); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkForkSyncModuleScope(ctx, data, actual, repoID, false, "sync"); err != errInstallationScopeDisabled {
+		t.Errorf("disabled execution account must reject sync despite alternate binding, got %v", err)
+	}
+	if err := checkForkSyncModuleScope(ctx, data, actual, repoID, false, "check"); err != nil {
+		t.Errorf("permitted execution account must allow manual check, got %v", err)
+	}
+	policy.WriteEnabled = true
+	if _, err := data.ModuleCapabilities().Upsert(ctx, policy); err != nil {
+		t.Fatal(err)
+	}
+	policy.RepositoryID, policy.WriteEnabled = repo.ID, false
+	if _, err := data.ModuleCapabilities().Upsert(ctx, policy); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkForkSyncModuleScope(ctx, data, actual, repoID, false, "sync"); err != errInstallationScopeDisabled {
+		t.Errorf("execution account repository override must reject sync, got %v", err)
+	}
 }

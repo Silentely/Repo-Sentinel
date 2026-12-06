@@ -544,6 +544,40 @@ export interface Installation {
   current_authorization: boolean;
 }
 
+export interface InstallationCapabilityItem {
+  module: string;
+  account_id: number;
+  installation_id?: number;
+  repository_id?: string;
+  allowed: boolean;
+  auto_enabled: boolean;
+  manual_read_allowed: boolean;
+  write_allowed: boolean;
+  authorized: boolean;
+  explicit: boolean;
+  source: string;
+  gate_reason?: string;
+  monitor_enabled: boolean;
+  fork_sync_enabled: boolean;
+}
+
+export interface InstallationCapabilitiesResponse {
+  installation_id: number;
+  account_id: number;
+  account_login: string;
+  account_type: string;
+  monitor_enabled: boolean;
+  fork_sync_enabled: boolean;
+  items: InstallationCapabilityItem[];
+}
+
+export function getInstallationCapabilities(installationID: number, signal?: AbortSignal) {
+  return apiRequest<InstallationCapabilitiesResponse>(
+    `/api/v1/github/installations/${installationID}/capabilities`,
+    { signal },
+  );
+}
+
 export const versionQueryOptions = queryOptions({
   queryKey: ["version"] as const,
   queryFn: () => apiRequest<VersionInfo>("/api/v1/system/version"),

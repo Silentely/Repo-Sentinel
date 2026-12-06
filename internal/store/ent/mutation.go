@@ -4,7 +4,7 @@ package ent
 
 import (
 	"context"
-	"encoding/json/jsontext"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -1630,8 +1630,8 @@ type AuditLogMutation struct {
 	actor_id            *string
 	target_type         *string
 	target_id           *string
-	metadata_json       *jsontext.Value
-	appendmetadata_json jsontext.Value
+	metadata_json       *json.RawMessage
+	appendmetadata_json json.RawMessage
 	ip_address          *string
 	created_at          *time.Time
 	clearedFields       map[string]struct{}
@@ -1925,13 +1925,13 @@ func (m *AuditLogMutation) ResetTargetID() {
 }
 
 // SetMetadataJSON sets the "metadata_json" field.
-func (m *AuditLogMutation) SetMetadataJSON(j jsontext.Value) {
-	m.metadata_json = &j
+func (m *AuditLogMutation) SetMetadataJSON(jm json.RawMessage) {
+	m.metadata_json = &jm
 	m.appendmetadata_json = nil
 }
 
 // MetadataJSON returns the value of the "metadata_json" field in the mutation.
-func (m *AuditLogMutation) MetadataJSON() (r jsontext.Value, exists bool) {
+func (m *AuditLogMutation) MetadataJSON() (r json.RawMessage, exists bool) {
 	v := m.metadata_json
 	if v == nil {
 		return
@@ -1942,7 +1942,7 @@ func (m *AuditLogMutation) MetadataJSON() (r jsontext.Value, exists bool) {
 // OldMetadataJSON returns the old "metadata_json" field's value of the AuditLog entity.
 // If the AuditLog object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *AuditLogMutation) OldMetadataJSON(ctx context.Context) (v jsontext.Value, err error) {
+func (m *AuditLogMutation) OldMetadataJSON(ctx context.Context) (v json.RawMessage, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldMetadataJSON is only allowed on UpdateOne operations")
 	}
@@ -1956,13 +1956,13 @@ func (m *AuditLogMutation) OldMetadataJSON(ctx context.Context) (v jsontext.Valu
 	return oldValue.MetadataJSON, nil
 }
 
-// AppendMetadataJSON adds j to the "metadata_json" field.
-func (m *AuditLogMutation) AppendMetadataJSON(j jsontext.Value) {
-	m.appendmetadata_json = append(m.appendmetadata_json, j...)
+// AppendMetadataJSON adds jm to the "metadata_json" field.
+func (m *AuditLogMutation) AppendMetadataJSON(jm json.RawMessage) {
+	m.appendmetadata_json = append(m.appendmetadata_json, jm...)
 }
 
 // AppendedMetadataJSON returns the list of values that were appended to the "metadata_json" field in this mutation.
-func (m *AuditLogMutation) AppendedMetadataJSON() (jsontext.Value, bool) {
+func (m *AuditLogMutation) AppendedMetadataJSON() (json.RawMessage, bool) {
 	if len(m.appendmetadata_json) == 0 {
 		return nil, false
 	}
@@ -2200,7 +2200,7 @@ func (m *AuditLogMutation) SetField(name string, value ent.Value) error {
 		m.SetTargetID(v)
 		return nil
 	case auditlog.FieldMetadataJSON:
-		v, ok := value.(jsontext.Value)
+		v, ok := value.(json.RawMessage)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
@@ -3835,8 +3835,8 @@ type ForkSyncBranchMappingMutation struct {
 	period_minutes     *int
 	addperiod_minutes  *int
 	config_version     *string
-	last_result        *jsontext.Value
-	appendlast_result  jsontext.Value
+	last_result        *json.RawMessage
+	appendlast_result  json.RawMessage
 	last_synced_at     *time.Time
 	created_at         *time.Time
 	updated_at         *time.Time
@@ -4299,13 +4299,13 @@ func (m *ForkSyncBranchMappingMutation) ResetConfigVersion() {
 }
 
 // SetLastResult sets the "last_result" field.
-func (m *ForkSyncBranchMappingMutation) SetLastResult(j jsontext.Value) {
-	m.last_result = &j
+func (m *ForkSyncBranchMappingMutation) SetLastResult(jm json.RawMessage) {
+	m.last_result = &jm
 	m.appendlast_result = nil
 }
 
 // LastResult returns the value of the "last_result" field in the mutation.
-func (m *ForkSyncBranchMappingMutation) LastResult() (r jsontext.Value, exists bool) {
+func (m *ForkSyncBranchMappingMutation) LastResult() (r json.RawMessage, exists bool) {
 	v := m.last_result
 	if v == nil {
 		return
@@ -4316,7 +4316,7 @@ func (m *ForkSyncBranchMappingMutation) LastResult() (r jsontext.Value, exists b
 // OldLastResult returns the old "last_result" field's value of the ForkSyncBranchMapping entity.
 // If the ForkSyncBranchMapping object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ForkSyncBranchMappingMutation) OldLastResult(ctx context.Context) (v jsontext.Value, err error) {
+func (m *ForkSyncBranchMappingMutation) OldLastResult(ctx context.Context) (v json.RawMessage, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldLastResult is only allowed on UpdateOne operations")
 	}
@@ -4330,13 +4330,13 @@ func (m *ForkSyncBranchMappingMutation) OldLastResult(ctx context.Context) (v js
 	return oldValue.LastResult, nil
 }
 
-// AppendLastResult adds j to the "last_result" field.
-func (m *ForkSyncBranchMappingMutation) AppendLastResult(j jsontext.Value) {
-	m.appendlast_result = append(m.appendlast_result, j...)
+// AppendLastResult adds jm to the "last_result" field.
+func (m *ForkSyncBranchMappingMutation) AppendLastResult(jm json.RawMessage) {
+	m.appendlast_result = append(m.appendlast_result, jm...)
 }
 
 // AppendedLastResult returns the list of values that were appended to the "last_result" field in this mutation.
-func (m *ForkSyncBranchMappingMutation) AppendedLastResult() (jsontext.Value, bool) {
+func (m *ForkSyncBranchMappingMutation) AppendedLastResult() (json.RawMessage, bool) {
 	if len(m.appendlast_result) == 0 {
 		return nil, false
 	}
@@ -4686,7 +4686,7 @@ func (m *ForkSyncBranchMappingMutation) SetField(name string, value ent.Value) e
 		m.SetConfigVersion(v)
 		return nil
 	case forksyncbranchmapping.FieldLastResult:
-		v, ok := value.(jsontext.Value)
+		v, ok := value.(json.RawMessage)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
@@ -4910,8 +4910,8 @@ type ForkSyncRunMutation struct {
 	op                  Op
 	typ                 string
 	id                  *string
-	_config             *jsontext.Value
-	append_config       jsontext.Value
+	_config             *json.RawMessage
+	append_config       json.RawMessage
 	trigger             *string
 	mode                *string
 	status              *string
@@ -5036,13 +5036,13 @@ func (m *ForkSyncRunMutation) IDs(ctx context.Context) ([]string, error) {
 }
 
 // SetConfig sets the "config" field.
-func (m *ForkSyncRunMutation) SetConfig(j jsontext.Value) {
-	m._config = &j
+func (m *ForkSyncRunMutation) SetConfig(jm json.RawMessage) {
+	m._config = &jm
 	m.append_config = nil
 }
 
 // Config returns the value of the "config" field in the mutation.
-func (m *ForkSyncRunMutation) Config() (r jsontext.Value, exists bool) {
+func (m *ForkSyncRunMutation) Config() (r json.RawMessage, exists bool) {
 	v := m._config
 	if v == nil {
 		return
@@ -5053,7 +5053,7 @@ func (m *ForkSyncRunMutation) Config() (r jsontext.Value, exists bool) {
 // OldConfig returns the old "config" field's value of the ForkSyncRun entity.
 // If the ForkSyncRun object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ForkSyncRunMutation) OldConfig(ctx context.Context) (v jsontext.Value, err error) {
+func (m *ForkSyncRunMutation) OldConfig(ctx context.Context) (v json.RawMessage, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldConfig is only allowed on UpdateOne operations")
 	}
@@ -5067,13 +5067,13 @@ func (m *ForkSyncRunMutation) OldConfig(ctx context.Context) (v jsontext.Value, 
 	return oldValue.Config, nil
 }
 
-// AppendConfig adds j to the "config" field.
-func (m *ForkSyncRunMutation) AppendConfig(j jsontext.Value) {
-	m.append_config = append(m.append_config, j...)
+// AppendConfig adds jm to the "config" field.
+func (m *ForkSyncRunMutation) AppendConfig(jm json.RawMessage) {
+	m.append_config = append(m.append_config, jm...)
 }
 
 // AppendedConfig returns the list of values that were appended to the "config" field in this mutation.
-func (m *ForkSyncRunMutation) AppendedConfig() (jsontext.Value, bool) {
+func (m *ForkSyncRunMutation) AppendedConfig() (json.RawMessage, bool) {
 	if len(m.append_config) == 0 {
 		return nil, false
 	}
@@ -5678,7 +5678,7 @@ func (m *ForkSyncRunMutation) OldField(ctx context.Context, name string) (ent.Va
 func (m *ForkSyncRunMutation) SetField(name string, value ent.Value) error {
 	switch name {
 	case forksyncrun.FieldConfig:
-		v, ok := value.(jsontext.Value)
+		v, ok := value.(json.RawMessage)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
@@ -5969,8 +5969,8 @@ type ForkSyncRunItemMutation struct {
 	pr_url                *string
 	attempts              *int
 	addattempts           *int
-	attempt_history       *jsontext.Value
-	appendattempt_history jsontext.Value
+	attempt_history       *json.RawMessage
+	appendattempt_history json.RawMessage
 	ahead                 *int
 	addahead              *int
 	behind                *int
@@ -6746,13 +6746,13 @@ func (m *ForkSyncRunItemMutation) ResetAttempts() {
 }
 
 // SetAttemptHistory sets the "attempt_history" field.
-func (m *ForkSyncRunItemMutation) SetAttemptHistory(j jsontext.Value) {
-	m.attempt_history = &j
+func (m *ForkSyncRunItemMutation) SetAttemptHistory(jm json.RawMessage) {
+	m.attempt_history = &jm
 	m.appendattempt_history = nil
 }
 
 // AttemptHistory returns the value of the "attempt_history" field in the mutation.
-func (m *ForkSyncRunItemMutation) AttemptHistory() (r jsontext.Value, exists bool) {
+func (m *ForkSyncRunItemMutation) AttemptHistory() (r json.RawMessage, exists bool) {
 	v := m.attempt_history
 	if v == nil {
 		return
@@ -6763,7 +6763,7 @@ func (m *ForkSyncRunItemMutation) AttemptHistory() (r jsontext.Value, exists boo
 // OldAttemptHistory returns the old "attempt_history" field's value of the ForkSyncRunItem entity.
 // If the ForkSyncRunItem object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ForkSyncRunItemMutation) OldAttemptHistory(ctx context.Context) (v jsontext.Value, err error) {
+func (m *ForkSyncRunItemMutation) OldAttemptHistory(ctx context.Context) (v json.RawMessage, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldAttemptHistory is only allowed on UpdateOne operations")
 	}
@@ -6777,13 +6777,13 @@ func (m *ForkSyncRunItemMutation) OldAttemptHistory(ctx context.Context) (v json
 	return oldValue.AttemptHistory, nil
 }
 
-// AppendAttemptHistory adds j to the "attempt_history" field.
-func (m *ForkSyncRunItemMutation) AppendAttemptHistory(j jsontext.Value) {
-	m.appendattempt_history = append(m.appendattempt_history, j...)
+// AppendAttemptHistory adds jm to the "attempt_history" field.
+func (m *ForkSyncRunItemMutation) AppendAttemptHistory(jm json.RawMessage) {
+	m.appendattempt_history = append(m.appendattempt_history, jm...)
 }
 
 // AppendedAttemptHistory returns the list of values that were appended to the "attempt_history" field in this mutation.
-func (m *ForkSyncRunItemMutation) AppendedAttemptHistory() (jsontext.Value, bool) {
+func (m *ForkSyncRunItemMutation) AppendedAttemptHistory() (json.RawMessage, bool) {
 	if len(m.appendattempt_history) == 0 {
 		return nil, false
 	}
@@ -7531,7 +7531,7 @@ func (m *ForkSyncRunItemMutation) SetField(name string, value ent.Value) error {
 		m.SetAttempts(v)
 		return nil
 	case forksyncrunitem.FieldAttemptHistory:
-		v, ok := value.(jsontext.Value)
+		v, ok := value.(json.RawMessage)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
@@ -20554,8 +20554,8 @@ type SystemSettingMutation struct {
 	typ              string
 	id               *string
 	key              *string
-	value_json       *jsontext.Value
-	appendvalue_json jsontext.Value
+	value_json       *json.RawMessage
+	appendvalue_json json.RawMessage
 	updated_at       *time.Time
 	updated_by       *string
 	clearedFields    map[string]struct{}
@@ -20705,13 +20705,13 @@ func (m *SystemSettingMutation) ResetKey() {
 }
 
 // SetValueJSON sets the "value_json" field.
-func (m *SystemSettingMutation) SetValueJSON(j jsontext.Value) {
-	m.value_json = &j
+func (m *SystemSettingMutation) SetValueJSON(jm json.RawMessage) {
+	m.value_json = &jm
 	m.appendvalue_json = nil
 }
 
 // ValueJSON returns the value of the "value_json" field in the mutation.
-func (m *SystemSettingMutation) ValueJSON() (r jsontext.Value, exists bool) {
+func (m *SystemSettingMutation) ValueJSON() (r json.RawMessage, exists bool) {
 	v := m.value_json
 	if v == nil {
 		return
@@ -20722,7 +20722,7 @@ func (m *SystemSettingMutation) ValueJSON() (r jsontext.Value, exists bool) {
 // OldValueJSON returns the old "value_json" field's value of the SystemSetting entity.
 // If the SystemSetting object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SystemSettingMutation) OldValueJSON(ctx context.Context) (v jsontext.Value, err error) {
+func (m *SystemSettingMutation) OldValueJSON(ctx context.Context) (v json.RawMessage, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldValueJSON is only allowed on UpdateOne operations")
 	}
@@ -20736,13 +20736,13 @@ func (m *SystemSettingMutation) OldValueJSON(ctx context.Context) (v jsontext.Va
 	return oldValue.ValueJSON, nil
 }
 
-// AppendValueJSON adds j to the "value_json" field.
-func (m *SystemSettingMutation) AppendValueJSON(j jsontext.Value) {
-	m.appendvalue_json = append(m.appendvalue_json, j...)
+// AppendValueJSON adds jm to the "value_json" field.
+func (m *SystemSettingMutation) AppendValueJSON(jm json.RawMessage) {
+	m.appendvalue_json = append(m.appendvalue_json, jm...)
 }
 
 // AppendedValueJSON returns the list of values that were appended to the "value_json" field in this mutation.
-func (m *SystemSettingMutation) AppendedValueJSON() (jsontext.Value, bool) {
+func (m *SystemSettingMutation) AppendedValueJSON() (json.RawMessage, bool) {
 	if len(m.appendvalue_json) == 0 {
 		return nil, false
 	}
@@ -20924,7 +20924,7 @@ func (m *SystemSettingMutation) SetField(name string, value ent.Value) error {
 		m.SetKey(v)
 		return nil
 	case systemsetting.FieldValueJSON:
-		v, ok := value.(jsontext.Value)
+		v, ok := value.(json.RawMessage)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}

@@ -46,7 +46,6 @@ import {
 } from "./api";
 import {
   DASHBOARD_METRIC_LINKS,
-  buildHref,
   computeDashboardTasksSummary,
   computeForkSyncHealth,
   computeNotificationHealth,
@@ -203,7 +202,7 @@ export function DashboardPage() {
 
   const goTarget = useCallback(
     (target: DashboardRouteTarget) => {
-      void navigate({ to: buildHref(target) });
+      void navigate(target);
     },
     [navigate],
   );
@@ -305,7 +304,10 @@ export function DashboardPage() {
 
   const forkHealth = useMemo(() => computeForkSyncHealth(forkOverview.data), [forkOverview.data]);
   const taskItems = useMemo(() => tasksOverview.data?.items ?? [], [tasksOverview.data?.items]);
-  const tasksSummary = useMemo(() => computeDashboardTasksSummary(taskItems), [taskItems]);
+  const tasksSummary = useMemo(
+    () => computeDashboardTasksSummary(taskItems, tasksOverview.data?.overview),
+    [taskItems, tasksOverview.data?.overview],
+  );
   const recentTasks = useMemo(() => taskItems.slice(0, 3), [taskItems]);
   const notifyHealth = useMemo(
     () => computeNotificationHealth(stats, health.data),
@@ -550,7 +552,7 @@ export function DashboardPage() {
           <dl className="rs-dashboard-kv-grid">
             <Link
               className="rs-dashboard-kv-item rs-dashboard-kv-item--link"
-              to={buildHref(DASHBOARD_METRIC_LINKS.tasksRunning)}
+              {...DASHBOARD_METRIC_LINKS.tasksRunning}
               data-tone={tasksSummary.running > 0 ? "info" : undefined}
             >
               <dt>运行中任务</dt>
@@ -558,7 +560,7 @@ export function DashboardPage() {
             </Link>
             <Link
               className="rs-dashboard-kv-item rs-dashboard-kv-item--link"
-              to={buildHref(DASHBOARD_METRIC_LINKS.tasksFailed)}
+              {...DASHBOARD_METRIC_LINKS.tasksFailed}
               data-tone={tasksSummary.failed > 0 ? "danger" : undefined}
             >
               <dt>异常任务</dt>
@@ -566,7 +568,7 @@ export function DashboardPage() {
             </Link>
             <Link
               className="rs-dashboard-kv-item rs-dashboard-kv-item--link"
-              to={buildHref(DASHBOARD_METRIC_LINKS.channelsEnabled)}
+              {...DASHBOARD_METRIC_LINKS.channelsEnabled}
               data-tone={notifyHealth.channelsEnabled > 0 ? "success" : undefined}
             >
               <dt>已启用渠道</dt>
@@ -574,7 +576,7 @@ export function DashboardPage() {
             </Link>
             <Link
               className="rs-dashboard-kv-item rs-dashboard-kv-item--link"
-              to={buildHref(DASHBOARD_METRIC_LINKS.outboxDead)}
+              {...DASHBOARD_METRIC_LINKS.outboxDead}
               data-tone={notifyHealth.deadCount > 0 ? "danger" : undefined}
             >
               <dt>投递失败</dt>

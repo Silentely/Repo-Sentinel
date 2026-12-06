@@ -109,67 +109,42 @@ const scheduledTaskTimeout = 30 * time.Minute
 func (s *Scheduler) runScheduledTask(ctx context.Context, task, message, errorCode string, run func(context.Context) error) {
 	taskCtx, cancel := context.WithTimeout(ctx, scheduledTaskTimeout)
 	defer cancel()
-	runID := ulid.Make().String()
-	startedAt := time.Now().UTC()
-	s.setTaskSnapshot(TaskRunSnapshot{
-		TaskName:  task,
-		RunID:     runID,
-		Trigger:   "scheduled",
-		Status:    "running",
-		StartedAt: &startedAt,
-	})
-	err := run(taskCtx)
-	finishedAt := time.Now().UTC()
-	durationMs := finishedAt.Sub(startedAt).Milliseconds()
-	if err != nil {
-		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
-			s.setTaskSnapshot(TaskRunSnapshot{
-				TaskName:   task,
-				RunID:      runID,
-				Trigger:    "scheduled",
-				Status:     "cancelled",
-				StartedAt:  &startedAt,
-				FinishedAt: &finishedAt,
-				DurationMS: &durationMs,
-			})
+	finish := s.startScheduledTask(ctx, task, message, errorCode)
+	finish(run(taskCtx))
+}
+
+func (s *Scheduler) startScheduledTask(ctx context.Context, task, message, errorCode string) func(error) {
+	startedAt := time.Now()
+	startedUTC := startedAt.UTC()
+	snapshot := TaskRunSnapshot{
+		TaskName: task, RunID: ulid.Make().String(), Trigger: "scheduled",
+		Status: "running", StartedAt: &startedUTC,
+	}
+	s.setTaskSnapshot(snapshot)
+	return func(err error) {
+		finishedAt := time.Now().UTC()
+		durationMS := time.Since(startedAt).Milliseconds()
+		snapshot.FinishedAt = &finishedAt
+		snapshot.DurationMS = &durationMS
+		switch {
+		case err == nil:
+			snapshot.Status = "succeeded"
+			if s.Logger != nil {
+				s.Logger.Debug("scheduled task ok", "task", task, "duration_ms", durationMS)
+			}
+		case errors.Is(err, context.Canceled) && ctx.Err() != nil:
+			snapshot.Status = "cancelled"
 			if s.Logger != nil {
 				s.Logger.Debug("scheduled task stopped on shutdown", "task", task)
 			}
-			return
+		default:
+			snapshot.Status = "failed"
+			snapshot.ErrorCode = errorCode
+			if s.Logger != nil {
+				s.Logger.Error(message, "task", task, "error_code", errorCode, "error", err.Error(), "duration_ms", durationMS)
+			}
 		}
-		s.setTaskSnapshot(TaskRunSnapshot{
-			TaskName:     task,
-			RunID:        runID,
-			Trigger:      "scheduled",
-			Status:       "failed",
-			StartedAt:    &startedAt,
-			FinishedAt:   &finishedAt,
-			DurationMS:   &durationMs,
-			ErrorCode:    errorCode,
-			ErrorMessage: err.Error(),
-		})
-		if s.Logger != nil {
-			s.Logger.Error(
-				message,
-				"task", task,
-				"duration_ms", durationMs,
-				"error_code", errorCode,
-				"error", err.Error(),
-			)
-		}
-		return
-	}
-	s.setTaskSnapshot(TaskRunSnapshot{
-		TaskName:   task,
-		RunID:      runID,
-		Trigger:    "scheduled",
-		Status:     "succeeded",
-		StartedAt:  &startedAt,
-		FinishedAt: &finishedAt,
-		DurationMS: &durationMs,
-	})
-	if s.Logger != nil {
-		s.Logger.Debug("scheduled task ok", "task", task, "duration_ms", durationMs)
+		s.setTaskSnapshot(snapshot)
 	}
 }
 
@@ -420,10 +395,15 @@ func (s *Scheduler) runStarred(ctx context.Context) {
 	if s.Starred == nil {
 		return
 	}
-	s.runScheduledTask(ctx, "star_sync", "scheduled star sync failed", "star_sync_failed", func(taskCtx context.Context) error {
-		return s.Starred.SyncStars(taskCtx)
+	starCtx, cancelStars := context.WithTimeout(ctx, scheduledTaskTimeout)
+	_ = s.Starred.syncStars(starCtx, func() func(error) {
+		return s.startScheduledTask(ctx, "star_sync", "scheduled star sync failed", "star_sync_failed")
 	})
-	s.runScheduledTask(ctx, "release_poll", "scheduled release poll failed", "release_poll_failed", func(taskCtx context.Context) error {
-		return s.Starred.PollReleases(taskCtx)
+	cancelStars()
+
+	releaseCtx, cancelReleases := context.WithTimeout(ctx, scheduledTaskTimeout)
+	defer cancelReleases()
+	_ = s.Starred.pollReleases(releaseCtx, func() func(error) {
+		return s.startScheduledTask(ctx, "release_poll", "scheduled release poll failed", "release_poll_failed")
 	})
 }

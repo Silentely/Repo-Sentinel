@@ -642,6 +642,8 @@ type RepositoryStore interface {
 	UpdateSyncStatus(context.Context, string, string) error
 	UpdateSettings(context.Context, string, RepositorySettings) error
 	CountByType(context.Context, string) (int, error)
+	// CountVisibleByInstallationBinding 按保存的安装绑定统计可见安装仓库。
+	CountVisibleByInstallationBinding(context.Context) (map[string]int, error)
 	// DeleteRepository 级联删除仓库及其全部关联数据（work_items、workflow_runs、security_alerts、
 	// events 及引用这些事件的 outbox、sync_cursors、repo_stat_snapshots），整个删除在一个事务内完成。
 	// 用于 GitHub 侧仓库已删除（webhook repository.deleted）时的本地数据清理；

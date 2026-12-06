@@ -41,7 +41,7 @@ export function resolveRepoSemanticStatus(
   if (repo.is_archived || !repo.monitor_enabled) {
     return "disabled";
   }
-  if (installation && (!installation.authorized || Boolean(installation.suspended))) {
+  if (installation && (!installation.authorized || installation.suspended === "true")) {
     return "unauthorized";
   }
   if (installation && !installation.monitor_enabled) {
@@ -93,7 +93,7 @@ export function resolveRepoCapabilities(
   const monitorGateOpen =
     !repo.is_archived &&
     repo.monitor_enabled &&
-    (!installation || (installation.authorized && !installation.suspended && installation.monitor_enabled));
+    (!installation || (installation.authorized && installation.suspended !== "true" && installation.monitor_enabled));
 
   const resolveMonitorModule = (
     key: "issues" | "pull_requests" | "actions" | "security",
@@ -106,13 +106,13 @@ export function resolveRepoCapabilities(
       return { key, label, shortLabel, state: "blocked", reason: "全局功能已关闭" };
     }
     const accCap = capByModule.get(key);
-    if (accCap && !accCap.enabled) {
+    if (accCap && !accCap.allowed) {
       return {
         key,
         label,
         shortLabel,
         state: "blocked",
-        reason: accCap.blocked_reason || "所属账户已停用此模块",
+        reason: accCap.authorized ? "所属账户已停用此模块" : "所属账户未获得值守授权",
       };
     }
     if (!monitorGateOpen) {
@@ -143,8 +143,8 @@ export function resolveRepoCapabilities(
         key: "fork_sync",
         label: "Fork Sync",
         shortLabel: "Fork",
-        state: forkCap.enabled ? "enabled" : "disabled",
-        reason: forkCap.enabled ? "账户已启用 Fork Sync" : forkCap.blocked_reason || "账户未启用 Fork Sync",
+        state: forkCap.allowed ? "enabled" : "disabled",
+        reason: forkCap.allowed ? "账户已启用 Fork Sync" : "账户未启用 Fork Sync",
       };
     }
     if (installation) {
@@ -167,8 +167,8 @@ export function resolveRepoCapabilities(
     if (!aiGlobalOn) {
       return { key: "ai_review", label: "AI Review", shortLabel: "AI", state: "blocked", reason: "全局 AI Review 未开启" };
     }
-    if (aiCap && !aiCap.enabled) {
-      return { key: "ai_review", label: "AI Review", shortLabel: "AI", state: "blocked", reason: aiCap.blocked_reason || "所属账户已停用 AI Review" };
+    if (aiCap && !aiCap.allowed) {
+      return { key: "ai_review", label: "AI Review", shortLabel: "AI", state: "blocked", reason: aiCap.authorized ? "所属账户已停用 AI Review" : "所属账户未获得值守授权" };
     }
     if (!monitorGateOpen || !repo.pr_enabled) {
       return { key: "ai_review", label: "AI Review", shortLabel: "AI", state: "disabled", reason: "需开启仓库监控与 PR 能力" };

@@ -9,21 +9,24 @@ import { IgnoreButton } from "../list-shared";
 export function useInfiniteList<T>(opts: {
   queryKey: unknown[];
   endpoint: string;
+  perPage?: number;
+  staleTime?: number;
   buildParams?: (params: URLSearchParams) => void;
 }) {
   const q = useInfiniteQuery({
     queryKey: opts.queryKey,
-    queryFn: ({ pageParam }) => {
-      const params = new URLSearchParams({ per_page: "50", page: String(pageParam) });
+    staleTime: opts.staleTime,
+    queryFn: ({ pageParam, signal }) => {
+      const params = new URLSearchParams({ per_page: String(opts.perPage ?? 50), page: String(pageParam) });
       opts.buildParams?.(params);
-      return apiRequest<Page<T>>(`${opts.endpoint}?${params.toString()}`);
+      return apiRequest<Page<T>>(`${opts.endpoint}?${params.toString()}`, { signal });
     },
     initialPageParam: 1,
     getNextPageParam: (lastPage) =>
       lastPage.page * lastPage.per_page < lastPage.total ? lastPage.page + 1 : undefined,
   });
   // flatMap 仅在 pages 引用变化时重建：避免列表滚动/重渲染时反复摊平同一数据数组。
-  const items = useMemo(() => q.data?.pages.flatMap((page) => page.items) ?? [], [q.data]);
+  const items = useMemo(() => q.data?.pages.flatMap((page) => page.items ?? []) ?? [], [q.data]);
   const total = q.data?.pages[q.data.pages.length - 1]?.total ?? 0;
   return { q, items, total };
 }
@@ -126,6 +129,7 @@ export function ReviewRiskList({ label, tone, items }: { label: string; tone: "d
 export function ListFooter({
   shown,
   total,
+  countLabel = "已显示",
   hasNextPage,
   fetchingNextPage,
   loadError,
@@ -133,6 +137,7 @@ export function ListFooter({
 }: {
   shown: number;
   total: number;
+  countLabel?: string;
   hasNextPage: boolean;
   fetchingNextPage: boolean;
   loadError?: unknown;
@@ -141,7 +146,7 @@ export function ListFooter({
   return (
     <div className="list-footer">
       <span className="muted">
-        已显示 {shown} / 共 {total} 条
+        {countLabel} {shown} / 共 {total} 条
       </span>
       {loadError != null && hasNextPage ? (
         <button className="quiet-button quiet-button--danger" type="button" onClick={onLoadMore} aria-label="加载失败，点击重试">

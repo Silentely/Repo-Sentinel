@@ -4,7 +4,6 @@ package ent
 
 import (
 	"encoding/json"
-	"encoding/json/jsontext"
 	"fmt"
 	"strings"
 	"time"
@@ -55,7 +54,7 @@ type ForkSyncRunItem struct {
 	// Attempts holds the value of the "attempts" field.
 	Attempts int `json:"attempts,omitempty"`
 	// AttemptHistory holds the value of the "attempt_history" field.
-	AttemptHistory jsontext.Value `json:"attempt_history,omitempty"`
+	AttemptHistory json.RawMessage `json:"attempt_history,omitempty"`
 	// Ahead holds the value of the "ahead" field.
 	Ahead int `json:"ahead,omitempty"`
 	// Behind holds the value of the "behind" field.

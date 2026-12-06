@@ -10,6 +10,8 @@ import (
 	"path"
 	"strconv"
 	"strings"
+
+	"github.com/Silentely/Repo-Sentinel/internal/store"
 )
 
 // agentDiscoveryLinkHeader 是全部 GET/HEAD 响应携带的 Agent 发现 Link 头（RFC 8288）。
@@ -501,6 +503,8 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 		return jsonResponse("错误响应", ref("Error"))
 	}
 	authed := map[string]any{"bearerAuth": []string{}}
+	adminSession := map[string]any{"adminSessionAuth": []string{}}
+	adminMutation := map[string]any{"adminSessionAuth": []string{}, "csrfToken": []string{}}
 
 	paths := map[string]any{
 		"/health/live": map[string]any{
@@ -804,7 +808,7 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 				},
 				"responses": map[string]any{
 					"202": jsonResponse("分诊任务已入队", ref("AITriageReceipt")),
-					"400": errorResponse(), "404": errorResponse(), "503": errorResponse(),
+					"400": errorResponse(), "403": errorResponse(), "404": errorResponse(), "409": errorResponse(), "503": errorResponse(),
 				},
 			},
 		},
@@ -893,16 +897,30 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 			"get": map[string]any{
 				"summary":     "获取 GitHub App 账户模块能力矩阵（含继承来源与五层语义）",
 				"operationId": "getInstallationCapabilities",
-				"security":    []any{authed},
+				"security":    []any{adminSession},
 				"parameters":  []any{map[string]any{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "integer", "format": "int64"}}},
 				"responses":   map[string]any{"200": jsonResponse("账户模块能力矩阵", map[string]any{"type": "object"})},
 			},
 			"put": map[string]any{
-				"summary":     "更新 GitHub App 账户模块能力策略（带审计）",
+				"summary":     "更新 GitHub App 账户或指定仓库的模块能力策略（带审计）",
 				"operationId": "putInstallationCapabilities",
-				"security":    []any{authed},
+				"security":    []any{adminMutation},
 				"parameters":  []any{map[string]any{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "integer", "format": "int64"}}},
-				"responses":   map[string]any{"200": jsonResponse("更新后的模块能力解析结果", map[string]any{"type": "object"})},
+				"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{
+					"type": "object", "required": []string{"module"}, "properties": map[string]any{
+						"module":              map[string]any{"type": "string", "enum": store.AllCapabilityModules},
+						"repository_id":       map[string]any{"type": "string", "description": "留空时更新账户策略，指定仓库时必须属于该安装"},
+						"reset":               map[string]any{"type": "boolean", "description": "为 true 时清除显式配置并恢复继承"},
+						"enabled":             map[string]any{"type": "boolean"},
+						"auto_enabled":        map[string]any{"type": "boolean"},
+						"manual_read_enabled": map[string]any{"type": "boolean"},
+						"write_enabled":       map[string]any{"type": "boolean"},
+					},
+				}}}},
+				"responses": map[string]any{
+					"200": jsonResponse("更新范围内的模块能力解析结果", map[string]any{"type": "object"}),
+					"400": errorResponse(), "403": errorResponse(), "404": errorResponse(), "409": errorResponse(), "413": errorResponse(), "415": errorResponse(),
+				},
 			},
 		},
 		"/api/v1/github/monitor-cleanup": map[string]any{
@@ -1613,7 +1631,8 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 		"get": map[string]any{
 			"operationId": "listTasks",
 			"summary":     "聚合查询后台任务真实运行状态",
-			"description": "只读聚合 fork_sync、reconcile、external_poll、starred_poll、release_poll、notification_delivery 的真实运行状态，需管理员 Cookie 会话。",
+			"description": "需管理员 Cookie 会话。上游同步最多纳入最近 100 批，其他模块各返回一条运行状态。overview 在模块与时间筛选后、状态筛选与分页前计算。",
+			"security":    []any{adminSession},
 			"parameters": []any{
 				map[string]any{"name": "module", "in": "query", "schema": map[string]any{"type": "string"}, "description": "按模块筛选（支持逗号分隔）"},
 				map[string]any{"name": "status", "in": "query", "schema": map[string]any{"type": "string"}, "description": "按状态筛选（支持逗号分隔）"},
@@ -1623,8 +1642,9 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 				map[string]any{"name": "page_size", "in": "query", "schema": map[string]any{"type": "integer", "minimum": 1, "maximum": 100}},
 			},
 			"responses": map[string]any{
-				"200": jsonResponse("后台任务运行状态分页列表", map[string]any{"type": "object"}),
+				"200": jsonResponse("后台任务运行状态分页列表与概览", map[string]any{"type": "object"}),
 				"400": jsonResponse("参数校验失败", map[string]any{"type": "object"}),
+				"401": jsonResponse("未认证", map[string]any{"type": "object"}),
 				"403": jsonResponse("仅管理员会话可访问", map[string]any{"type": "object"}),
 			},
 		},
@@ -1649,6 +1669,13 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 					"scheme":       "bearer",
 					"bearerFormat": "JWT",
 					"description":  "OAuth 2.0 client_credentials 签发的访问令牌（POST /oauth/token）。",
+				},
+				"adminSessionAuth": map[string]any{
+					"type": "apiKey", "in": "cookie", "name": SessionCookieName,
+				},
+				"csrfToken": map[string]any{
+					"type": "apiKey", "in": "header", "name": CSRFHeaderName,
+					"description": "请求头值必须与管理员会话对应的 CSRF Cookie 匹配。",
 				},
 			},
 			"schemas": schemas,

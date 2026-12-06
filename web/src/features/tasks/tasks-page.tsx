@@ -39,7 +39,6 @@ import {
   cancelTaskRun,
   retryTaskRun,
   tasksListQueryOptions,
-  tasksOverviewQueryOptions,
   tasksQueryKey,
 } from "./api";
 import {
@@ -129,13 +128,6 @@ export function TasksPage() {
     [setTimeRangeUrl, setPage],
   );
 
-  const overviewQuery = useQuery(
-    tasksOverviewQueryOptions({
-      module: moduleFilter || undefined,
-      from: fromIso,
-    }),
-  );
-
   const listQuery = useQuery(
     tasksListQueryOptions({
       module: moduleFilter || undefined,
@@ -147,8 +139,8 @@ export function TasksPage() {
   );
 
   const metrics = useMemo(
-    () => computeTaskMetrics(overviewQuery.data?.items ?? []),
-    [overviewQuery.data?.items],
+    () => computeTaskMetrics(listQuery.data?.items ?? [], listQuery.data?.overview),
+    [listQuery.data],
   );
 
   const items = useMemo(() => listQuery.data?.items ?? [], [listQuery.data?.items]);
@@ -200,7 +192,7 @@ export function TasksPage() {
   });
 
   const hasFilters = Boolean(moduleFilter || statusFilter || timeRange);
-  const isRefreshing = listQuery.isFetching || overviewQuery.isFetching;
+  const isRefreshing = listQuery.isFetching;
 
   const headerLabel =
     metrics.running > 0
@@ -224,7 +216,7 @@ export function TasksPage() {
       <ModulePageHeader
         icon={<ListChecks size={20} />}
         title="任务中心"
-        description="统一观测各后台模块的真实运行状态、执行耗时、失败原因与下钻入口。"
+        description="查看后台任务的运行状态与失败原因。上游同步展示最近 100 批，完整历史可在上游同步页面查看。"
         actions={
           <>
             <ModuleStatusIndicator active={metrics.running > 0 || metrics.failed === 0} label={headerLabel} />
@@ -233,7 +225,6 @@ export function TasksPage() {
               className="quiet-button"
               disabled={isRefreshing}
               onClick={() => {
-                void overviewQuery.refetch();
                 void listQuery.refetch();
               }}
             >
@@ -310,6 +301,7 @@ export function TasksPage() {
           <option value={SUCCEEDED_STATUS_FILTER}>成功</option>
           <option value="never_run">未运行</option>
           <option value="cancelled">已取消</option>
+          <option value="skipped">已跳过</option>
         </select>
 
         <select
@@ -359,7 +351,6 @@ export function TasksPage() {
               className="quiet-button"
               onClick={() => {
                 void listQuery.refetch();
-                void overviewQuery.refetch();
               }}
             >
               重试

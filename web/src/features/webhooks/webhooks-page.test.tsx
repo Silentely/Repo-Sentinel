@@ -197,3 +197,12 @@ describe("WebhookDeliveriesPage", () => {
     expect(await screen.findByText("暂无 Webhook 投递记录")).toBeTruthy();
   });
 });
+
+it("does not display values beyond the payload preview depth limit", () => {
+  let nested: Record<string, unknown> = { authorization: "test-sensitive-value" };
+  for (let i = 0; i < 15; i++) nested = { deeper: nested };
+
+  const preview = formatPayloadPreview(nested);
+  expect(preview).toContain("[TRUNCATED]");
+  expect(preview).not.toContain("test-sensitive-value");
+});

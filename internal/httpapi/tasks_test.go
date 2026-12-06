@@ -15,6 +15,7 @@ type tasksListResponse struct {
 	Page     int              `json:"page"`
 	PageSize int              `json:"page_size"`
 	Total    int              `json:"total"`
+	Overview taskOverview     `json:"overview"`
 }
 
 func TestTasksAPIEmptyStateAndCapabilities(t *testing.T) {
@@ -185,6 +186,10 @@ func TestTasksAPIAggregationFiltersAndPagination(t *testing.T) {
 		t.Fatalf("unexpected paged result: %+v", pageResp)
 	}
 
+	if overview := pageResp.Overview; overview.Total != 6 || overview.Running != 1 || overview.Failed != 2 || overview.NeverRun != 3 {
+		t.Errorf("overview should be independent of status and page: %+v", overview)
+	}
+
 	// 非法参数返回统一错误体
 	badReq := httptest.NewRequest(http.MethodGet, "/api/v1/tasks?module=unknown_mod", nil)
 	badRec := httptest.NewRecorder()
@@ -198,6 +203,24 @@ func TestTasksAPIAggregationFiltersAndPagination(t *testing.T) {
 	}
 	if errResp.ErrorCode != errorCodeValidationFailed {
 		t.Fatalf("expected error_code=%q, got %q", errorCodeValidationFailed, errResp.ErrorCode)
+	}
+}
+
+func TestTasksStarredLeaseDoesNotReportBothPollsRunning(t *testing.T) {
+	fixture := newHTTPTestFixture(t, httpTestOptions{})
+	if _, ok, err := fixture.store.Leases().Acquire(t.Context(), "starred_poll", "worker-test", time.Minute); err != nil || !ok {
+		t.Fatalf("acquire lease: ok=%v err=%v", ok, err)
+	}
+	srv := &server{dependencies: Dependencies{Store: fixture.store}}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/tasks?module=starred_poll,release_poll", nil)
+	rec := httptest.NewRecorder()
+	srv.handleListTasks(rec, req)
+	var resp tasksListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || len(resp.Items) != 2 || resp.Overview.Running != 0 || resp.Overview.NeverRun != 2 {
+		t.Fatalf("shared lease does not identify the running operation: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -226,5 +249,67 @@ func TestTasksAPIRequiresAdminSessionAndOpenAPIRegistered(t *testing.T) {
 	paths, _ := doc["paths"].(map[string]any)
 	if _, ok := paths["/api/v1/tasks"]; !ok {
 		t.Fatalf("expected /api/v1/tasks registered in OpenAPI paths")
+	}
+}
+
+func TestTasksForkSyncUsesUnifiedStatuses(t *testing.T) {
+	fixture := newHTTPTestFixture(t, httpTestOptions{})
+	srv := &server{dependencies: Dependencies{Store: fixture.store}}
+	ctx := t.Context()
+	runs := fixture.store.ForkSyncRuns()
+	for _, tc := range []struct {
+		stored string
+		filter string
+	}{
+		{"completed", "succeeded"},
+		{"partial_success", "partial_failed"},
+		{"skipped", "skipped"},
+	} {
+		t.Run(tc.stored, func(t *testing.T) {
+			run, err := runs.Enqueue(ctx, store.ForkSyncRun{Trigger: "manual", Mode: "sync"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			claimed, err := runs.ClaimNext(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			item := store.ForkSyncRunItem{ID: claimed.ID, GitHubRepoID: 1001, Repository: "octo/fork", Status: "queued"}
+			if err := runs.AddItems(ctx, claimed.ID, claimed.ClaimToken, []store.ForkSyncRunItem{item}); err != nil {
+				t.Fatal(err)
+			}
+			if err := runs.StartItem(ctx, claimed.ID, claimed.ClaimToken, item.ID); err != nil {
+				t.Fatal(err)
+			}
+			item.Status = "synced"
+			if tc.stored == "skipped" {
+				item.Status = "skipped"
+			}
+			if err := runs.FinishItem(ctx, claimed.ID, claimed.ClaimToken, item); err != nil {
+				t.Fatal(err)
+			}
+			if err := runs.Finish(ctx, claimed.ID, claimed.ClaimToken, tc.stored); err != nil {
+				t.Fatal(err)
+			}
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/tasks?module=fork_sync&status="+tc.filter, nil)
+			rec := httptest.NewRecorder()
+			srv.handleListTasks(rec, req)
+			var result tasksListResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if rec.Code != http.StatusOK || result.Total != 1 || len(result.Items) != 1 {
+				t.Fatalf("expected one %s run, got %d %s", tc.filter, rec.Code, rec.Body.String())
+			}
+			got := result.Items[0]
+			wantSucceeded := 1
+			if tc.stored == "skipped" {
+				wantSucceeded = 0
+			}
+			if got.RunID != run.ID || got.Status != tc.filter || got.Processed != 1 || got.Succeeded != wantSucceeded {
+				t.Fatalf("unexpected task summary: %+v", got)
+			}
+		})
 	}
 }

@@ -274,9 +274,34 @@ func ResolveRepositoryModuleScope(ctx context.Context, data Store, repo Reposito
 		}
 	}
 
+	return applyRepositoryModulePolicy(ctx, data, repo.ID, res)
+}
+
+// ResolveForkSyncModuleScope 使用实际发现并授权仓库的安装解析能力。
+// 仓库纳管记录可绑定另一安装，仓库级策略仍从执行账户下读取。
+func ResolveForkSyncModuleScope(ctx context.Context, data Store, installation GitHubInstallation, githubRepoID int64) (ResolvedModuleScope, error) {
+	res, err := ResolveAccountModuleScope(ctx, data, installation, ModuleForkSync)
+	if err != nil || !res.Allowed || githubRepoID <= 0 {
+		return res, err
+	}
+	repo, err := data.Repositories().GetByGitHubRepoID(ctx, githubRepoID)
+	if errors.Is(err, ErrNotFound) {
+		return res, nil
+	}
+	if err != nil {
+		return ResolvedModuleScope{}, err
+	}
+	if repo.Type != RepositoryTypeInstallation {
+		return res, nil
+	}
+	res.RepositoryID = repo.ID
+	return applyRepositoryModulePolicy(ctx, data, repo.ID, res)
+}
+
+func applyRepositoryModulePolicy(ctx context.Context, data Store, repoID string, res ResolvedModuleScope) (ResolvedModuleScope, error) {
 	// 仓库级显式策略覆盖（模型留位：若存在则叠加，仍不可绕过上层停用）。
-	if installation.AccountID > 0 && repo.ID != "" {
-		policy, err := data.ModuleCapabilities().Get(ctx, installation.AccountID, repo.ID, module)
+	if res.AccountID > 0 && repoID != "" {
+		policy, err := data.ModuleCapabilities().Get(ctx, res.AccountID, repoID, res.Module)
 		if err == nil {
 			res.Explicit = true
 			res.Source = CapabilitySourceRepository
@@ -304,6 +329,12 @@ func RepositoryAllowsModule(ctx context.Context, data Store, repo Repository, mo
 func RepositoryAllowsModuleAuto(ctx context.Context, data Store, repo Repository, module string) bool {
 	res, err := ResolveRepositoryModuleScope(ctx, data, repo, module)
 	return err == nil && res.Allowed && res.AutoEnabled && res.Authorized
+}
+
+// RepositoryAllowsModuleManualRead 判定仓库是否允许手动触发指定模块的只读操作。
+func RepositoryAllowsModuleManualRead(ctx context.Context, data Store, repo Repository, module string) bool {
+	res, err := ResolveRepositoryModuleScope(ctx, data, repo, module)
+	return err == nil && res.Allowed && res.ManualReadAllowed && res.Authorized
 }
 
 // RepositoryAllowsModuleWrite 快捷判定仓库是否允许对 GitHub 执行指定模块的写操作。

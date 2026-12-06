@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -959,22 +958,7 @@ func checkInstallation(ctx context.Context, installations store.InstallationStor
 }
 
 func checkForkSyncModuleScope(ctx context.Context, data store.Store, install store.GitHubInstallation, githubRepoID int64, scheduled bool, mode string) error {
-	var (
-		scope store.ResolvedModuleScope
-		err   error
-	)
-	if githubRepoID > 0 {
-		repo, repoErr := data.Repositories().GetByGitHubRepoID(ctx, githubRepoID)
-		if repoErr == nil && repo.Type == store.RepositoryTypeInstallation && repo.InstallationID != nil && strings.TrimSpace(*repo.InstallationID) != "" {
-			scope, err = store.ResolveRepositoryModuleScope(ctx, data, repo, store.ModuleForkSync)
-		} else if repoErr == nil || errors.Is(repoErr, store.ErrNotFound) {
-			scope, err = store.ResolveAccountModuleScope(ctx, data, install, store.ModuleForkSync)
-		} else {
-			return repoErr
-		}
-	} else {
-		scope, err = store.ResolveAccountModuleScope(ctx, data, install, store.ModuleForkSync)
-	}
+	scope, err := store.ResolveForkSyncModuleScope(ctx, data, install, githubRepoID)
 	if err != nil {
 		return err
 	}

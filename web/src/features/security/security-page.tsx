@@ -32,12 +32,13 @@ import {
 import { RelativeTime } from "../../components/relative-time";
 import { toApiError } from "../../lib/api/errors";
 import { useUrlState } from "../../lib/use-url-state";
+import { ListFooter } from "../monitor/components/list-primitives";
 import { FeatureGuard } from "../monitor/list-shared";
 import {
   installationsQueryOptions,
   repositoriesQueryOptions,
-  securityAlertsListQueryOptions,
   setSecurityAlertIgnored,
+  useSecurityAlertsList,
 } from "./api";
 import {
   SECURITY_KIND_MAP,
@@ -158,11 +159,10 @@ function SecurityWorkspace() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const alertsQuery = useQuery(securityAlertsListQueryOptions());
+  const { q: alertsQuery, items: allAlerts, total: loadedScopeTotal } = useSecurityAlertsList(repositoryId);
   const reposQuery = useQuery(repositoriesQueryOptions);
   const installationsQuery = useQuery(installationsQueryOptions);
 
-  const allAlerts = useMemo(() => alertsQuery.data?.items ?? [], [alertsQuery.data?.items]);
   const activeRepos = useMemo(() => reposQuery.data?.items ?? [], [reposQuery.data?.items]);
 
   const accountOptions = useMemo(() => {
@@ -317,6 +317,9 @@ function SecurityWorkspace() {
       />
 
       {/* 总览风险指标：与列表共用同一作用域数据源，点击严格联动 */}
+      {alertsQuery.hasNextPage ? (
+        <p className="rs-muted">指标和筛选结果基于已加载记录，更多记录可在列表底部加载。</p>
+      ) : null}
       <MetricGrid>
         <MetricFilterLink
           label="待修复风险总数"
@@ -520,7 +523,7 @@ function SecurityWorkspace() {
       </FilterToolbar>
 
       {actionError ? <ErrorAlert title="操作失败" message={actionError} /> : null}
-      {alertsQuery.isError ? (
+      {alertsQuery.isError && !alertsQuery.isFetchNextPageError ? (
         <ErrorAlert
           title="加载安全告警失败"
           message={toApiError(alertsQuery.error).message}
@@ -687,6 +690,18 @@ function SecurityWorkspace() {
           />
         </>
       )}
+
+      {alertsQuery.hasNextPage ? (
+        <ListFooter
+          countLabel="已加载"
+          shown={allAlerts.length}
+          total={loadedScopeTotal}
+          hasNextPage
+          fetchingNextPage={alertsQuery.isFetching}
+          loadError={alertsQuery.isFetchNextPageError ? alertsQuery.error : undefined}
+          onLoadMore={() => void alertsQuery.fetchNextPage()}
+        />
+      ) : null}
 
       <SecurityDetailDrawer
         alert={selectedAlert}

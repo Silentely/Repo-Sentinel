@@ -33,6 +33,7 @@ import { QueryGate } from "../../components/query-gate";
 import { RelativeTime } from "../../components/relative-time";
 import { toApiError } from "../../lib/api/errors";
 import { useUrlState } from "../../lib/use-url-state";
+import { ListFooter } from "../monitor/components/list-primitives";
 import { FeatureGuard } from "../monitor/list-shared";
 import { ActionDetailDrawer } from "./action-detail-drawer";
 import { ActionExpandedPanel } from "./action-expanded-panel";
@@ -44,7 +45,7 @@ import {
   installationsQueryOptions,
   repositoriesQueryOptions,
   setWorkflowRunIgnored,
-  workflowRunsListQueryOptions,
+  useWorkflowRunsList,
 } from "./api";
 import {
   ACTION_STATUS_MAP,
@@ -125,11 +126,7 @@ function ActionsWorkspace() {
 
   const reposQuery = useQuery(repositoriesQueryOptions);
   const installationsQuery = useQuery(installationsQueryOptions);
-  const runsQuery = useQuery(
-    workflowRunsListQueryOptions({
-      repositoryId: repoId || undefined,
-    }),
-  );
+  const { q: runsQuery, items: rawRuns, total: loadedScopeTotal } = useWorkflowRunsList(repoId);
   const insightsQuery = useQuery(actionsInsightsQueryOptions(repoId));
 
   const allRepos = useMemo(
@@ -156,11 +153,6 @@ function ActionsWorkspace() {
     for (const inst of installations) map.set(String(inst.installation_id), inst);
     return map;
   }, [installations]);
-
-  const rawRuns = useMemo(
-    () => runsQuery.data?.items ?? [],
-    [runsQuery.data?.items],
-  );
 
   const accountOptions = useMemo(() => {
     const map = new Map<string, { value: string; label: string }>();
@@ -385,6 +377,9 @@ function ActionsWorkspace() {
         }
       />
 
+      {runsQuery.hasNextPage ? (
+        <p className="rs-muted">指标和筛选结果基于已加载记录，更多记录可在列表底部加载。</p>
+      ) : null}
       <MetricGrid>
         <MetricFilterLink
           label="全部运行"
@@ -612,7 +607,7 @@ function ActionsWorkspace() {
       {actionError ? <ErrorAlert title="操作失败" message={actionError} /> : null}
 
       <QueryGate
-        query={runsQuery}
+        query={{ ...runsQuery, isError: runsQuery.isError && !runsQuery.isFetchNextPageError }}
         isEmpty={filteredRuns.length === 0}
         emptyState={
           <EmptyState
@@ -810,6 +805,18 @@ function ActionsWorkspace() {
             />
           </>
       </QueryGate>
+
+      {runsQuery.hasNextPage ? (
+        <ListFooter
+          countLabel="已加载"
+          shown={rawRuns.length}
+          total={loadedScopeTotal}
+          hasNextPage
+          fetchingNextPage={runsQuery.isFetching}
+          loadError={runsQuery.isFetchNextPageError ? runsQuery.error : undefined}
+          onLoadMore={() => void runsQuery.fetchNextPage()}
+        />
+      ) : null}
 
       <ActionDetailDrawer
         run={detailRun}

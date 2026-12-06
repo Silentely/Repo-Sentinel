@@ -4,7 +4,7 @@ package ent
 
 import (
 	"context"
-	"encoding/json/jsontext"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -94,7 +94,7 @@ func (_c *ForkSyncBranchMappingCreate) SetConfigVersion(v string) *ForkSyncBranc
 }
 
 // SetLastResult sets the "last_result" field.
-func (_c *ForkSyncBranchMappingCreate) SetLastResult(v jsontext.Value) *ForkSyncBranchMappingCreate {
+func (_c *ForkSyncBranchMappingCreate) SetLastResult(v json.RawMessage) *ForkSyncBranchMappingCreate {
 	_c.mutation.SetLastResult(v)
 	return _c
 }

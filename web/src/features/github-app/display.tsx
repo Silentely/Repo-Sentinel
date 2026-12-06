@@ -138,21 +138,21 @@ export function resolveCapabilityMatrix(
     }
 
     if (cap) {
-      if (cap.blocked_reason) {
+      if (!cap.authorized) {
         return {
           key: meta.key,
           label: meta.label,
           shortLabel: meta.shortLabel,
           state: "blocked",
-          reason: cap.blocked_reason,
+          reason: "Installation 未授权",
         };
       }
       return {
         key: meta.key,
         label: meta.label,
         shortLabel: meta.shortLabel,
-        state: cap.enabled ? "enabled" : "disabled",
-        reason: cap.enabled ? "已启用" : "已在账户级停用",
+        state: cap.allowed ? "enabled" : "disabled",
+        reason: cap.allowed ? "已启用" : "已在账户级停用",
       };
     }
 

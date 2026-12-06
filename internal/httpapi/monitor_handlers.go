@@ -641,24 +641,10 @@ func (s *server) handleListInstallations(w http.ResponseWriter, r *http.Request)
 			break
 		}
 	}
-	repoCounts := make(map[int64]int)
-	repoStore := s.dependencies.Store.Repositories()
-	for page := 1; ; page++ {
-		rows, meta, err := repoStore.List(r.Context(), store.ListFilter{Page: page, PerPage: 100})
-		if err != nil {
-			s.writeMappedError(w, r, err)
-			return
-		}
-		for _, repo := range rows {
-			if repo.InstallationID != nil && *repo.InstallationID != "" {
-				if instID, parseErr := strconv.ParseInt(strings.TrimSpace(*repo.InstallationID), 10, 64); parseErr == nil && instID > 0 {
-					repoCounts[instID]++
-				}
-			}
-		}
-		if len(rows) == 0 || page*meta.PerPage >= meta.Total {
-			break
-		}
+	repoCounts, err := s.dependencies.Store.Repositories().CountVisibleByInstallationBinding(r.Context())
+	if err != nil {
+		s.writeMappedError(w, r, err)
+		return
 	}
 	type installationManagementItem struct {
 		store.GitHubInstallation
@@ -688,7 +674,7 @@ func (s *server) handleListInstallations(w http.ResponseWriter, r *http.Request)
 			GitHubInstallation: item, AvatarURL: avatar, Authorized: status == "active",
 			AuthorizationStatus:  status,
 			DiscoveredForks:      counts[item.InstallationID],
-			RepositoryCount:      repoCounts[item.InstallationID],
+			RepositoryCount:      repoCounts[item.ID] + repoCounts[strconv.FormatInt(item.InstallationID, 10)],
 			CurrentAuthorization: isCurrent || !verified,
 		})
 		delete(activeByID, item.InstallationID)
@@ -705,7 +691,7 @@ func (s *server) handleListInstallations(w http.ResponseWriter, r *http.Request)
 			},
 			AvatarURL: installation.Account.AvatarURL, Authorized: status == "active",
 			AuthorizationStatus:  status,
-			RepositoryCount:      repoCounts[id],
+			RepositoryCount:      repoCounts[strconv.FormatInt(id, 10)],
 			CurrentAuthorization: true,
 		})
 	}
@@ -962,6 +948,13 @@ func (s *server) handleTriggerWorkItemAITriage(w http.ResponseWriter, r *http.Re
 		s.writeAPIError(w, r, http.StatusForbidden, errorCodeForbidden, nil)
 		return
 	}
+	if !store.RepositoryAllowsModuleManualRead(r.Context(), s.dependencies.Store, repo, store.ModuleIssues) {
+		s.writeAPIError(w, r, http.StatusForbidden, errorCodeForbidden, map[string]any{
+			"reason": "module_manual_read_disabled",
+			"module": store.ModuleIssues,
+		})
+		return
+	}
 	if s.dependencies.AI == nil || !s.dependencies.AI.IsIssueTriageEnabled() {
 		s.writeAPIError(w, r, http.StatusServiceUnavailable, errorCodeAITriageNotEnabled, nil)
 		return
@@ -987,6 +980,13 @@ func (s *server) runWorkItemAITriage(item store.WorkItem, repo store.Repository,
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.dependencies.AI.EffectiveTimeout())
 	defer cancel()
 
+	allowed, err := store.MonitorScopeAt(ctx, s.dependencies.Store, repo, started)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return errRepositoryMonitorScope
+	}
 	// 正文取自该 Issue 最新事件载荷中的副本（归一化时按 textutil.MaxBodyTextBytes 截断）。
 	// 键缺失说明该事件创建时未采集正文（历史数据或作者未填写），留痕以便区分「无正文」与「正文为空」。
 	subjectNumber := int64(item.Number)
@@ -1012,13 +1012,6 @@ func (s *server) runWorkItemAITriage(item store.WorkItem, repo store.Repository,
 		break
 	}
 
-	allowed, err := store.MonitorScopeAt(ctx, s.dependencies.Store, repo, started)
-	if err != nil {
-		return err
-	}
-	if !allowed || !store.RepositoryAllowsModule(ctx, s.dependencies.Store, repo, store.ModuleIssues) {
-		return errRepositoryMonitorScope
-	}
 	current, err := currentTriageIssue(ctx, s.dependencies.Store, item, repo)
 	if err != nil {
 		return err
@@ -1069,7 +1062,7 @@ func currentTriageIssue(ctx context.Context, data store.Store, item store.WorkIt
 		return store.WorkItem{}, store.ErrConflict
 	}
 	currentRepo, err := monitoredRepository(ctx, data, repo.ID)
-	if err != nil || !sameMonitorBinding(currentRepo, repo) {
+	if err != nil || !sameMonitorBinding(currentRepo, repo) || !store.RepositoryAllowsModuleManualRead(ctx, data, currentRepo, store.ModuleIssues) {
 		return store.WorkItem{}, errRepositoryMonitorScope
 	}
 	return current, nil

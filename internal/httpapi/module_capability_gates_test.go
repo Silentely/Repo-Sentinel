@@ -229,8 +229,17 @@ func TestManualIssueTriageDeniedWhenIssuesModuleDisabled(t *testing.T) {
 
 	srv := &server{dependencies: Dependencies{
 		Store: fixture.store,
-		AI:    &ai.Client{Enabled: true},
+		AI:    &ai.Client{Enabled: true, APIKey: "test-key", TriageEnabled: true},
 	}}
+	route := chi.NewRouteContext()
+	route.URLParams.Add("id", item.ID)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/work-items/"+item.ID+"/ai-triage", nil).
+		WithContext(context.WithValue(ctx, chi.RouteCtxKey, route))
+	rec := httptest.NewRecorder()
+	srv.handleTriggerWorkItemAITriage(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("expected disabled module to reject triage at submission, got %d %s", rec.Code, rec.Body)
+	}
 	err = srv.runWorkItemAITriage(item, repo, time.Now().UTC())
 	if !errors.Is(err, errRepositoryMonitorScope) {
 		t.Fatalf("expected errRepositoryMonitorScope, got %v", err)

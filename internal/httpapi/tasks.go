@@ -30,7 +30,10 @@ const (
 	taskStatusFailed        = "failed"
 	taskStatusCancelled     = "cancelled"
 	taskStatusInterrupted   = "interrupted"
+	taskStatusSkipped       = "skipped"
 )
+
+const taskForkSyncHistoryLimit = 100
 
 var allTaskModules = []string{
 	taskModuleForkSync,
@@ -59,6 +62,7 @@ var validTaskStatuses = map[string]bool{
 	taskStatusFailed:        true,
 	taskStatusCancelled:     true,
 	taskStatusInterrupted:   true,
+	taskStatusSkipped:       true,
 }
 
 // TaskCapabilities 描述后端对该任务模块实际支持的只读/控制能力。
@@ -92,6 +96,36 @@ type TaskRunSummary struct {
 	ErrorMessage string           `json:"error_message,omitempty"`
 	Capabilities TaskCapabilities `json:"capabilities"`
 	Drilldown    TaskDrilldown    `json:"drilldown"`
+}
+
+type taskOverview struct {
+	Total             int        `json:"total"`
+	Running           int        `json:"running"`
+	Failed            int        `json:"failed"`
+	Succeeded         int        `json:"succeeded"`
+	NeverRun          int        `json:"never_run"`
+	LatestSucceededAt *time.Time `json:"latest_succeeded_at,omitempty"`
+}
+
+func (o *taskOverview) add(item TaskRunSummary) {
+	o.Total++
+	switch item.Status {
+	case taskStatusRunning, taskStatusQueued:
+		o.Running++
+	case taskStatusFailed, taskStatusPartialFailed, taskStatusInterrupted:
+		o.Failed++
+	case taskStatusNeverRun:
+		o.NeverRun++
+	case taskStatusSucceeded:
+		o.Succeeded++
+		stamp := item.FinishedAt
+		if stamp == nil {
+			stamp = item.StartedAt
+		}
+		if stamp != nil && (o.LatestSucceededAt == nil || stamp.After(*o.LatestSucceededAt)) {
+			o.LatestSucceededAt = stamp
+		}
+	}
 }
 
 func parseCSVParam(raw string) []string {
@@ -204,10 +238,8 @@ func (s *server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 	}
 
 	filtered := make([]TaskRunSummary, 0, len(collected))
+	var overview taskOverview
 	for _, item := range collected {
-		if len(statusSet) > 0 && !statusSet[item.Status] {
-			continue
-		}
 		if fromTime != nil || toTime != nil {
 			ts := taskActivityTime(item)
 			if ts == nil {
@@ -220,7 +252,10 @@ func (s *server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 		}
-		filtered = append(filtered, item)
+		overview.add(item)
+		if len(statusSet) == 0 || statusSet[item.Status] {
+			filtered = append(filtered, item)
+		}
 	}
 
 	sort.SliceStable(filtered, func(i, j int) bool {
@@ -248,10 +283,16 @@ func (s *server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 		paged = []TaskRunSummary{}
 	}
 
-	forkSyncPage(w, paged, store.PageResult{
-		Page:    page,
-		PerPage: pageSize,
-		Total:   total,
+	for i := range paged {
+		if paged[i].Module == taskModuleForkSync && paged[i].RunID != "" {
+			if err := s.loadForkSyncTaskProgress(ctx, &paged[i]); err != nil {
+				s.writeMappedError(w, r, err)
+				return
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": paged, "page": page, "page_size": pageSize, "total": total, "overview": overview,
 	})
 }
 
@@ -285,25 +326,25 @@ func (s *server) collectModuleTasks(ctx context.Context, module string, now time
 	case taskModuleForkSync:
 		return s.collectForkSyncTasks(ctx, now)
 	case taskModuleReconcile:
-		item, err := s.collectReconcileTask(ctx, now)
+		item, err := s.collectScheduledTask(ctx, module, "reconcile", "/repos", "reconcile", now)
 		if err != nil {
 			return nil, err
 		}
 		return []TaskRunSummary{item}, nil
 	case taskModuleExternalPoll:
-		item, err := s.collectExternalPollTask(ctx, now)
+		item, err := s.collectScheduledTask(ctx, module, "external_poll", "/repos", "external_poll", now)
 		if err != nil {
 			return nil, err
 		}
 		return []TaskRunSummary{item}, nil
 	case taskModuleStarredPoll:
-		item, err := s.collectStarredPollTask(ctx, now)
+		item, err := s.collectScheduledTask(ctx, module, "star_sync", "/starred-releases", "", now)
 		if err != nil {
 			return nil, err
 		}
 		return []TaskRunSummary{item}, nil
 	case taskModuleReleasePoll:
-		item, err := s.collectReleasePollTask(ctx, now)
+		item, err := s.collectScheduledTask(ctx, module, "release_poll", "/starred-releases", "", now)
 		if err != nil {
 			return nil, err
 		}
@@ -320,7 +361,7 @@ func (s *server) collectModuleTasks(ctx context.Context, module string, now time
 }
 
 func (s *server) collectForkSyncTasks(ctx context.Context, now time.Time) ([]TaskRunSummary, error) {
-	runs, _, err := s.dependencies.Store.ForkSyncRuns().List(ctx, store.ListFilter{Page: 1, PerPage: 100})
+	runs, _, err := s.dependencies.Store.ForkSyncRuns().List(ctx, store.ListFilter{Page: 1, PerPage: taskForkSyncHistoryLimit})
 	if err != nil {
 		return nil, err
 	}
@@ -335,61 +376,61 @@ func (s *server) collectForkSyncTasks(ctx context.Context, now time.Time) ([]Tas
 
 	out := make([]TaskRunSummary, 0, len(runs))
 	for _, run := range runs {
-		counts, err := s.dependencies.Store.ForkSyncRuns().ItemCounts(ctx, run.ID)
-		if err != nil {
-			return nil, err
+		status := run.Status
+		switch status {
+		case "completed":
+			status = taskStatusSucceeded
+		case "partial_success":
+			status = taskStatusPartialFailed
 		}
-		var total, processed, succeeded, failed int
-		for st, n := range counts {
-			total += n
-			if st != "queued" && st != "running" {
-				processed += n
-			}
-			switch st {
-			case "succeeded", "already_current", "pr_opened", "pr_updated":
-				succeeded += n
-			case "failed":
-				failed += n
-			}
-		}
-
-		var errCode, errMsg string
-		if failed > 0 || run.Status == taskStatusFailed || run.Status == taskStatusPartialFailed {
-			failedItems, _, ferr := s.dependencies.Store.ForkSyncRuns().ListItems(ctx, run.ID, store.ListFilter{
-				Status:  "failed",
-				Page:    1,
-				PerPage: 1,
-			})
-			if ferr == nil && len(failedItems) > 0 {
-				errCode = failedItems[0].ErrorCode
-				errMsg = failedItems[0].ErrorMessage
-			}
-		}
-
 		startedAt := run.StartedAt
 		if startedAt == nil {
-			created := run.CreatedAt.UTC()
-			startedAt = &created
+			startedAt = &run.CreatedAt
 		}
 		out = append(out, TaskRunSummary{
 			Module:       taskModuleForkSync,
 			RunID:        run.ID,
-			Status:       run.Status,
+			Status:       status,
 			Trigger:      run.Trigger,
 			StartedAt:    startedAt,
 			FinishedAt:   run.FinishedAt,
-			DurationMS:   durationPtr(startedAt, run.FinishedAt, run.Status == taskStatusRunning, now),
-			Total:        total,
-			Processed:    processed,
-			Succeeded:    succeeded,
-			Failed:       failed,
-			ErrorCode:    errCode,
-			ErrorMessage: errMsg,
+			DurationMS:   durationPtr(run.StartedAt, run.FinishedAt, status == taskStatusRunning, now),
 			Capabilities: TaskCapabilities{Cancel: true, Retry: true},
 			Drilldown:    TaskDrilldown{Module: taskModuleForkSync, Path: "/fork-sync", Tab: "runs", RunID: run.ID},
 		})
 	}
 	return out, nil
+}
+
+func (s *server) loadForkSyncTaskProgress(ctx context.Context, item *TaskRunSummary) error {
+	runs := s.dependencies.Store.ForkSyncRuns()
+	counts, err := runs.ItemCounts(ctx, item.RunID)
+	if err != nil {
+		return err
+	}
+	for status, count := range counts {
+		item.Total += count
+		if status != taskStatusQueued && status != taskStatusRunning {
+			item.Processed += count
+		}
+		switch status {
+		case "synced", "already_current":
+			item.Succeeded += count
+		case taskStatusFailed:
+			item.Failed += count
+		}
+	}
+	if item.Failed > 0 {
+		failedItems, _, err := runs.ListItems(ctx, item.RunID, store.ListFilter{Status: taskStatusFailed, Page: 1, PerPage: 1})
+		if err != nil {
+			return err
+		}
+		if len(failedItems) > 0 {
+			item.ErrorCode = failedItems[0].ErrorCode
+			item.ErrorMessage = failedItems[0].ErrorMessage
+		}
+	}
+	return nil
 }
 
 func (s *server) activeLease(ctx context.Context, taskName string, now time.Time) (*store.SystemLease, error) {
@@ -406,251 +447,36 @@ func (s *server) activeLease(ctx context.Context, taskName string, now time.Time
 	return nil, nil
 }
 
-func (s *server) collectReconcileTask(ctx context.Context, now time.Time) (TaskRunSummary, error) {
+func (s *server) collectScheduledTask(ctx context.Context, module, task, path, leaseTask string, now time.Time) (TaskRunSummary, error) {
 	summary := TaskRunSummary{
-		Module:       taskModuleReconcile,
-		Status:       taskStatusNeverRun,
-		Capabilities: TaskCapabilities{Cancel: false, Retry: false},
-		Drilldown:    TaskDrilldown{Module: taskModuleReconcile, Path: "/repositories"},
+		Module:    module,
+		Status:    taskStatusNeverRun,
+		Drilldown: TaskDrilldown{Module: module, Path: path},
 	}
-
-	repos, page, err := s.dependencies.Store.Repositories().List(ctx, store.ListFilter{
-		Kind:    store.RepositoryTypeInstallation,
-		Page:    1,
-		PerPage: 100,
-	})
-	if err != nil {
-		return TaskRunSummary{}, err
-	}
-	summary.Total = page.Total
-
-	var latestSync *time.Time
-	var syncedCount int
-	for _, repo := range repos {
-		if repo.LastSyncedAt != nil {
-			syncedCount++
-			t := repo.LastSyncedAt.UTC()
-			if latestSync == nil || t.After(*latestSync) {
-				latestSync = &t
-			}
-		}
-	}
-	summary.Processed = syncedCount
-
-	lease, err := s.activeLease(ctx, "reconcile", now)
-	if err != nil {
-		return TaskRunSummary{}, err
-	}
-	if lease != nil {
-		acquired := lease.AcquiredAt.UTC()
-		summary.RunID = lease.ID
-		summary.Status = taskStatusRunning
-		summary.Trigger = "scheduled"
-		summary.StartedAt = &acquired
-		summary.DurationMS = durationPtr(&acquired, nil, true, now)
-		return summary, nil
-	}
-
-	if snap, ok := s.dependencies.Scheduler.TaskSnapshot("reconcile"); ok {
-		summary.RunID = snap.RunID
-		summary.Status = snap.Status
-		summary.Trigger = snap.Trigger
-		summary.StartedAt = snap.StartedAt
-		summary.FinishedAt = snap.FinishedAt
-		summary.DurationMS = snap.DurationMS
-		summary.ErrorCode = snap.ErrorCode
-		summary.ErrorMessage = snap.ErrorMessage
-		return summary, nil
-	}
-
-	if latestSync != nil {
-		summary.Status = taskStatusSucceeded
-		summary.Trigger = "scheduled"
-		summary.FinishedAt = latestSync
-	}
-	return summary, nil
-}
-
-func (s *server) collectExternalPollTask(ctx context.Context, now time.Time) (TaskRunSummary, error) {
-	summary := TaskRunSummary{
-		Module:       taskModuleExternalPoll,
-		Status:       taskStatusNeverRun,
-		Capabilities: TaskCapabilities{Cancel: false, Retry: false},
-		Drilldown:    TaskDrilldown{Module: taskModuleExternalPoll, Path: "/repositories"},
-	}
-
-	repos, page, err := s.dependencies.Store.Repositories().List(ctx, store.ListFilter{
-		Kind:    store.RepositoryTypeExternal,
-		Page:    1,
-		PerPage: 100,
-	})
-	if err != nil {
-		return TaskRunSummary{}, err
-	}
-	summary.Total = page.Total
-
-	var latestSync *time.Time
-	var syncedCount int
-	for _, repo := range repos {
-		if repo.LastSyncedAt != nil {
-			syncedCount++
-			t := repo.LastSyncedAt.UTC()
-			if latestSync == nil || t.After(*latestSync) {
-				latestSync = &t
-			}
-		}
-	}
-	summary.Processed = syncedCount
-
-	lease, err := s.activeLease(ctx, "external_poll", now)
-	if err != nil {
-		return TaskRunSummary{}, err
-	}
-	if lease != nil {
-		acquired := lease.AcquiredAt.UTC()
-		summary.RunID = lease.ID
-		summary.Status = taskStatusRunning
-		summary.Trigger = "scheduled"
-		summary.StartedAt = &acquired
-		summary.DurationMS = durationPtr(&acquired, nil, true, now)
-		return summary, nil
-	}
-
-	if snap, ok := s.dependencies.Scheduler.TaskSnapshot("external_poll"); ok {
-		summary.RunID = snap.RunID
-		summary.Status = snap.Status
-		summary.Trigger = snap.Trigger
-		summary.StartedAt = snap.StartedAt
-		summary.FinishedAt = snap.FinishedAt
-		summary.DurationMS = snap.DurationMS
-		summary.ErrorCode = snap.ErrorCode
-		summary.ErrorMessage = snap.ErrorMessage
-		return summary, nil
-	}
-
-	if latestSync != nil {
-		summary.Status = taskStatusSucceeded
-		summary.Trigger = "scheduled"
-		summary.FinishedAt = latestSync
-	}
-	return summary, nil
-}
-
-func (s *server) collectStarredPollTask(ctx context.Context, now time.Time) (TaskRunSummary, error) {
-	summary := TaskRunSummary{
-		Module:       taskModuleStarredPoll,
-		Status:       taskStatusNeverRun,
-		Capabilities: TaskCapabilities{Cancel: false, Retry: false},
-		Drilldown:    TaskDrilldown{Module: taskModuleStarredPoll, Path: "/starred-releases"},
-	}
-
-	counts, err := s.dependencies.Store.StarredTrackers().CountByState(ctx)
-	if err != nil {
-		return TaskRunSummary{}, err
-	}
-	for _, n := range counts {
-		summary.Total += n
-	}
-	summary.Processed = summary.Total
-
-	if snap, ok := s.dependencies.Scheduler.TaskSnapshot("star_sync"); ok {
-		summary.RunID = snap.RunID
-		summary.Status = snap.Status
-		summary.Trigger = snap.Trigger
-		summary.StartedAt = snap.StartedAt
-		summary.FinishedAt = snap.FinishedAt
-		summary.DurationMS = snap.DurationMS
-		summary.ErrorCode = snap.ErrorCode
-		summary.ErrorMessage = snap.ErrorMessage
-		return summary, nil
-	}
-
-	lease, err := s.activeLease(ctx, "starred_poll", now)
-	if err != nil {
-		return TaskRunSummary{}, err
-	}
-	if lease != nil {
-		acquired := lease.AcquiredAt.UTC()
-		summary.RunID = lease.ID
-		summary.Status = taskStatusRunning
-		summary.Trigger = "scheduled"
-		summary.StartedAt = &acquired
-		summary.DurationMS = durationPtr(&acquired, nil, true, now)
-		return summary, nil
-	}
-
-	if summary.Total > 0 {
-		trackers, _, err := s.dependencies.Store.StarredTrackers().List(ctx, store.ListFilter{Page: 1, PerPage: 1})
+	snap, hasSnapshot := s.dependencies.Scheduler.TaskSnapshot(task)
+	if leaseTask != "" && (!hasSnapshot || snap.Status != taskStatusRunning) {
+		lease, err := s.activeLease(ctx, leaseTask, now)
 		if err != nil {
 			return TaskRunSummary{}, err
 		}
-		if len(trackers) > 0 && !trackers[0].UpdatedAt.IsZero() {
-			t := trackers[0].UpdatedAt.UTC()
-			summary.Status = taskStatusSucceeded
+		if lease != nil && (!hasSnapshot || (snap.FinishedAt != nil && lease.AcquiredAt.After(*snap.FinishedAt))) {
+			acquired := lease.AcquiredAt.UTC()
+			summary.RunID = lease.ID
+			summary.Status = taskStatusRunning
 			summary.Trigger = "scheduled"
-			summary.FinishedAt = &t
+			summary.StartedAt = &acquired
+			summary.DurationMS = durationPtr(&acquired, nil, true, now)
+			return summary, nil
 		}
 	}
-	return summary, nil
-}
-
-func (s *server) collectReleasePollTask(ctx context.Context, now time.Time) (TaskRunSummary, error) {
-	summary := TaskRunSummary{
-		Module:       taskModuleReleasePoll,
-		Status:       taskStatusNeverRun,
-		Capabilities: TaskCapabilities{Cancel: false, Retry: false},
-		Drilldown:    TaskDrilldown{Module: taskModuleReleasePoll, Path: "/starred-releases"},
-	}
-
-	trackers, page, err := s.dependencies.Store.StarredTrackers().List(ctx, store.ListFilter{Page: 1, PerPage: 100})
-	if err != nil {
-		return TaskRunSummary{}, err
-	}
-	summary.Total = page.Total
-
-	var latestPoll *time.Time
-	var polledCount int
-	for _, tr := range trackers {
-		if tr.LastPollAt != nil {
-			polledCount++
-			t := tr.LastPollAt.UTC()
-			if latestPoll == nil || t.After(*latestPoll) {
-				latestPoll = &t
-			}
-		}
-	}
-	summary.Processed = polledCount
-
-	if snap, ok := s.dependencies.Scheduler.TaskSnapshot("release_poll"); ok {
+	if hasSnapshot {
 		summary.RunID = snap.RunID
 		summary.Status = snap.Status
 		summary.Trigger = snap.Trigger
 		summary.StartedAt = snap.StartedAt
 		summary.FinishedAt = snap.FinishedAt
-		summary.DurationMS = snap.DurationMS
+		summary.DurationMS = durationPtr(snap.StartedAt, snap.FinishedAt, snap.Status == taskStatusRunning, now)
 		summary.ErrorCode = snap.ErrorCode
-		summary.ErrorMessage = snap.ErrorMessage
-		return summary, nil
-	}
-
-	lease, err := s.activeLease(ctx, "starred_poll", now)
-	if err != nil {
-		return TaskRunSummary{}, err
-	}
-	if lease != nil {
-		acquired := lease.AcquiredAt.UTC()
-		summary.RunID = lease.ID
-		summary.Status = taskStatusRunning
-		summary.Trigger = "scheduled"
-		summary.StartedAt = &acquired
-		summary.DurationMS = durationPtr(&acquired, nil, true, now)
-		return summary, nil
-	}
-
-	if latestPoll != nil {
-		summary.Status = taskStatusSucceeded
-		summary.Trigger = "scheduled"
-		summary.FinishedAt = latestPoll
 	}
 	return summary, nil
 }
@@ -660,7 +486,7 @@ func (s *server) collectNotificationDeliveryTask(ctx context.Context, now time.T
 		Module:       taskModuleNotificationDelivery,
 		Status:       taskStatusNeverRun,
 		Capabilities: TaskCapabilities{Cancel: false, Retry: false},
-		Drilldown:    TaskDrilldown{Module: taskModuleNotificationDelivery, Path: "/notifications", Tab: "outbox"},
+		Drilldown:    TaskDrilldown{Module: taskModuleNotificationDelivery, Path: "/notifications/outbox", Tab: "outbox"},
 	}
 
 	outbox := s.dependencies.Store.Outbox()
@@ -721,9 +547,12 @@ func (s *server) collectNotificationDeliveryTask(ctx context.Context, now time.T
 
 	if dead > 0 {
 		deadRows, _, err := outbox.List(ctx, store.ListFilter{Status: store.OutboxDead, Page: 1, PerPage: 1})
-		if err == nil && len(deadRows) > 0 {
+		if err != nil {
+			return TaskRunSummary{}, err
+		}
+		if len(deadRows) > 0 {
 			summary.ErrorCode = deadRows[0].LastErrorCode
-			summary.ErrorMessage = deadRows[0].LastErrorCode
+			summary.ErrorMessage = explainDeliveryErrorCode(summary.ErrorCode)
 		}
 	}
 	return summary, nil

@@ -138,7 +138,8 @@ const SENSITIVE_KEY_PATTERN =
   /(token|secret|password|passwd|authorization|api[_-]?key|access[_-]?key|private[_-]?key|cookie|credential|signature)/i;
 
 export function sanitizePayloadForDisplay(value: unknown, depth = 0): unknown {
-  if (depth > 12 || value === null || value === undefined) {
+  if (depth > 12) return "[TRUNCATED]";
+  if (value === null || value === undefined) {
     return value;
   }
   if (Array.isArray(value)) {

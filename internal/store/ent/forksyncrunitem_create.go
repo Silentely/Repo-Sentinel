@@ -4,7 +4,7 @@ package ent
 
 import (
 	"context"
-	"encoding/json/jsontext"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -245,7 +245,7 @@ func (_c *ForkSyncRunItemCreate) SetNillableAttempts(v *int) *ForkSyncRunItemCre
 }
 
 // SetAttemptHistory sets the "attempt_history" field.
-func (_c *ForkSyncRunItemCreate) SetAttemptHistory(v jsontext.Value) *ForkSyncRunItemCreate {
+func (_c *ForkSyncRunItemCreate) SetAttemptHistory(v json.RawMessage) *ForkSyncRunItemCreate {
 	_c.mutation.SetAttemptHistory(v)
 	return _c
 }

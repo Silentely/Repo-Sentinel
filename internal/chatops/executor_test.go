@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -255,6 +256,88 @@ func TestExecutorRechecksScopeBeforeEachGitHubWrite(t *testing.T) {
 			}
 			if err == nil || result.Status != status || strings.Join(writes, ",") != want {
 				t.Fatalf("scope disabled after %s: result=%+v err=%v writes=%v", disableAfter, result, err, writes)
+			}
+		})
+	}
+}
+
+func TestWorkflowRerunUsesLiveActionsWriteCapability(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name                    string
+		allowIssues             bool
+		allowActions            bool
+		revokeActionsAfterToken bool
+		want                    Status
+	}{
+		{"actions allowed with issues disabled", false, true, false, StatusExecuted},
+		{"actions disabled with issues allowed", true, false, false, StatusGuardrailDenied},
+		{"actions restricted before write", true, true, true, StatusGuardrailDenied},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			data := newTestStore(t)
+			install, err := data.Installations().Upsert(ctx, store.GitHubInstallation{
+				InstallationID: 42, AccountID: 420, AccountType: "User",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			repo, err := data.Repositories().Upsert(ctx, store.Repository{
+				Type: store.RepositoryTypeInstallation, InstallationID: &install.ID,
+				FullName: "owner/repo", MonitorEnabled: true, ActionsEnabled: true, IssuesEnabled: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			setWrite := func(module string, value bool) error {
+				_, err := data.ModuleCapabilities().Upsert(ctx, store.ModuleCapabilityPolicy{
+					AccountID: install.AccountID, Module: module, Enabled: true, WriteEnabled: value,
+				})
+				return err
+			}
+			if err := setWrite(store.ModuleIssues, tc.allowIssues); err != nil {
+				t.Fatal(err)
+			}
+			if err := setWrite(store.ModuleActions, tc.allowActions); err != nil {
+				t.Fatal(err)
+			}
+			var reruns atomic.Int32
+			remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/app/installations/42/access_tokens":
+					if tc.revokeActionsAfterToken {
+						if err := setWrite(store.ModuleActions, false); err != nil {
+							t.Error(err)
+							w.WriteHeader(http.StatusInternalServerError)
+							return
+						}
+					}
+					w.WriteHeader(http.StatusCreated)
+					_ = json.NewEncoder(w).Encode(map[string]any{"token": "test-token", "expires_at": time.Now().Add(time.Hour)})
+				case "/repos/owner/repo/actions/runs/7/rerun":
+					reruns.Add(1)
+					w.WriteHeader(http.StatusCreated)
+				default:
+					t.Errorf("unexpected GitHub request: %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer remote.Close()
+			executor := &GitHubChatOpsExecutor{Store: data, Client: &githubx.AppClient{
+				AppID: 1, HTTP: remote.Client(), BaseURL: remote.URL,
+				PrivateKeyPEM: string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})),
+			}}
+			outcome, err := executor.ExecuteWithOutcome(ctx, ActionData{Action: "workflow_rerun", RepoID: repo.ID, RunID: "7"})
+			var wantReruns int32
+			if tc.want == StatusExecuted {
+				wantReruns = 1
+			}
+			if outcome.Status != tc.want || (err == nil) != (wantReruns > 0) || reruns.Load() != wantReruns {
+				t.Fatalf("outcome=%+v err=%v reruns=%d, want %s and %d reruns", outcome, err, reruns.Load(), tc.want, wantReruns)
 			}
 		})
 	}

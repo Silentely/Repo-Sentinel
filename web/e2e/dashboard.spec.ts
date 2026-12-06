@@ -41,11 +41,15 @@ test.describe("Dashboard 全站运行态势验收", () => {
 
     await page.goto("/");
     await page.getByRole("button", { name: /开放 Issue/ }).click();
-    await expect(page).toHaveURL(/\/issues\?status=open/);
+    await expect(page).toHaveURL(/\/issues\?state=open/);
 
     await page.goto("/");
     await page.getByRole("link", { name: /投递失败/ }).click();
     await expect(page).toHaveURL(/\/notifications\/outbox\?status=dead/);
+
+    await page.goto("/");
+    await page.getByRole("link", { name: /异常任务/ }).click();
+    await expect(page.getByRole("combobox", { name: "按状态筛选" })).toHaveValue("failed,partial_failed,interrupted");
 
     expect(
       consoleErrors.filter(

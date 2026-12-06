@@ -182,7 +182,7 @@ func (s *Service) maybeTriggerAICodeReview(res normalizer.Result, body []byte) {
 		headSHA:        payload.PullRequest.Head.SHA,
 		installationID: installationID,
 		updatedBy:      "ai_code_review",
-		skipStored:     true,
+		automatic:      true,
 		isPrivate:      isPrivate,
 		startedAt:      started,
 		repository:     repository,
@@ -239,9 +239,8 @@ type prReviewRequest struct {
 	installationID int64
 	// updatedBy 写入 ai.pr_review.<itemID> 设置时的操作来源标识。
 	updatedBy string
-	// skipStored 为 true 时，同一 head SHA 已有审查结果则跳过本次审查（自动路径幂等语义）；
-	// 手动触发为强制刷新，恒为 false。
-	skipStored      bool
+	// automatic 标识 Webhook 自动触发，按自动能力门控并复用同一 head SHA 的已有结果。
+	automatic       bool
 	forceDeepReview bool
 	isPrivate       bool
 	startedAt       time.Time
@@ -259,6 +258,14 @@ func (s *Service) checkReviewScope(ctx context.Context, req prReviewRequest) err
 	allowed, err := store.MonitorScopeAt(ctx, s.Store, current, req.startedAt)
 	if err != nil {
 		return err
+	}
+	if !allowed {
+		return ErrReviewUnavailable
+	}
+	if req.automatic {
+		allowed = store.RepositoryAllowsModuleAuto(ctx, s.Store, current, store.ModuleAIReview)
+	} else {
+		allowed = store.RepositoryAllowsModuleManualRead(ctx, s.Store, current, store.ModuleAIReview)
 	}
 	if !allowed {
 		return ErrReviewUnavailable
@@ -343,7 +350,7 @@ func (s *Service) runPRReview(ctx context.Context, req prReviewRequest) (*ai.Cod
 	if err := s.checkReviewScope(ctx, req); err != nil {
 		return nil, err
 	}
-	if req.skipStored && s.reviewAlreadyStored(ctx, req.itemID, req.headSHA) {
+	if req.automatic && s.reviewAlreadyStored(ctx, req.itemID, req.headSHA) {
 		return nil, nil
 	}
 	token := s.resolveInstallationToken(ctx, req.installationID, req.fullName, req.prNum)
@@ -623,7 +630,7 @@ func (s *Service) TriggerWorkItemReviewWithOptions(ctx context.Context, workItem
 	if allowed, err := store.MonitorScopeAt(ctx, s.Store, repoRec, started); err != nil || !allowed {
 		return "", fmt.Errorf("%w: installation monitor scope disabled", ErrReviewUnavailable)
 	}
-	if !store.RepositoryAllowsModule(ctx, s.Store, repoRec, store.ModuleAIReview) {
+	if !store.RepositoryAllowsModuleManualRead(ctx, s.Store, repoRec, store.ModuleAIReview) {
 		return "", fmt.Errorf("%w: ai_review module capability disabled", ErrReviewUnavailable)
 	}
 	owner, repo := repoRec.Owner, repoRec.Name

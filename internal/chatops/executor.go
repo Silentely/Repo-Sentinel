@@ -32,6 +32,20 @@ type GitHubChatOpsExecutor struct {
 	Client *githubx.AppClient
 }
 
+// ActionModule 返回 ChatOps 动作所属的模块能力。
+func ActionModule(action string) string {
+	switch action {
+	case "workflow_rerun":
+		return store.ModuleActions
+	case "pr_quick_approve", "pr_snooze", "pr_comment":
+		return store.ModulePullRequests
+	case "issue_mark_duplicate", "issue_reply_draft", "issue_mark_spam_and_close", "issue_apply_labels", "issue_request_details", "issue_snooze":
+		return store.ModuleIssues
+	default:
+		return ""
+	}
+}
+
 // Execute 执行动作，保留原始错误类型供外部调用方处理。
 func (e *GitHubChatOpsExecutor) Execute(ctx context.Context, action ActionData) error {
 	outcome, err := e.ExecuteWithOutcome(ctx, action)
@@ -68,13 +82,9 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 		err := errors.New("installation monitor scope disabled or unavailable")
 		return &Outcome{Status: StatusGuardrailDenied, Action: action.Action, Message: "目标安装未启用仓库值守", Err: err}, err
 	}
-	targetModule := store.ModuleIssues
-	if strings.Contains(strings.ToLower(string(action.Action)), "pr") || strings.Contains(strings.ToLower(string(action.Action)), "merge") {
-		targetModule = store.ModulePullRequests
-	}
-	if !store.RepositoryAllowsModuleWrite(ctx, e.Store, repo, targetModule) {
-		err := errors.New("module write capability disabled")
-		return &Outcome{Status: StatusGuardrailDenied, Action: action.Action, Message: "目标模块未开启写操作权限", Err: err}, err
+	module := ActionModule(action.Action)
+	if module != "" && !store.RepositoryAllowsModuleWrite(ctx, e.Store, repo, module) {
+		return &Outcome{Status: StatusGuardrailDenied, Action: action.Action, Message: "目标模块未开启写操作权限", Err: errModuleWriteDisabled}, errModuleWriteDisabled
 	}
 	parts := strings.SplitN(repo.FullName, "/", 2)
 	if len(parts) != 2 {
@@ -120,7 +130,7 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 
 	writeStarted := false
 	beforeWrite := func() error {
-		err := checkWriteScope(ctx, e.Store, repo)
+		err := checkWriteScope(ctx, e.Store, repo, module)
 		if err != nil && writeStarted {
 			return errors.Join(sideeffect.ErrPartialExecution, err)
 		}
@@ -372,6 +382,9 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 				if !ch.Enabled || !ch.AcceptsKind(itemKind) {
 					continue
 				}
+				if err := beforeWrite(); err != nil {
+					return "", err
+				}
 				remindTitle := fmt.Sprintf("⏰ [待办提醒] %s %s #%d", repoFull, kindLabel, itemNum)
 				remindBody := fmt.Sprintf("<b>⏰ 稍后处理待办提醒</b>\n────────\n您在 2 小时前延迟了此 %s 的处理：\n仓库：<code>%s</code>\n%s：#%d", kindLabel, htmlpkg.EscapeString(repoFull), kindLabel, itemNum)
 				if link != "" {
@@ -468,7 +481,7 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 	}
 }
 
-func checkWriteScope(ctx context.Context, data store.Store, repo store.Repository) error {
+func checkWriteScope(ctx context.Context, data store.Store, repo store.Repository, module string) error {
 	current, err := data.Repositories().Get(ctx, repo.ID)
 	if errors.Is(err, store.ErrNotFound) {
 		return errMonitorScopeChanged
@@ -480,10 +493,14 @@ func checkWriteScope(ctx context.Context, data store.Store, repo store.Repositor
 		current.FullName != repo.FullName || !store.RepositoryInMonitorScope(ctx, data.Installations(), current) {
 		return errMonitorScopeChanged
 	}
+	if !store.RepositoryAllowsModuleWrite(ctx, data, current, module) {
+		return errModuleWriteDisabled
+	}
 	return nil
 }
 
 var errMonitorScopeChanged = errors.New("installation monitor scope disabled or unavailable")
+var errModuleWriteDisabled = errors.New("module write capability disabled")
 
 func (e *GitHubChatOpsExecutor) mapReceiptOutcome(actionName, successMsg, externalID string, err error) (*Outcome, error) {
 	if err == nil {
@@ -496,6 +513,9 @@ func (e *GitHubChatOpsExecutor) mapReceiptOutcome(actionName, successMsg, extern
 	}
 	if errors.Is(err, errMonitorScopeChanged) {
 		return &Outcome{Status: StatusGuardrailDenied, Action: actionName, Message: "目标安装未启用仓库值守或仓库绑定已变更", Err: err}, err
+	}
+	if errors.Is(err, errModuleWriteDisabled) {
+		return &Outcome{Status: StatusGuardrailDenied, Action: actionName, Message: "目标模块未开启写操作权限", Err: err}, err
 	}
 	if sideeffect.IsRemoteSucceededReceiptFailed(err) ||
 		sideeffect.IsNetworkUnknownError(err) ||
@@ -579,6 +599,9 @@ func (e *GitHubChatOpsExecutor) mapReceiptDetailOutcome(actionName, successMsg, 
 	if detail != nil && detail.State == sideeffect.ReceiptUnknown {
 		if errors.Is(err, errMonitorScopeChanged) {
 			return &Outcome{Status: StatusIndeterminate, Action: actionName, Message: "目标安装已退出仓库值守，已提交的操作请在 GitHub 核对。", ExternalID: defaultExternalID, Err: err}, err
+		}
+		if errors.Is(err, errModuleWriteDisabled) {
+			return &Outcome{Status: StatusIndeterminate, Action: actionName, Message: "目标模块的写操作权限已关闭，请核对已提交的操作。", ExternalID: defaultExternalID, Err: err}, err
 		}
 		return &Outcome{
 			Status:     StatusIndeterminate,
