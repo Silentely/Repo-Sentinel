@@ -23,7 +23,7 @@ import { RouteErrorFallback, RouteNotFoundFallback, RoutePendingFallback } from 
 const LoginPage = lazy(() => import("../features/auth/login-page").then((m) => ({ default: m.LoginPage })));
 const SetupPage = lazy(() => import("../features/auth/setup-page").then((m) => ({ default: m.SetupPage })));
 const ForkSyncPage = lazyRouteComponent(() => import("../features/fork-sync/fork-sync-page"), "ForkSyncPage");
-const DashboardPage = lazyRouteComponent(() => import("../features/monitor/dashboard-page"), "DashboardPage");
+const DashboardPage = lazyRouteComponent(() => import("../features/dashboard/dashboard-page"), "DashboardPage");
 const NotifyPage = lazyRouteComponent(() => import("../features/notifications/notifications-page"), "NotificationsPage");
 const OutboxPage = lazyRouteComponent(() => import("../features/notifications/outbox-page"), "OutboxPage");
 const IssuesPage = lazyRouteComponent(() => import("../features/monitor/list-pages"), "IssuesPage");

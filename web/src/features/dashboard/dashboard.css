@@ -1,0 +1,162 @@
+/* Dashboard 模块专属布局样式（复用全局 design-system.css Token 与组件） */
+
+.rs-dashboard-status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.rs-dashboard-health-badges {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rs-dashboard-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.rs-dashboard-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.rs-dashboard-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.rs-dashboard-kv-item {
+  display: grid;
+  gap: 0.15rem;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  text-decoration: none;
+  color: inherit;
+  min-width: 0;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.rs-dashboard-kv-item--link:hover,
+.rs-dashboard-kv-item--link:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.rs-dashboard-kv-item dt {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.rs-dashboard-kv-item dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.rs-dashboard-kv-item[data-tone="danger"] dd {
+  color: var(--danger);
+}
+
+.rs-dashboard-kv-item[data-tone="warning"] dd {
+  color: var(--warning);
+}
+
+.rs-dashboard-kv-item[data-tone="success"] dd {
+  color: var(--success);
+}
+
+.rs-dashboard-kv-item[data-tone="info"] dd {
+  color: var(--info);
+}
+
+.rs-dashboard-mini-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.rs-dashboard-mini-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  min-width: 0;
+}
+
+.rs-dashboard-mini-row__main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+}
+
+.rs-dashboard-mini-row__title {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.rs-dashboard-panel-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  padding-top: var(--space-1);
+}
+
+.rs-dashboard .feed-row__main,
+.rs-dashboard .feed-row__meta {
+  min-width: 0;
+}
+
+.rs-dashboard .event-repo,
+.rs-dashboard .feed-row__title {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+@media (max-width: 900px) {
+  .rs-dashboard-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .rs-dashboard-kv-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

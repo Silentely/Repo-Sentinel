@@ -7,9 +7,44 @@ import type { DashboardStats } from "./api";
 
 // 页面内链接与真实路由解耦：渲染为普通锚点即可。
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ to, children, className }: { to: string; children?: ReactNode; className?: string }) => (
-    <a href={to} className={className}>{children}</a>
+  Link: ({
+    to,
+    children,
+    className,
+    ...rest
+  }: {
+    to: string;
+    children?: ReactNode;
+    className?: string;
+    [key: string]: unknown;
+  }) => (
+    <a href={to} className={className} {...rest}>
+      {children}
+    </a>
   ),
+  useNavigate: () => vi.fn(),
+}));
+
+vi.mock("../fork-sync/api", () => ({
+  forkQueryKey: ["fork-sync"],
+  getOverview: () =>
+    Promise.resolve({
+      total: 0,
+      current: 0,
+      behind: 0,
+      diverged: 0,
+      pending_pr: 0,
+      failed: 0,
+      disabled: 0,
+    }),
+}));
+
+vi.mock("../tasks/api", () => ({
+  tasksQueryKey: ["tasks"],
+  tasksOverviewQueryOptions: () => ({
+    queryKey: ["tasks", "overview"],
+    queryFn: () => Promise.resolve({ items: [], total: 0, page: 1, page_size: 100 }),
+  }),
 }));
 
 // 测试数据经 vi.hoisted 注入：vi.mock 工厂提升执行时不能引用模块级变量。
@@ -563,7 +598,7 @@ describe("仪表盘", () => {
 
     const deadMetricLink = await screen.findByRole("link", { name: /投递失败/ });
     await waitFor(() => {
-      expect(deadMetricLink).toHaveClass("status-item--danger");
+      expect(deadMetricLink).toHaveAttribute("data-tone", "danger");
     });
   });
 
