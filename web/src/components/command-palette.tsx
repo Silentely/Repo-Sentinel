@@ -13,6 +13,7 @@ import {
   Search,
   Settings,
   Shield,
+  Sparkles,
   Star,
   Workflow,
   X,
@@ -185,6 +186,17 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         icon: <ListChecks size={16} />,
         perform: () => {
           navigate({ to: "/tasks" });
+          onClose();
+        },
+      },
+      {
+        id: "nav-ai",
+        category: "导航",
+        title: "AI 审查与配置",
+        subtitle: "大模型配置、审查策略、Jev 熔断预算与审查历史",
+        icon: <Sparkles size={16} />,
+        perform: () => {
+          navigate({ to: "/ai" });
           onClose();
         },
       },

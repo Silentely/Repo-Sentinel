@@ -13,20 +13,14 @@ import { useAutoDismiss } from "../../lib/use-auto-dismiss";
 import { syncStatusLabel } from "../../lib/format";
 import {
   activateRepository,
-  aiConfigQueryOptions,
   reconcileAll,
   reconcileRepository,
   repositoriesQueryOptions,
-  saveAIConfig,
   saveSystemSettings,
   settingsQueryOptions,
-  testAIConnectivity,
-  type AIConfig,
-  type AIConfigInput,
   type SystemSettings,
 } from "./api";
 import { NumberField } from "./number-field";
-import { JevSettingsCard } from "./jev-settings-card";
 import { TwoFactorCard } from "./two-factor-card";
 
 // ---- 运行设置表单：单一受控表单对象，替代逐字段 useState + 同步 effect ----
@@ -147,64 +141,6 @@ function featuresBody(form: SettingsFormState): SystemSettings {
   };
 }
 
-// ---- AI 集成配置表单：API Key 留空表示不更新（不回显明文）----
-
-interface AIFormState {
-  enabled: boolean;
-  baseURL: string;
-  model: string;
-  timeoutSec: number;
-  maxTokens: number;
-  retries: number;
-  digest: boolean;
-  triage: boolean;
-  releaseSummary: boolean;
-  codeReview: boolean;
-  codeReviewCommentOnPR: boolean;
-  failureAnalysis: boolean;
-  apiKey: string;
-}
-
-// 从服务端 AI 配置快照构造表单初值；查询未完成或字段未设置（空串 / 0）时
-// 回退到与后端 ai.Client 一致的显示默认值，避免把 0/空提交给后端触发校验失败。
-// 重试次数默认 1（与后端 DefaultRetries 一致），0 为合法显式值（不重试）。
-function aiFormFromConfig(data: AIConfig | undefined): AIFormState {
-  return {
-    enabled: Boolean(data?.enabled),
-    baseURL: data?.base_url || "https://api.openai.com/v1",
-    model: data?.model || "gpt-4o-mini",
-    timeoutSec: Number(data?.timeout_sec || 20),
-    maxTokens: Number(data?.max_tokens || 800),
-    retries: data?.retries ?? 1,
-    digest: data?.digest_enabled !== false,
-    triage: data?.triage_enabled !== false,
-    releaseSummary: data?.release_summary_enabled !== false,
-    codeReview: data?.code_review_enabled !== false,
-    codeReviewCommentOnPR: Boolean(data?.code_review_comment_on_pr),
-    failureAnalysis: data?.failure_analysis_enabled !== false,
-    apiKey: "",
-  };
-}
-
-// AI 配置提交负载：跳过环境变量锁定的字段；API Key 仅在输入非空时提交。
-function aiBody(form: AIFormState, cfg: AIConfig | undefined): AIConfigInput {
-  const body: AIConfigInput = {};
-  if (!cfg?.enabled_locked) body.enabled = form.enabled;
-  if (!cfg?.base_url_locked) body.base_url = form.baseURL.trim() || undefined;
-  if (!cfg?.model_locked) body.model = form.model.trim() || undefined;
-  if (!cfg?.timeout_locked) body.timeout_sec = form.timeoutSec;
-  if (!cfg?.max_tokens_locked) body.max_tokens = form.maxTokens;
-  if (!cfg?.retries_locked) body.retries = form.retries;
-  if (!cfg?.digest_enabled_locked) body.digest_enabled = form.digest;
-  if (!cfg?.triage_enabled_locked) body.triage_enabled = form.triage;
-  if (!cfg?.release_summary_enabled_locked) body.release_summary_enabled = form.releaseSummary;
-  if (!cfg?.code_review_enabled_locked) body.code_review_enabled = form.codeReview;
-  if (!cfg?.code_review_comment_on_pr_locked) body.code_review_comment_on_pr = form.codeReviewCommentOnPR;
-  if (!cfg?.failure_analysis_enabled_locked) body.failure_analysis_enabled = form.failureAnalysis;
-  if (!cfg?.api_key_locked && form.apiKey.trim()) body.api_key = form.apiKey.trim();
-  return body;
-}
-
 // useSettingsForm：初始值来自查询结果、编辑态独立维护、保存时合并为提交负载。
 // 仅在查询快照首次到达时整体回填一次：分区块提交场景下，保存某区块后 invalidate
 // 回传的新快照不应覆盖用户尚未保存的另一区块编辑（否则未保存改动被静默丢弃）。
@@ -248,57 +184,11 @@ export function SettingsPage() {
   };
   const [settingsMsg, setSettingsMsg] = useAutoDismiss();
   const [featuresMsg, setFeaturesMsg] = useAutoDismiss();
-  const [aiMsg, setAIMsg] = useAutoDismiss();
   const [passwordMsg, setPasswordMsg] = useAutoDismiss();
   const [passwordError, setPasswordError] = useState<string>();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-
-  // AI 集成配置：表单值由查询快照回填，API Key 留空表示不更新。
-  // 与 useSettingsForm 同一守卫：仅首次到达时整体回填，保存后 invalidate 回传的
-  // 新快照不应覆盖其它区块尚未保存的编辑。
-  const aiConfig = useQuery(aiConfigQueryOptions);
-  const [aiForm, setAIForm] = useState<AIFormState>(() => aiFormFromConfig(undefined));
-  const aiHydratedRef = useRef(false);
-  useEffect(() => {
-    if (!aiConfig.data || aiHydratedRef.current) return;
-    aiHydratedRef.current = true;
-    setAIForm(aiFormFromConfig(aiConfig.data));
-  }, [aiConfig.data]);
-  const setAI = <K extends keyof AIFormState>(key: K, value: AIFormState[K]) => {
-    setAIForm((prev) => ({ ...prev, [key]: value }));
-  };
-  const saveAIConfigMut = useMutation({
-    mutationFn: (body: AIConfigInput) => saveAIConfig(body),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["ai-config"] });
-      setAIMsg("智能值守配置已保存。");
-    },
-  });
-  function submitAIConfig() {
-    setAIMsg("");
-    saveAIConfigMut.mutate(aiBody(aiForm, aiConfig.data), {
-      onError: () => setAIMsg(""),
-    });
-  }
-  function clearAPIKey() {
-    setAIMsg("");
-    saveAIConfigMut.mutate({ clear_api_key: true }, { onError: () => setAIMsg("") });
-  }
-
-  // AI 连通性测试：复用 aiBody（跳过 env 锁定字段）把当前表单值作为临时覆盖提交，
-  // 不写库、不改变运行时；成功/失败结果以 ok 区分展示。
-  const [aiTest, setAITest] = useState<{ ok: boolean; message: string } | null>(null);
-  const testAIMut = useMutation({
-    mutationFn: (body: AIConfigInput) => testAIConnectivity(body),
-    onSuccess: (res) => setAITest({ ok: res.ok, message: res.message }),
-    onError: (err) => setAITest({ ok: false, message: toApiError(err).message }),
-  });
-  function runAITest() {
-    setAITest(null);
-    testAIMut.mutate(aiBody(aiForm, aiConfig.data));
-  }
 
   const saveSettings = useMutation({
     mutationFn: (body: SystemSettings) => saveSystemSettings(body),
@@ -608,86 +498,16 @@ export function SettingsPage() {
         {featuresError ? <ErrorAlert title="保存失败" message={featuresError} /> : null}
       </section>
 
-      <section className="onboarding-card channel-form" aria-labelledby="settings-ai-title">
-        <h2 id="settings-ai-title">智能值守</h2>
+      <section className="onboarding-card channel-form" aria-labelledby="settings-ai-redirect-title">
+        <h2 id="settings-ai-redirect-title">AI 审查与决策引擎配置</h2>
         <p className="field-hint">
-          可选增强：由大模型自动提炼定期质量报告，并在安全告警中生成潜在影响与处置建议。
-          API Key 安全加密存储；环境变量（<code>REPOSENTINEL_AI_*</code>）优先于界面配置。
+          大模型端点与密钥、AI 审查策略开关、判别式决策引擎（Jev）熔断预算与 PR 审查历史已整合至独立的「AI 审查与配置」模块，原有配置与 API 均完整保留。
         </p>
-        {aiConfig.isError ? <ApiErrorAlert error={aiConfig.error} title="无法加载智能值守配置" /> : null}
-        <label className="check-row">
-          <input type="checkbox" checked={aiForm.enabled} disabled={aiConfig.data?.enabled_locked} onChange={(e) => setAI("enabled", e.target.checked)} />
-          <span>启用智能值守（{aiConfig.data?.api_key_configured ? "API Key 已配置" : "API Key 未配置"}）</span>
-        </label>
-        <div className="form-grid">
-          <label className="field--plain field--wide"><span>API Base URL</span><input size={30} value={aiForm.baseURL} disabled={aiConfig.data?.base_url_locked} onChange={(e) => setAI("baseURL", e.target.value)} placeholder="https://api.openai.com/v1" /></label>
-          <label className="field--plain">
-            <span>模型</span>
-            <input size={16} value={aiForm.model} disabled={aiConfig.data?.model_locked} onChange={(e) => setAI("model", e.target.value)} placeholder="gpt-4o-mini" />
-          </label>
-          <label className="field--plain">
-            <span>请求超时（秒）</span>
-            <NumberField min={1} max={3600} integer value={aiForm.timeoutSec} disabled={aiConfig.data?.timeout_locked} onChange={(v) => setAI("timeoutSec", v)} />
-          </label>
-          <label className="field--plain">
-            <span>重试次数</span>
-            <NumberField min={0} max={5} integer value={aiForm.retries} disabled={aiConfig.data?.retries_locked} onChange={(v) => setAI("retries", v)} />
-          </label>
-          <label className="field--plain">
-            <span>输出 token 上限</span>
-            <NumberField min={100} max={8000} integer value={aiForm.maxTokens} disabled={aiConfig.data?.max_tokens_locked} onChange={(v) => setAI("maxTokens", v)} />
-          </label>
-          <label className="field--plain field--wide">
-            <span>API Key（留空保持不变）</span>
-            <input size={32} type="password" autoComplete="off" value={aiForm.apiKey} disabled={aiConfig.data?.api_key_locked} onChange={(e) => setAI("apiKey", e.target.value)} placeholder={aiConfig.data?.api_key_configured ? "••••••••（已配置）" : "sk-…"} />
-          </label>
-        </div>
-        <label className="check-row">
-          <input type="checkbox" checked={aiForm.digest} disabled={aiConfig.data?.digest_enabled_locked} onChange={(e) => setAI("digest", e.target.checked)} />
-          <span>智能简报（每日/周/月报告）</span>
-        </label>
-        <label className="check-row">
-          <input type="checkbox" checked={aiForm.triage} disabled={aiConfig.data?.triage_enabled_locked} onChange={(e) => setAI("triage", e.target.checked)} />
-          <span>安全告警分诊</span>
-        </label>
-        <label className="check-row">
-          <input type="checkbox" checked={aiForm.releaseSummary} disabled={aiConfig.data?.release_summary_enabled_locked} onChange={(e) => setAI("releaseSummary", e.target.checked)} />
-          <span>Release 更新速览（star 仓库新版本通知附翻译要点）</span>
-        </label>
-        <label className="check-row">
-          <input type="checkbox" checked={aiForm.codeReview} disabled={aiConfig.data?.code_review_enabled_locked} onChange={(e) => setAI("codeReview", e.target.checked)} />
-          <span>PR 智能代码审查与安全审计（拉取 Diff 自动审计安全漏洞、破坏性变更与优化建议）</span>
-        </label>
-        <label className="check-row" style={{ paddingLeft: "1.5rem" }}>
-          <input type="checkbox" checked={aiForm.codeReviewCommentOnPR} disabled={aiConfig.data?.code_review_comment_on_pr_locked || !aiForm.codeReview} onChange={(e) => setAI("codeReviewCommentOnPR", e.target.checked)} />
-          <span>以 Bot 身份直接在 GitHub PR 下发表审查评论（模式 B，需 App 具备 PR 写权限）</span>
-        </label>
-        <label className="check-row">
-          <input type="checkbox" checked={aiForm.failureAnalysis} disabled={aiConfig.data?.failure_analysis_enabled_locked} onChange={(e) => setAI("failureAnalysis", e.target.checked)} />
-          <span>Actions 失败智能诊断（构建失败通知附 AI 归因与排查建议，独立于安全告警分诊开关）</span>
-        </label>
         <div className="channel-form__buttons">
-          <button className="primary-button primary-button--inline" type="button" disabled={saveAIConfigMut.isPending || aiConfig.isLoading || aiConfig.isError} onClick={submitAIConfig}>
-            {saveAIConfigMut.isPending ? "保存中…" : "保存智能值守配置"}
-          </button>
-          <button className="secondary-button" type="button" disabled={testAIMut.isPending || aiConfig.isLoading || aiConfig.isError} onClick={runAITest}>
-            {testAIMut.isPending ? "测试中…" : "🔌 测试连通性"}
-          </button>
-          {!aiConfig.data?.api_key_locked && aiConfig.data?.api_key_configured ? (
-            <button className="quiet-button" type="button" disabled={saveAIConfigMut.isPending || aiConfig.isError} onClick={clearAPIKey}>
-              清除 API Key
-            </button>
-          ) : null}
+          <Link to="/ai" className="primary-button primary-button--inline">
+            前往 AI 审查与配置
+          </Link>
         </div>
-        {aiMsg ? <p className="success-banner mt-2" role="status">{aiMsg}</p> : null}
-        {aiTest ? (
-          aiTest.ok ? (
-            <p className="success-banner mt-2" role="status">{aiTest.message}</p>
-          ) : (
-            <ErrorAlert title="连通性测试失败" message={aiTest.message} />
-          )
-        ) : null}
-        {saveAIConfigMut.isError ? <ApiErrorAlert error={saveAIConfigMut.error} title="保存失败" /> : null}
       </section>
 
       <section className="onboarding-card channel-form" aria-labelledby="settings-password-title">
@@ -713,8 +533,6 @@ export function SettingsPage() {
         {passwordMsg ? <p className="success-banner mt-2" role="status">{passwordMsg}</p> : null}
         {passwordError ? <ErrorAlert title="无法修改密码" message={passwordError} /> : null}
       </section>
-
-      <JevSettingsCard />
 
       <TwoFactorCard />
     </>

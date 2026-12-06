@@ -16,6 +16,7 @@ import {
   Send,
   Settings,
   Shield,
+  Sparkles,
   Workflow,
   X,
 } from "lucide-react";
@@ -54,6 +55,7 @@ export function mobileTitleFor(pathname: string): string {
   if (pathname.startsWith("/security")) return "安全告警";
   if (pathname.startsWith("/github")) return "GitHub App";
   if (pathname.startsWith("/starred-releases")) return "Star Release";
+  if (pathname.startsWith("/ai")) return "AI 审查与配置";
   if (pathname.startsWith("/about")) return "关于";
   if (pathname.startsWith("/settings")) return "设置";
   return "仪表盘";
@@ -280,6 +282,10 @@ export function RootLayout({ session }: RootLayoutProps) {
             </>
           ) : null}
           <span className="app-nav__label">系统</span>
+          <Link to="/ai" activeProps={{ "aria-current": "page" }}>
+            <Sparkles aria-hidden="true" size={17} />
+            <span>AI 审查与配置</span>
+          </Link>
           <Link to="/github" activeProps={{ "aria-current": "page" }}>
             <FolderGit2 aria-hidden="true" size={17} />
             <span>GitHub App</span>
