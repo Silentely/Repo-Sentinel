@@ -34,7 +34,7 @@ const SecurityPage = lazyRouteComponent(() => import("../features/monitor/list-p
 const GitHubPage = lazyRouteComponent(() => import("../features/monitor/github-page"), "GitHubPage");
 const AboutPage = lazyRouteComponent(() => import("../features/monitor/about-page"), "AboutPage");
 const SettingsPage = lazyRouteComponent(() => import("../features/monitor/settings-page"), "SettingsPage");
-const StarredReleasesPage = lazyRouteComponent(() => import("../features/monitor/starred-releases-page"), "StarredReleasesPage");
+const StarredReleasesPage = lazyRouteComponent(() => import("../features/starred-releases/starred-releases-page"), "StarredReleasesPage");
 const WebhookDeliveriesPage = lazyRouteComponent(() => import("../features/monitor/webhook-deliveries-page"), "WebhookDeliveriesPage");
 
 // TMA (Telegram Web Mini App) 独立移动端路由
