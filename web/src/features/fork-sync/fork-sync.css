@@ -670,6 +670,8 @@
   color: var(--danger-fg);
   background: var(--danger-bg);
   padding: .45rem .6rem;
+  border-radius: var(--radius-control);
+  font-size: .84rem;
   overflow-wrap: anywhere;
 }
 
@@ -815,12 +817,24 @@
   }
 
   .fork-row-actions {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: flex-start;
+  }
+
+  .fork-action-group {
+    flex-wrap: wrap;
   }
 
   .fork-row-actions button {
-    border: 1px solid var(--border-subtle);
-    min-height: 38px;
+    min-height: 36px !important;
+  }
+
+  .fork-policy-grid,
+  .fork-mapping-pair {
+    grid-template-columns: 1fr;
+  }
+
+  .fork-mapping-arrow {
+    display: none;
   }
 }
 

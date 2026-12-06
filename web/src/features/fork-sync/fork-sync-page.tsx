@@ -96,7 +96,7 @@ export function ForkSyncPage() {
         </div>
         <div className="fork-toolbar">
           <button type="button" className="secondary-button" disabled={busy} onClick={() => perform("check")}><ScanSearch aria-hidden="true" size={16} /> 检查全部</button>
-          <button type="button" className="quiet-button" disabled={busy} onClick={() => perform("dry_run")}><Play aria-hidden="true" size={16} /> 预演全部</button>
+          <button type="button" className="secondary-button" disabled={busy} onClick={() => perform("dry_run")}><Play aria-hidden="true" size={16} /> 预演全部</button>
           <button type="button" className="primary-button" disabled={busy} onClick={() => perform("sync")}><RefreshCw aria-hidden="true" size={16} /> 同步已启用仓库</button>
         </div>
       </section>

@@ -63,7 +63,7 @@ export function Settings({ initial }: { initial: ForkSettings }) {
             {installation.avatar_url && <img src={installation.avatar_url} alt="" loading="lazy" />}
             <div><strong>{installation.account_login || "（未知账号）"}</strong><span className="fork-muted">{installation.account_type || "Account"} · Installation {installation.installation_id}</span></div>
             <span className="fork-muted">{installation.authorization_status === "suspended" ? "已挂起" : installation.authorized ? "已授权" : "未授权"} · Fork {installation.discovered_forks}</span>
-            <span className="fork-scope-state">{installation.fork_sync_enabled ? "上游同步已启用" : "上游同步已停用"}</span>
+            <span className="fork-status" data-tone={installation.fork_sync_enabled ? "success" : undefined}>{installation.fork_sync_enabled ? "上游同步已启用" : "上游同步已停用"}</span>
           </div>
         ))}
         {installations.data?.items.length === 0 && <p className="fork-muted">尚未发现 GitHub App Installation。</p>}
