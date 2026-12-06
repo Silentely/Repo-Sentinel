@@ -687,3 +687,275 @@ func testForkBatchScopeChange(t *testing.T, event, payload, want string, binding
 		})
 	}
 }
+
+type rebindConflictStore struct {
+	store.Store
+	repoID int64
+}
+
+func (s rebindConflictStore) ForkSyncBranchMappings() store.ForkSyncBranchMappingStore {
+	return rebindConflictMappings{s.Store.ForkSyncBranchMappings(), s.Store.Installations(), s.repoID}
+}
+
+type rebindConflictMappings struct {
+	store.ForkSyncBranchMappingStore
+	installations store.InstallationStore
+	repoID        int64
+}
+
+func (s rebindConflictMappings) RebindDiscovered(ctx context.Context, repoID, installationID int64, observed store.ForkSyncObservation) error {
+	if repoID == s.repoID {
+		if err := s.installations.SetModuleScope(ctx, installationID, false, false); err != nil {
+			return err
+		}
+	}
+	return s.ForkSyncBranchMappingStore.RebindDiscovered(ctx, repoID, installationID, observed)
+}
+
+func TestDiscoveryRebindsBranchMappingsOnlyForSameAccount(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		accountID int64
+		listed    bool
+		rebind    bool
+		conflict  bool
+		disabled  bool
+	}{
+		{"reinstall and rename", 101, true, true, false, false},
+		{"repository transferred", 102, true, false, false, false},
+		{"repository outside grant", 101, false, false, false, false},
+		{"one rebind conflict leaves another account runnable", 101, true, false, true, false},
+		{"rebind conflict with every mapping disabled", 101, true, false, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			data, err := store.Open(ctx, config.DatabaseConfig{Driver: "sqlite", URL: "file:" + filepath.Join(t.TempDir(), "fork.db")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer data.Close()
+			if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{
+				InstallationID: 1, AccountID: 101, AccountType: "Organization", AccountLogin: "before",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := data.ForkSyncStates().Upsert(ctx, store.ForkSyncState{GitHubRepoID: 2, InstallationID: 1}); err != nil {
+				t.Fatal(err)
+			}
+			mappings := data.ForkSyncBranchMappings()
+			if err := mappings.Replace(ctx, 2, 1, []store.ForkSyncBranchMapping{
+				{SourceBranch: "dev", TargetBranch: "upstream-dev", Strategy: string(Direct), Enabled: !tc.disabled},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			old, err := mappings.Snapshot(ctx, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := old.Mappings[0]
+			finished := time.Now().UTC().Truncate(time.Second)
+			if err := mappings.SaveResult(ctx, m, store.ForkSyncRunItem{
+				GitHubRepoID: 2, MappingID: m.ID, MappingVersion: m.ConfigVersion, SourceBranch: m.SourceBranch,
+				TargetBranch: m.TargetBranch, Status: "pending_pr", PRNumber: 42, FinishedAt: &finished,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := data.Installations().Uninstall(ctx, 1); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{
+				InstallationID: 3, AccountID: tc.accountID, AccountType: "Organization", AccountLogin: "after",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := data.Installations().SetModuleScope(ctx, 3, false, true); err != nil {
+				t.Fatal(err)
+			}
+			inst, err := data.Installations().GetByInstallationID(ctx, 3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{
+				InstallationID: 4, AccountID: 104, AccountType: "User",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			key, err := rsa.GenerateKey(rand.Reader, 2048)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/app/installations/3/access_tokens":
+					fmt.Fprint(w, `{"token":"fixture","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":"read"}}`)
+				case "/app/installations/4/access_tokens":
+					fmt.Fprint(w, `{"token":"personal","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":"read"}}`)
+				case "/installation/repositories":
+					if r.Header.Get("Authorization") == "Bearer personal" {
+						fmt.Fprint(w, `{"repositories":[{"id":6,"full_name":"personal/repo","fork":true}]}`)
+					} else if tc.listed {
+						fmt.Fprint(w, `{"repositories":[{"id":2,"full_name":"after/repo","fork":true}]}`)
+					} else {
+						fmt.Fprint(w, `{"repositories":[]}`)
+					}
+				case "/repos/after/repo":
+					fmt.Fprint(w, `{"id":2,"full_name":"after/repo","fork":true,"default_branch":"main","parent":{"id":5,"full_name":"parent/repo","default_branch":"main"}}`)
+				case "/repos/personal/repo":
+					fmt.Fprint(w, `{"id":6,"full_name":"personal/repo","fork":true,"default_branch":"main","parent":{"id":5,"full_name":"parent/repo","default_branch":"main"}}`)
+				case "/repos/after/repo/pulls/43":
+					fmt.Fprint(w, `{"number":43,"state":"open"}`)
+				case "/repos/after/repo/pulls/44":
+					fmt.Fprint(w, `{"number":44,"state":"closed"}`)
+				case "/repos/after/repo/branches/upstream-dev", "/repos/parent/repo/branches/dev",
+					"/repos/personal/repo/branches/main", "/repos/parent/repo/branches/main":
+					fmt.Fprintf(w, `{"commit":{"sha":%q},"protected":false}`, strings.Repeat("a", 40))
+				default:
+					t.Errorf("unexpected GitHub request: %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer mock.Close()
+			service := &Service{Store: data, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), GitHub: &githubx.AppClient{
+				AppID: 42, PrivateKeyPEM: string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})),
+				HTTP: mock.Client(), BaseURL: mock.URL,
+			}}
+			if tc.conflict {
+				service.Store = rebindConflictStore{data, 2}
+				request := RunRequest{Mode: "dry_run", RepositoryIDs: []int64{2, 6}}
+				if tc.disabled {
+					request.Targets = []RunTarget{{RepositoryID: 2, MappingID: m.ID}, {RepositoryID: 6}}
+				}
+				config, err := json.Marshal(request)
+				if err != nil {
+					t.Fatal(err)
+				}
+				run, err := data.ForkSyncRuns().Enqueue(ctx, store.ForkSyncRun{
+					Trigger: "manual", Mode: request.Mode, Config: config,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := service.Tick(ctx); err != nil {
+					t.Fatal(err)
+				}
+				items, _, err := data.ForkSyncRuns().ListItems(ctx, run.ID, store.ListFilter{})
+				byRepo := make(map[int64]store.ForkSyncRunItem, len(items))
+				for _, item := range items {
+					byRepo[item.GitHubRepoID] = item
+				}
+				wantMappingID := m.ID
+				if tc.disabled {
+					wantMappingID = ""
+				}
+				if err != nil || len(items) != 2 || byRepo[2].Status != "skipped" ||
+					byRepo[2].ErrorCode != "branch_mapping_rebind_conflict" || byRepo[2].Attempts != 0 ||
+					byRepo[2].MappingID != wantMappingID || byRepo[6].Status != "already_current" {
+					t.Fatalf("rebind conflict interrupted the batch or lost its reason: %+v (%v)", items, err)
+				}
+				return
+			}
+			work, _, err := service.collect(ctx, []store.GitHubInstallation{inst}, nil, DefaultSettings(), false, "check")
+			if err != nil {
+				t.Fatal(err)
+			}
+			current, err := mappings.Snapshot(ctx, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := current.Mappings[0]
+			if !tc.rebind {
+				if len(work) != 0 || got.InstallationID != 1 || current.Revision != old.Revision {
+					t.Fatalf("unrelated grant inherited mapping: work=%+v snapshot=%+v", work, current)
+				}
+				return
+			}
+			if len(work) != 1 || work[0].policy.Strategy != Direct || work[0].item.TargetBranch != "upstream-dev" ||
+				work[0].item.MappingVersion != got.ConfigVersion || got.InstallationID != 3 || got.ID != m.ID ||
+				got.ConfigVersion == m.ConfigVersion || current.Revision == old.Revision || got.LastResult == nil ||
+				got.LastResult.PRNumber != 42 || got.LastResult.MappingVersion != m.ConfigVersion {
+				t.Fatalf("mapping or its history did not survive reinstall: work=%+v snapshot=%+v", work, current)
+			}
+			// A result from a request already sent by the old worker still
+			// belongs to its old run, but cannot replace the active PR link.
+			if err := mappings.SaveResult(ctx, m, *got.LastResult); err != nil {
+				t.Fatal(err)
+			}
+			prs, err := mappings.PullRequests(ctx, 2)
+			if err != nil || !prs[42].Open || prs[42].InstallationID != 3 || prs[42].MappingID != m.ID {
+				t.Fatalf("open PR association lost: %+v (%v)", prs, err)
+			}
+			late := store.ForkSyncPullRequest{
+				Number: 43, InstallationID: 1, MappingID: m.ID, SourceBranch: m.SourceBranch,
+				TargetBranch: m.TargetBranch, Open: true, ObservedAt: finished,
+			}
+			if err := mappings.SaveConfirmedPullRequest(ctx, 2, late); err != nil {
+				t.Fatal(err)
+			}
+			prs, err = mappings.PullRequests(ctx, 2)
+			if pr := prs[43]; err != nil || !pr.Open || pr.Orphaned || pr.InstallationID != 3 ||
+				pr.MappingID != m.ID || pr.SourceBranch != m.SourceBranch || pr.TargetBranch != m.TargetBranch {
+				t.Errorf("first late PR result lost its mapping: %+v (%v)", pr, err)
+			}
+			closed := late
+			closed.Number, closed.Open, closed.ObservedAt = 46, false, finished.Add(time.Second)
+			if err := mappings.SavePullRequest(ctx, 2, closed, false); err != nil {
+				t.Fatal(err)
+			}
+			delayedOpen := late
+			delayedOpen.Number = closed.Number
+			if err := mappings.SaveConfirmedPullRequest(ctx, 2, delayedOpen); err != nil {
+				t.Fatal(err)
+			}
+			prs, err = mappings.PullRequests(ctx, 2)
+			if pr := prs[closed.Number]; err != nil || pr.Open || pr.InstallationID != 3 ||
+				pr.MappingID != m.ID || !pr.ObservedAt.Equal(closed.ObservedAt) {
+				t.Fatalf("late open replaced the newer closed observation during rebind: %+v (%v)", pr, err)
+			}
+
+			legacy := late
+			legacy.Number = 44
+			if err := mappings.SavePullRequest(ctx, 2, legacy, false); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{
+				InstallationID: 7, AccountID: 107, AccountType: "Organization",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := data.Installations().Uninstall(ctx, 7); err != nil {
+				t.Fatal(err)
+			}
+			foreign := legacy
+			foreign.Number, foreign.InstallationID = 45, 7
+			if err := mappings.SavePullRequest(ctx, 2, foreign, false); err != nil {
+				t.Fatal(err)
+			}
+			item := work[0].item
+			item.PRNumber = 42 // This is the one already inspected by the sync attempt.
+			if err := service.reconcileTrackedPullRequests(ctx, work[0], branchPair{m.SourceBranch, m.TargetBranch}, item); err != nil {
+				t.Fatal(err)
+			}
+			prs, err = mappings.PullRequests(ctx, 2)
+			if pr := prs[44]; err != nil || pr.Open || pr.InstallationID != 3 || pr.MappingID != m.ID || prs[45].InstallationID != foreign.InstallationID || !prs[45].Open {
+				t.Fatalf("legacy PR was not reconciled or a foreign account was changed: pr=%+v foreign=%+v (%v)", pr, prs[45], err)
+			}
+
+			run, err := data.ForkSyncRuns().Enqueue(ctx, store.ForkSyncRun{
+				Trigger: "manual", Mode: "dry_run", Config: json.RawMessage(`{"repository_ids":[2]}`),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := service.Tick(ctx); err != nil {
+				t.Fatal(err)
+			}
+			items, _, err := data.ForkSyncRuns().ListItems(ctx, run.ID, store.ListFilter{})
+			if err != nil || len(items) != 1 || items[0].MappingID != m.ID ||
+				items[0].MappingVersion != got.ConfigVersion || items[0].Status != "already_current" ||
+				items[0].SourceBranch != "dev" || items[0].TargetBranch != "upstream-dev" {
+				t.Fatalf("restored mapping was not executed: %+v (%v)", items, err)
+			}
+
+		})
+	}
+}

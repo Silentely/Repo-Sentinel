@@ -48,7 +48,7 @@ func (s *Service) reconcileTrackedPullRequests(ctx context.Context, task candida
 		return err
 	}
 	for _, pr := range prs {
-		if !pr.Open || pr.Number == item.PRNumber || pr.InstallationID != task.install.InstallationID || pr.MappingID != task.mapping.ID ||
+		if !pr.Open || pr.Number == item.PRNumber || pr.MappingID != task.mapping.ID ||
 			pr.SourceBranch != branches.Source || pr.TargetBranch != branches.Target {
 			continue
 		}
@@ -57,6 +57,19 @@ func (s *Service) reconcileTrackedPullRequests(ctx context.Context, task candida
 		}
 		if err := checkRepositoryPolicy(ctx, s.Store.Settings(), item.GitHubRepoID); err != nil {
 			return err
+		}
+		if pr.InstallationID != task.install.InstallationID {
+			if task.mapping.ID == "" {
+				continue
+			}
+			var matched bool
+			pr, matched, err = mappings.RebindTrackedPullRequest(ctx, task.mapping, pr.Number)
+			if err != nil {
+				return err
+			}
+			if !matched {
+				continue
+			}
 		}
 		observed := time.Now().UTC().Truncate(time.Second)
 		live, err := s.GitHub.GetForkSyncPullRequest(ctx, task.token, item.Repository, pr.Number)

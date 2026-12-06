@@ -1575,3 +1575,51 @@ func TestTMA_E2E_FullLifecycle(t *testing.T) {
 		}
 	}
 }
+
+func TestTMAHistoricalEventRequiresMonitorScope(t *testing.T) {
+	ctx := t.Context()
+	fixture, initData := setupTMAE2EFixture(t, true, TelegramUser{ID: 71823}, nil, nil)
+	org, err := fixture.store.Installations().Upsert(ctx, store.GitHubInstallation{
+		InstallationID: 71823, AccountID: 71824, AccountType: "Organization",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.store.Installations().SetModuleScope(ctx, org.InstallationID, true, true); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
+		Type: store.RepositoryTypeInstallation, InstallationID: &org.ID,
+		FullName: "org/repo", Owner: "org", Name: "repo", MonitorEnabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	number := int64(42)
+	event, err := fixture.store.Events().Create(ctx, store.Event{
+		RepositoryID: &repo.ID, SubjectNumber: &number, WorkflowRunID: &number,
+		Kind: "pull_request", DedupeFingerprint: "scope-history", OccurredAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(suffix string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/tma/events/"+event.ID+suffix, nil)
+		req.Header.Set("X-Telegram-Init-Data", initData)
+		req.Header.Set("Origin", "https://reposentinel.example")
+		rec := httptest.NewRecorder()
+		fixture.handler.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := get(""); rec.Code != http.StatusOK {
+		t.Fatalf("enabled scope: %d %s", rec.Code, rec.Body)
+	}
+	if err := fixture.store.Installations().SetModuleScope(ctx, org.InstallationID, false, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"", "/diff", "/logs"} {
+		if rec := get(suffix); rec.Code != http.StatusForbidden {
+			t.Errorf("%q: got %d %s, want 403", suffix, rec.Code, rec.Body)
+		}
+	}
+}

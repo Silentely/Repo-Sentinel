@@ -6,6 +6,9 @@ import (
 	"errors"
 	"strconv"
 	"time"
+
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncbranchmapping"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/githubinstallation"
 )
 
 // ForkSyncPullRequest records PR lifecycle separately from the most recent
@@ -54,11 +57,13 @@ func (s *forkSyncBranchMappingStore) SavePullRequest(ctx context.Context, repoID
 	if err != nil {
 		return err
 	}
-	if current, exists := prs[pr.Number]; exists && current.InstallationID == pr.InstallationID {
-		if pr.ObservedAt.Before(current.ObservedAt) ||
-			(!current.Open && pr.Open && pr.ObservedAt.Equal(current.ObservedAt) && !lifecycleOnly) {
-			pr.Open, pr.ObservedAt = current.Open, current.ObservedAt
-		}
+	current, exists := prs[pr.Number]
+	// PR numbers and lifecycle observations belong to the repository across installations.
+	if exists && (pr.ObservedAt.Before(current.ObservedAt) ||
+		(!current.Open && pr.Open && pr.ObservedAt.Equal(current.ObservedAt) && !lifecycleOnly)) {
+		pr.Open, pr.ObservedAt = current.Open, current.ObservedAt
+	}
+	if exists && current.InstallationID == pr.InstallationID {
 		if current.Orphaned && pr.SourceBranch == current.SourceBranch && pr.TargetBranch == current.TargetBranch {
 			pr.Orphaned, pr.MappingID = true, ""
 		}
@@ -68,11 +73,25 @@ func (s *forkSyncBranchMappingStore) SavePullRequest(ctx context.Context, repoID
 		}
 	} else if lifecycleOnly && (exists || pr.Open) {
 		return nil
+	} else if exists {
+		// A late result from a previous grant must preserve the PR already
+		// tracked by the repository's current installation.
+		state, err := s.store.ForkSyncStates().Get(ctx, repoID)
+		if err != nil {
+			return err
+		}
+		if state.InstallationID == current.InstallationID {
+			return nil
+		}
 	}
 	if prs == nil {
 		prs = make(map[int]ForkSyncPullRequest)
 	}
 	prs[pr.Number] = pr
+	return s.savePullRequests(ctx, repoID, prs)
+}
+
+func (s *forkSyncBranchMappingStore) savePullRequests(ctx context.Context, repoID int64, prs map[int]ForkSyncPullRequest) error {
 	raw, err := json.Marshal(prs)
 	if err != nil {
 		return err
@@ -99,17 +118,101 @@ func (s *forkSyncBranchMappingStore) SaveConfirmedPullRequest(ctx context.Contex
 		}
 		pr.Orphaned = true
 		for _, row := range rows {
-			if row.ID == pr.MappingID && row.InstallationID == pr.InstallationID &&
-				row.SourceBranch == pr.SourceBranch && row.TargetBranch == pr.TargetBranch {
-				pr.Orphaned = false
-				break
+			if !pullRequestMatchesMapping(pr, row) {
+				continue
 			}
+			canRebind, err := s.canRebindMappingPullRequest(ctx, row, pr)
+			if err != nil {
+				return err
+			}
+			if canRebind {
+				pr.InstallationID, pr.Orphaned = row.InstallationID, false
+			}
+			break
 		}
 		if pr.Orphaned {
 			pr.MappingID = ""
 		}
 	}
 	return s.SavePullRequest(ctx, repoID, pr, false)
+}
+
+func pullRequestMatchesMapping(pr ForkSyncPullRequest, mapping ForkSyncBranchMapping) bool {
+	return mapping.ID != "" && pr.MappingID == mapping.ID &&
+		pr.SourceBranch == mapping.SourceBranch && pr.TargetBranch == mapping.TargetBranch
+}
+
+// canRebindMappingPullRequest runs with the repository lock held and the
+// current mapping already verified. A previous grant must belong to the same
+// stable GitHub account as the repository's current authorization.
+func (s *forkSyncBranchMappingStore) canRebindMappingPullRequest(ctx context.Context, mapping ForkSyncBranchMapping, pr ForkSyncPullRequest) (bool, error) {
+	if pr.InstallationID == mapping.InstallationID {
+		return true, nil
+	}
+	state, err := s.store.ForkSyncStates().Get(ctx, mapping.GitHubRepoID)
+	if err != nil || state.InstallationID != mapping.InstallationID || !state.Authorized {
+		return false, err
+	}
+	active, err := s.store.Installations().GetByInstallationID(ctx, mapping.InstallationID)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	if err != nil || active.AccountID <= 0 || active.Suspended == "true" {
+		return false, err
+	}
+	matched, err := s.store.client.GitHubInstallation.Query().Where(
+		githubinstallation.InstallationIDEQ(pr.InstallationID), githubinstallation.RevokedEQ(true),
+		githubinstallation.AccountIDEQ(active.AccountID),
+	).Exist(ctx)
+	return matched, mapStoreError(err)
+}
+
+// RebindTrackedPullRequest restores an existing PR's association before lifecycle
+// reconciliation, preserving the last observation and any concurrent close.
+func (s *forkSyncBranchMappingStore) RebindTrackedPullRequest(ctx context.Context, mapping ForkSyncBranchMapping, number int) (ForkSyncPullRequest, bool, error) {
+	if !s.store.inTx {
+		var pr ForkSyncPullRequest
+		var ok bool
+		err := s.store.WithTx(ctx, func(tx Store) error {
+			var err error
+			pr, ok, err = tx.ForkSyncBranchMappings().RebindTrackedPullRequest(ctx, mapping, number)
+			return err
+		})
+		return pr, ok, err
+	}
+	repoID := mapping.GitHubRepoID
+	if err := s.lockRepository(ctx, repoID); err != nil {
+		return ForkSyncPullRequest{}, false, err
+	}
+	prs, err := s.PullRequests(ctx, repoID)
+	if err != nil {
+		return ForkSyncPullRequest{}, false, err
+	}
+	pr, ok := prs[number]
+	if !ok || !pr.Open || pr.Orphaned || !pullRequestMatchesMapping(pr, mapping) {
+		return ForkSyncPullRequest{}, false, nil
+	}
+	current, err := s.store.client.ForkSyncBranchMapping.Query().Where(
+		forksyncbranchmapping.IDEQ(mapping.ID), forksyncbranchmapping.GithubRepoIDEQ(repoID),
+		forksyncbranchmapping.InstallationIDEQ(mapping.InstallationID), forksyncbranchmapping.ConfigVersionEQ(mapping.ConfigVersion),
+		forksyncbranchmapping.SourceBranchEQ(pr.SourceBranch), forksyncbranchmapping.TargetBranchEQ(pr.TargetBranch),
+		forksyncbranchmapping.EnabledEQ(true),
+	).Exist(ctx)
+	if err != nil || !current {
+		return ForkSyncPullRequest{}, false, mapStoreError(err)
+	}
+	canRebind, err := s.canRebindMappingPullRequest(ctx, mapping, pr)
+	if err != nil || !canRebind {
+		return ForkSyncPullRequest{}, false, err
+	}
+	if pr.InstallationID != mapping.InstallationID {
+		pr.InstallationID = mapping.InstallationID
+		prs[number] = pr
+		if err := s.savePullRequests(ctx, repoID, prs); err != nil {
+			return ForkSyncPullRequest{}, false, err
+		}
+	}
+	return pr, true, nil
 }
 
 func (s *forkSyncBranchMappingStore) recordMappingPullRequest(ctx context.Context, mapping ForkSyncBranchMapping, item ForkSyncRunItem) error {

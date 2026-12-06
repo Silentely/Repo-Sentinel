@@ -18,7 +18,13 @@ func RepositoryInMonitorScope(ctx context.Context, installations InstallationSto
 	if repo.InstallationID == nil || strings.TrimSpace(*repo.InstallationID) == "" {
 		return repo.Type != RepositoryTypeInstallation
 	}
-	raw := strings.TrimSpace(*repo.InstallationID)
+	_, err := ResolveMonitorInstallation(ctx, installations, *repo.InstallationID)
+	return err == nil
+}
+
+// ResolveMonitorInstallation resolves a current, monitoring-enabled installation binding.
+func ResolveMonitorInstallation(ctx context.Context, installations InstallationStore, binding string) (GitHubInstallation, error) {
+	raw := strings.TrimSpace(binding)
 	var installation GitHubInstallation
 	var err error
 	if id, parseErr := strconv.ParseInt(raw, 10, 64); parseErr == nil {
@@ -26,7 +32,13 @@ func RepositoryInMonitorScope(ctx context.Context, installations InstallationSto
 	} else {
 		installation, err = installations.Get(ctx, raw)
 	}
-	return err == nil && installation.AllowsMonitor()
+	if err != nil {
+		return GitHubInstallation{}, err
+	}
+	if !installation.AllowsMonitor() {
+		return GitHubInstallation{}, ErrNotFound
+	}
+	return installation, nil
 }
 
 // --- installations ---

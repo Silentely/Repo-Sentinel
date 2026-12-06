@@ -13,7 +13,9 @@ import (
 )
 
 func (s *Service) branchCandidates(ctx context.Context, task candidate, scheduled bool) ([]candidate, error) {
-	mappings, err := s.Store.ForkSyncBranchMappings().List(ctx, task.item.GitHubRepoID)
+	mappingStore := s.Store.ForkSyncBranchMappings()
+	repoID := task.item.GitHubRepoID
+	mappings, err := mappingStore.List(ctx, repoID)
 	if err != nil {
 		return nil, err
 	}
@@ -24,14 +26,34 @@ func (s *Service) branchCandidates(ctx context.Context, task candidate, schedule
 		}
 		return []candidate{task}, nil
 	}
-	if !ValidBranchMappings(mappings) {
+	if task.discoveryErr == nil && task.inventory.ID == repoID && task.install.AccountID > 0 && !task.observation.StateUpdatedAt.IsZero() {
+		for _, mapping := range mappings {
+			if mapping.InstallationID == task.install.InstallationID {
+				continue
+			}
+			if err := mappingStore.RebindDiscovered(ctx, repoID, task.install.InstallationID, task.observation); err != nil {
+				if !errors.Is(err, store.ErrConflict) {
+					return nil, err
+				}
+				task.discoveryErr = errBranchRebindConflict
+				break
+			}
+			mappings, err = mappingStore.List(ctx, repoID)
+			if err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
+	rebindConflict := errors.Is(task.discoveryErr, errBranchRebindConflict)
+	if !rebindConflict && !ValidBranchMappings(mappings) {
 		// Never execute malformed persisted mappings, even if the database was
 		// modified without using the configuration API.
 		task.discoveryErr = errBranchPolicyChanged
 	}
 	work := make([]candidate, 0, len(mappings))
 	for _, mapping := range mappings {
-		if !mapping.Enabled || mapping.InstallationID != task.install.InstallationID {
+		if !mapping.Enabled || (!rebindConflict && mapping.InstallationID != task.install.InstallationID) {
 			continue
 		}
 		mapped := task
@@ -46,6 +68,10 @@ func (s *Service) branchCandidates(ctx context.Context, task candidate, schedule
 			continue
 		}
 		work = append(work, mapped)
+	}
+	if rebindConflict && len(work) == 0 {
+		// A repository-level item records the conflict even when every mapping is paused.
+		return []candidate{task}, nil
 	}
 	return work, nil
 }
@@ -83,6 +109,7 @@ func SchedulingPeriod(ctx context.Context, data store.Store, config Settings) (t
 	return time.Duration(min(period, config.PeriodMinutes)) * time.Minute, nil
 }
 
+var errBranchRebindConflict = errors.New("Fork Sync branch mapping rebind conflicted with a change to authorization or repository state")
 var errBranchPolicyChanged = errors.New("Fork Sync branch mapping changed")
 var errBranchWriteBusy = errors.New("Fork Sync target branch is being written by another task")
 

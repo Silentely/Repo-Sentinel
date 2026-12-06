@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"entgo.io/ent/dialect"
@@ -12,6 +13,7 @@ import (
 	entclient "github.com/Silentely/Repo-Sentinel/internal/store/ent"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncbranchmapping"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncstate"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/githubinstallation"
 )
 
 type ForkSyncBranchMapping struct {
@@ -35,9 +37,11 @@ type ForkSyncBranchMappingStore interface {
 	List(context.Context, int64) ([]ForkSyncBranchMapping, error)
 	MinimumPeriod(context.Context, []int64) (int, error)
 	Replace(context.Context, int64, int64, []ForkSyncBranchMapping, ...string) error
+	RebindDiscovered(context.Context, int64, int64, ForkSyncObservation) error
 	Snapshot(context.Context, int64) (ForkSyncMappingSnapshot, error)
 	SaveResult(context.Context, ForkSyncBranchMapping, ForkSyncRunItem) error
 	PullRequests(context.Context, int64) (map[int]ForkSyncPullRequest, error)
+	RebindTrackedPullRequest(context.Context, ForkSyncBranchMapping, int) (ForkSyncPullRequest, bool, error)
 	SavePullRequest(context.Context, int64, ForkSyncPullRequest, bool) error
 	SaveConfirmedPullRequest(context.Context, int64, ForkSyncPullRequest) error
 }
@@ -256,12 +260,104 @@ func (s *forkSyncBranchMappingStore) Replace(ctx context.Context, repoID, instal
 		}
 	}
 	// Persist the revision even when the replacement leaves no mapping rows.
+	return s.advanceRevision(ctx, repoID)
+}
+
+func (s *forkSyncBranchMappingStore) advanceRevision(ctx context.Context, repoID int64) error {
 	revision, err := json.Marshal(newID())
 	if err != nil {
 		return err
 	}
 	_, err = s.store.Settings().Upsert(ctx, SystemSetting{Key: mappingRevisionKey(repoID), ValueJSON: revision, UpdatedBy: "fork_sync"})
 	return err
+}
+
+// RebindDiscovered moves mappings and their tracked PRs after discovery verifies
+// the repository is granted to this installation. Historical run items retain
+// the original configuration version.
+func (s *forkSyncBranchMappingStore) RebindDiscovered(ctx context.Context, repoID, installationID int64, observed ForkSyncObservation) error {
+	if !s.store.inTx {
+		return s.store.WithTx(ctx, func(tx Store) error {
+			return tx.ForkSyncBranchMappings().RebindDiscovered(ctx, repoID, installationID, observed)
+		})
+	}
+	client := s.store.client
+	// Match the lock order used by installation revocation and state observations.
+	query := client.GitHubInstallation.Query().Where(githubinstallation.InstallationIDEQ(installationID))
+	if s.store.driver.Dialect() == dialect.Postgres {
+		query.Where(func(selector *entsql.Selector) { selector.ForUpdate() })
+	}
+	active, err := query.Only(ctx)
+	if entclient.IsNotFound(err) {
+		return ErrConflict
+	}
+	if err != nil {
+		return mapStoreError(err)
+	}
+	if !installationFromEntity(active).AllowsForkSync() || !active.UpdatedAt.Equal(observed.InstallationUpdatedAt) {
+		return ErrConflict
+	}
+	if active.AccountID <= 0 {
+		return nil
+	}
+	if err := s.lockRepository(ctx, repoID); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return ErrConflict
+		}
+		return err
+	}
+	state, err := s.store.ForkSyncStates().Get(ctx, repoID)
+	if err != nil {
+		return err
+	}
+	if !state.Authorized || state.InstallationID != installationID || !state.UpdatedAt.Equal(observed.StateUpdatedAt) {
+		return ErrConflict
+	}
+
+	var prior []int64
+	err = client.GitHubInstallation.Query().Where(
+		githubinstallation.AccountIDEQ(active.AccountID),
+		githubinstallation.InstallationIDNEQ(installationID),
+		githubinstallation.RevokedEQ(true),
+	).Select(githubinstallation.FieldInstallationID).Scan(ctx, &prior)
+	if err != nil || len(prior) == 0 {
+		return mapStoreError(err)
+	}
+	rows, err := client.ForkSyncBranchMapping.Query().Where(forksyncbranchmapping.GithubRepoIDEQ(repoID),
+		forksyncbranchmapping.InstallationIDIn(prior...)).All(ctx)
+	if err != nil {
+		return mapStoreError(err)
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	now := time.Now().UTC()
+	rebound := make(map[string]*entclient.ForkSyncBranchMapping, len(rows))
+	for _, row := range rows {
+		if err := row.Update().SetInstallationID(installationID).SetConfigVersion(newID()).SetUpdatedAt(now).Exec(ctx); err != nil {
+			return mapStoreError(err)
+		}
+		rebound[row.ID] = row
+	}
+	prs, err := s.PullRequests(ctx, repoID)
+	if err != nil {
+		return err
+	}
+	changed := false
+	for number, pr := range prs {
+		if previous := rebound[pr.MappingID]; previous != nil && slices.Contains(prior, pr.InstallationID) &&
+			previous.SourceBranch == pr.SourceBranch && previous.TargetBranch == pr.TargetBranch && !pr.Orphaned {
+			pr.InstallationID = installationID
+			prs[number] = pr
+			changed = true
+		}
+	}
+	if changed {
+		if err := s.savePullRequests(ctx, repoID, prs); err != nil {
+			return err
+		}
+	}
+	return s.advanceRevision(ctx, repoID)
 }
 
 func (s *forkSyncBranchMappingStore) SaveResult(ctx context.Context, mapping ForkSyncBranchMapping, item ForkSyncRunItem) error {

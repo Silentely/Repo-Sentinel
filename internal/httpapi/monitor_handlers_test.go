@@ -1338,6 +1338,7 @@ func TestTriggerWorkItemAITriage(t *testing.T) {
 
 	repo, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
 		ID: "repo-triage-test", Type: store.RepositoryTypeInstallation, SyncStatus: store.SyncStatusActive,
+		InstallationID: seedHTTPInstallation(t, fixture.store), MonitorEnabled: true,
 		Owner: "owner", Name: "repo", FullName: "owner/repo",
 	})
 	if err != nil {
@@ -1499,5 +1500,99 @@ func TestListWorkItemsFiltersByAuthorAndIsBot(t *testing.T) {
 	}
 	if bobBotPage.Total != 0 || len(bobBotPage.Items) != 0 {
 		t.Fatalf("expected 0 items, got total=%d items=%+v", bobBotPage.Total, bobBotPage.Items)
+	}
+}
+
+func TestManualIssueTriageRespectsMonitorCleanup(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	aiStarted, aiRelease := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			close(aiStarted)
+		}
+		select {
+		case <-aiRelease:
+		case <-ctx.Done():
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"category\":\"Bug Report\",\"priority\":\"P1 High\",\"summary\":\"Issue summary\",\"suggested_reply\":\"Please provide logs\",\"confidence\":4}"}}]}`))
+	}))
+	defer stub.Close()
+	defer cancel()
+	client := &ai.Client{Enabled: true, BaseURL: stub.URL, Model: "mock-model", APIKey: "mock-key", TriageEnabled: true}
+	fixture := newHTTPTestFixture(t, httpTestOptions{aiClient: client})
+	org, err := fixture.store.Installations().Upsert(ctx, store.GitHubInstallation{
+		InstallationID: 2001, AccountID: 2002, AccountType: "Organization",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.store.Installations().SetModuleScope(ctx, org.InstallationID, true, true); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := fixture.store.Repositories().Upsert(ctx, store.Repository{
+		Type: store.RepositoryTypeInstallation, InstallationID: &org.ID, FullName: "org/repo",
+		Owner: "org", Name: "repo", MonitorEnabled: true, SyncStatus: store.SyncStatusActive,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, _, err := fixture.store.WorkItems().UpsertIfNewer(ctx, store.WorkItem{
+		RepositoryID: repo.ID, Kind: store.WorkItemKindIssue, Number: 1,
+		Title: "queued issue", State: "open", SourceUpdatedAt: time.Now(),
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fixture.bootstrapAdmin(t)
+	cookies := fixture.login(t, httpTestPassword)
+	csrf := cookieByName(t, cookies, CSRFCookieName)
+
+	s := &server{dependencies: Dependencies{Store: fixture.store, AI: client, Background: ctx}}
+	result := make(chan error, 1)
+	started := time.Now().UTC()
+	go func() { result <- s.runWorkItemAITriage(item, repo, started) }()
+	select {
+	case <-aiStarted:
+	case err := <-result:
+		t.Fatalf("triage ended before calling AI: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
+	if err := fixture.store.Installations().SetModuleScope(ctx, org.InstallationID, false, true); err != nil {
+		t.Fatal(err)
+	}
+	rec := fixture.request(t, http.MethodPost, "/api/v1/work-items/"+item.ID+"/ai-triage", "{}", "127.0.0.1:45017",
+		cookies, map[string]string{CSRFHeaderName: csrf.Value})
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("disabled scope queued triage: %d %s", rec.Code, rec.Body)
+	}
+	if err := s.runWorkItemAITriage(item, repo, started); !errors.Is(err, errRepositoryMonitorScope) {
+		t.Fatalf("queued triage did not recheck scope before calling AI: %v", err)
+	}
+
+	preview, err := fixture.store.Repositories().PreviewMonitorCleanup(ctx, org.InstallationID, store.MonitorCleanupAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.store.Repositories().ApplyMonitorCleanup(ctx, org.InstallationID, store.MonitorCleanupAll, preview.Confirmation); err != nil {
+		t.Fatal(err)
+	}
+	close(aiRelease)
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("AI received %d calls, want 1", calls.Load())
+	}
+	if _, err := fixture.store.Settings().Get(ctx, "ai.issue_triage."+item.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("late AI result recreated cleaned setting: %v", err)
 	}
 }

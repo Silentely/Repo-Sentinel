@@ -187,33 +187,52 @@ func (s *server) getAppClient() *githubx.AppClient {
 	return nil
 }
 
-func (s *server) resolveInstallationTokenForRepo(ctx context.Context, repo *store.Repository) (string, error) {
-	appClient := s.getAppClient()
-	if appClient == nil {
-		return "", errors.New("github app client unavailable")
+var errRepositoryMonitorScope = errors.New("repository outside monitoring scope")
+
+func monitoredRepository(ctx context.Context, data store.Store, id string) (store.Repository, error) {
+	repo, err := data.Repositories().Get(ctx, id)
+	if err != nil || !repo.MonitorEnabled || repo.IsArchived ||
+		!store.RepositoryInMonitorScope(ctx, data.Installations(), repo) {
+		return store.Repository{}, errRepositoryMonitorScope
 	}
-	if repo == nil || repo.InstallationID == nil || *repo.InstallationID == "" {
+	return repo, nil
+}
+
+func sameMonitorBinding(current, expected store.Repository) bool {
+	return current.Type == expected.Type && current.CreatedAt.Equal(expected.CreatedAt) &&
+		current.FullName == expected.FullName && current.Owner == expected.Owner && current.Name == expected.Name &&
+		repositoryInstallationBinding(current) == repositoryInstallationBinding(expected)
+}
+
+func repositoryInstallationBinding(repo store.Repository) string {
+	if repo.InstallationID == nil {
+		return ""
+	}
+	return *repo.InstallationID
+}
+
+func (s *server) resolveInstallationTokenForRepo(ctx context.Context, repo store.Repository) (string, error) {
+	current, err := monitoredRepository(ctx, s.dependencies.Store, repo.ID)
+	if err != nil || !sameMonitorBinding(current, repo) {
+		return "", errRepositoryMonitorScope
+	}
+	binding := repositoryInstallationBinding(current)
+	if strings.TrimSpace(binding) == "" {
 		return "", nil
 	}
-	raw := *repo.InstallationID
-	var installationID int64
-	if s.dependencies.Store != nil && s.dependencies.Store.Installations() != nil {
-		if inst, err := s.dependencies.Store.Installations().Get(ctx, raw); err == nil && inst.InstallationID > 0 {
-			installationID = inst.InstallationID
-		} else if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
-			if inst, err := s.dependencies.Store.Installations().GetByInstallationID(ctx, id); err == nil && inst.InstallationID > 0 {
-				installationID = inst.InstallationID
-			} else {
-				installationID = id
-			}
-		}
-	} else if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
-		installationID = id
+	installation, err := store.ResolveMonitorInstallation(ctx, s.dependencies.Store.Installations(), binding)
+	if err != nil {
+		return "", errRepositoryMonitorScope
 	}
-	if installationID <= 0 {
-		return "", nil
+	return s.getAppClient().InstallationToken(ctx, installation.InstallationID)
+}
+
+func (s *server) writeTMAInstallationTokenError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, errRepositoryMonitorScope) {
+		s.writeAPIError(w, r, http.StatusForbidden, errorCodeForbidden, nil)
+		return
 	}
-	return appClient.InstallationToken(ctx, installationID)
+	s.writeAPIError(w, r, http.StatusServiceUnavailable, errorCodeServiceUnavailable, nil)
 }
 
 func (s *server) handleTMADashboard(w http.ResponseWriter, r *http.Request) {
@@ -307,8 +326,8 @@ func (s *server) handleTMAGetEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repo, err := s.dependencies.Store.Repositories().Get(r.Context(), *ev.RepositoryID)
-	if err != nil || !repo.MonitorEnabled || repo.IsArchived {
+	repo, err := monitoredRepository(r.Context(), s.dependencies.Store, *ev.RepositoryID)
+	if err != nil {
 		s.writeAPIError(w, r, http.StatusForbidden, errorCodeForbidden, nil)
 		return
 	}
@@ -357,8 +376,8 @@ func (s *server) handleTMAGetEventDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repo, err := s.dependencies.Store.Repositories().Get(r.Context(), *ev.RepositoryID)
-	if err != nil || !repo.MonitorEnabled || repo.IsArchived {
+	repo, err := monitoredRepository(r.Context(), s.dependencies.Store, *ev.RepositoryID)
+	if err != nil {
 		s.writeAPIError(w, r, http.StatusForbidden, errorCodeForbidden, nil)
 		return
 	}
@@ -374,9 +393,9 @@ func (s *server) handleTMAGetEventDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := s.resolveInstallationTokenForRepo(r.Context(), &repo)
+	token, err := s.resolveInstallationTokenForRepo(r.Context(), repo)
 	if err != nil {
-		s.writeAPIError(w, r, http.StatusServiceUnavailable, errorCodeServiceUnavailable, nil)
+		s.writeTMAInstallationTokenError(w, r, err)
 		return
 	}
 
@@ -437,8 +456,8 @@ func (s *server) handleTMAGetEventLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repo, err := s.dependencies.Store.Repositories().Get(r.Context(), *ev.RepositoryID)
-	if err != nil || !repo.MonitorEnabled || repo.IsArchived {
+	repo, err := monitoredRepository(r.Context(), s.dependencies.Store, *ev.RepositoryID)
+	if err != nil {
 		s.writeAPIError(w, r, http.StatusForbidden, errorCodeForbidden, nil)
 		return
 	}
@@ -455,9 +474,9 @@ func (s *server) handleTMAGetEventLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := s.resolveInstallationTokenForRepo(r.Context(), &repo)
+	token, err := s.resolveInstallationTokenForRepo(r.Context(), repo)
 	if err != nil {
-		s.writeAPIError(w, r, http.StatusServiceUnavailable, errorCodeServiceUnavailable, nil)
+		s.writeTMAInstallationTokenError(w, r, err)
 		return
 	}
 
@@ -496,6 +515,11 @@ func (s *server) handleTMAGetEventLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	token, err = s.resolveInstallationTokenForRepo(r.Context(), repo)
+	if err != nil {
+		s.writeTMAInstallationTokenError(w, r, err)
+		return
+	}
 	body, err := appClient.DownloadWorkflowJobLogs(r.Context(), token, repo.Owner, repo.Name, targetJob.ID)
 	if err != nil {
 		s.writeMappedError(w, r, err)
@@ -688,8 +712,8 @@ func (s *server) handleTMAAction(w http.ResponseWriter, r *http.Request) {
 	targetType = "repository"
 	targetID = *ev.RepositoryID
 
-	repo, err := s.dependencies.Store.Repositories().Get(r.Context(), *ev.RepositoryID)
-	if err != nil || !repo.MonitorEnabled || repo.IsArchived {
+	repo, err := monitoredRepository(r.Context(), s.dependencies.Store, *ev.RepositoryID)
+	if err != nil {
 		recordAudit("denied", "unmonitored_or_archived_repo", "")
 		s.writeAPIError(w, r, http.StatusForbidden, errorCodeForbidden, nil)
 		return

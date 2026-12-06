@@ -220,7 +220,15 @@ func (s *Service) process(ctx context.Context, run store.ForkSyncRun, config Set
 		return "failed", err
 	}
 	candidates = slices.DeleteFunc(candidates, func(task candidate) bool {
-		return !request.Selects(task.item.GitHubRepoID, task.item.MappingID)
+		repoID := task.item.GitHubRepoID
+		if task.item.MappingID == "" && errors.Is(task.discoveryErr, errBranchRebindConflict) {
+			// A repository-level conflict also applies to its mapping-only targets.
+			if len(request.Targets) > 0 {
+				return !slices.ContainsFunc(request.Targets, func(target RunTarget) bool { return target.RepositoryID == repoID })
+			}
+			return len(request.RepositoryIDs) > 0 && !slices.Contains(request.RepositoryIDs, repoID)
+		}
+		return !request.Selects(repoID, task.item.MappingID)
 	})
 	s.Logger.Info("fork sync discovery finished", "run_id", run.ID, "repositories", len(candidates), "installation_failures", failures)
 	if len(candidates) == 0 {
@@ -702,6 +710,8 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 			item.Status = "cancelled"
 		} else if errors.Is(err, errRepositorySyncDisabled) {
 			item.Status, item.ErrorCode, item.ErrorMessage = "skipped", "user_disabled", ""
+		} else if errors.Is(err, errBranchRebindConflict) {
+			item.Status, item.ErrorCode, item.ErrorMessage = "skipped", "branch_mapping_rebind_conflict", "安装授权或仓库状态已变更，本批跳过分支映射重绑。"
 		} else if errors.Is(err, errBranchPolicyChanged) {
 			item.Status, item.ErrorCode, item.ErrorMessage = "skipped", "branch_mapping_changed", ""
 		} else if errors.Is(err, errBranchWriteBusy) {
@@ -734,6 +744,9 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 		}
 	}
 	finishErr := s.Store.WithTx(finalCtx, func(tx store.Store) error {
+		if errors.Is(task.discoveryErr, errBranchRebindConflict) {
+			return tx.ForkSyncRuns().FinishItem(finalCtx, run.ID, run.ClaimToken, item)
+		}
 		if item.Status == "failed" && !acquired && errors.Is(checkRepositoryPolicy(finalCtx, tx.Settings(), item.GitHubRepoID), errRepositorySyncDisabled) {
 			item.Status, item.ErrorCode, item.ErrorMessage = "skipped", "user_disabled", ""
 		}

@@ -932,6 +932,12 @@ func (s *server) handleTriggerWorkItemAITriage(w http.ResponseWriter, r *http.Re
 		s.writeAPIError(w, r, http.StatusBadRequest, errorCodeValidationFailed, map[string]any{"message": "work item is not an issue"})
 		return
 	}
+	started := time.Now().UTC()
+	repo, err := monitoredRepository(r.Context(), s.dependencies.Store, item.RepositoryID)
+	if err != nil {
+		s.writeAPIError(w, r, http.StatusForbidden, errorCodeForbidden, nil)
+		return
+	}
 	if s.dependencies.AI == nil || !s.dependencies.AI.IsIssueTriageEnabled() {
 		s.writeAPIError(w, r, http.StatusServiceUnavailable, errorCodeAITriageNotEnabled, nil)
 		return
@@ -942,25 +948,17 @@ func (s *server) handleTriggerWorkItemAITriage(w http.ResponseWriter, r *http.Re
 	}
 	s.safeGo("issue_triage", func() {
 		defer s.triageInFlight.Delete(id)
-		if err := s.runWorkItemAITriage(id); err != nil && s.dependencies.Logger != nil {
+		if err := s.runWorkItemAITriage(item, repo, started); err != nil && s.dependencies.Logger != nil {
 			s.dependencies.Logger.Warn("issue triage failed", "work_item_id", id, "error_code", "issue_triage_failed", "error", err.Error())
 		}
 	})
 	writeJSON(w, http.StatusAccepted, map[string]any{"status": "queued", "work_item_id": id})
 }
 
-func (s *server) runWorkItemAITriage(id string) error {
+func (s *server) runWorkItemAITriage(item store.WorkItem, repo store.Repository, started time.Time) error {
 	ctx := s.dependencies.Background
 	if ctx == nil {
 		ctx = context.Background()
-	}
-	item, err := s.dependencies.Store.WorkItems().Get(ctx, id)
-	if err != nil {
-		return err
-	}
-	repoRec, err := s.dependencies.Store.Repositories().Get(ctx, item.RepositoryID)
-	if err != nil {
-		return err
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.dependencies.AI.EffectiveTimeout())
 	defer cancel()
@@ -985,12 +983,23 @@ func (s *server) runWorkItemAITriage(id string) error {
 			bodyText = body
 		} else if s.dependencies.Logger != nil {
 			s.dependencies.Logger.Warn("issue triage body not captured in event payload",
-				"work_item_id", id, "event_id", ev.ID, "reason", "body_not_captured")
+				"work_item_id", item.ID, "event_id", ev.ID, "reason", "body_not_captured")
 		}
 		break
 	}
 
-	res, err := s.dependencies.AI.TriageIssue(ctx, repoRec.FullName, item.Title, item.Author, bodyText)
+	allowed, err := store.MonitorScopeAt(ctx, s.dependencies.Store, repo, started)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return errRepositoryMonitorScope
+	}
+	current, err := currentTriageIssue(ctx, s.dependencies.Store, item, repo)
+	if err != nil {
+		return err
+	}
+	res, err := s.dependencies.AI.TriageIssue(ctx, repo.FullName, current.Title, current.Author, bodyText)
 	if err != nil {
 		return fmt.Errorf("triage issue: %w", err)
 	}
@@ -999,14 +1008,45 @@ func (s *server) runWorkItemAITriage(id string) error {
 	if err != nil {
 		return fmt.Errorf("marshal triage result: %w", err)
 	}
-	if _, err := s.dependencies.Store.Settings().Upsert(ctx, store.SystemSetting{
-		ID:        ulid.Make().String(),
-		Key:       "ai.issue_triage." + item.ID,
-		ValueJSON: raw,
-		UpdatedAt: time.Now().UTC(),
-		UpdatedBy: "issue_triage",
-	}); err != nil {
+	persist := func(tx store.Store) error {
+		if _, err := currentTriageIssue(ctx, tx, item, repo); err != nil {
+			return err
+		}
+		_, err := tx.Settings().Upsert(ctx, store.SystemSetting{
+			ID:        ulid.Make().String(),
+			Key:       "ai.issue_triage." + item.ID,
+			ValueJSON: raw,
+			UpdatedAt: time.Now().UTC(),
+			UpdatedBy: "issue_triage",
+		})
+		return err
+	}
+	data := s.dependencies.Store
+	if repo.Type == store.RepositoryTypeInstallation {
+		err = store.WithMonitorRepository(ctx, data, repo, started, persist)
+	} else {
+		err = data.WithTx(ctx, persist)
+	}
+	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrNotFound) || errors.Is(err, errRepositoryMonitorScope) {
+		return nil
+	}
+	if err != nil {
 		return fmt.Errorf("persist triage result: %w", err)
 	}
 	return nil
+}
+
+func currentTriageIssue(ctx context.Context, data store.Store, item store.WorkItem, repo store.Repository) (store.WorkItem, error) {
+	current, err := data.WorkItems().Get(ctx, item.ID)
+	if err != nil {
+		return store.WorkItem{}, err
+	}
+	if current.RepositoryID != repo.ID || current.Kind != store.WorkItemKindIssue || current.Number != item.Number {
+		return store.WorkItem{}, store.ErrConflict
+	}
+	currentRepo, err := monitoredRepository(ctx, data, repo.ID)
+	if err != nil || !sameMonitorBinding(currentRepo, repo) {
+		return store.WorkItem{}, errRepositoryMonitorScope
+	}
+	return current, nil
 }
