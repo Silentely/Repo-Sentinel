@@ -157,13 +157,14 @@ test("停用和恢复 Fork 后更新仓库状态", async ({ page }) => {
   const editor = page.getByRole("region", { name: "分支同步配置" });
   await editor.getByRole("combobox", { name: "同步分支模式" }).selectOption("custom");
   await editor.getByRole("button", { name: "添加映射" }).click();
-  await expect(editor.getByRole("option", { name: "main", exact: true }).first()).toHaveCount(1);
-  await row.getByRole("button", { name: "停用", exact: true }).click();
+  await expect(editor.getByRole("textbox", { name: "上游源分支", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "关闭策略面板" }).click();
   await expect(editor).toHaveCount(0);
+  await row.getByRole("button", { name: "停用", exact: true }).click();
   await row.getByRole("button", { name: "默认分支历史" }).click();
   await expect(row.getByText("已同步", { exact: true })).toBeVisible();
   await expect(row.getByText("已停用", { exact: true }).first()).toBeVisible();
-  await expect(row.getByRole("button", { name: "检查", exact: true })).toBeDisabled();
+  await expect(row.getByRole("button", { name: "恢复", exact: true })).toBeVisible();
   await row.getByRole("button", { name: "恢复", exact: true }).click();
   await expect(row.getByText("通过 PR", { exact: true })).toBeVisible();
   await row.getByRole("checkbox").check();

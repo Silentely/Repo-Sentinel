@@ -85,23 +85,21 @@ function MappingForm({ row, initial, revision, refreshing, reload }: { row: Fork
           <p className="fork-hint">直接输入上游源分支与 Fork 目标分支名称，支持任意分支名（如 <code>main</code>、<code>release/v2</code>）。</p>
           {drafts.map(({ key, mapping }, index) => (
             <fieldset className="fork-mapping-card" key={key} disabled={save.isPending}>
-              <div className="fork-mapping-card__head">
-                <legend>映射 {index + 1}</legend>
-                <div className="fork-mapping-card__controls">
-                  <label className="fork-mapping-toggle">
-                    <input type="checkbox" checked={mapping.enabled} onChange={(event) => update(key, { enabled: event.target.checked })} />
-                    <span>启用映射</span>
-                  </label>
-                  <button
-                    type="button"
-                    className="quiet-button fork-icon-btn fork-icon-btn--danger"
-                    aria-label="删除映射"
-                    onClick={() => setDrafts((current) => current.filter((draft) => draft.key !== key))}
-                  >
-                    <Trash2 size={14} aria-hidden="true" />
-                    <span>删除</span>
-                  </button>
-                </div>
+              <legend>映射 {index + 1}</legend>
+              <div className="fork-mapping-card__controls">
+                <label className="fork-mapping-toggle">
+                  <input type="checkbox" checked={mapping.enabled} onChange={(event) => update(key, { enabled: event.target.checked })} />
+                  <span>启用映射</span>
+                </label>
+                <button
+                  type="button"
+                  className="quiet-button fork-icon-btn fork-icon-btn--danger"
+                  aria-label="删除映射"
+                  onClick={() => setDrafts((current) => current.filter((draft) => draft.key !== key))}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  <span>删除</span>
+                </button>
               </div>
 
               <div className="fork-mapping-pair">

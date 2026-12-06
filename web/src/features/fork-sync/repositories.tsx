@@ -196,7 +196,7 @@ export function Repositories({ action, busy, showRun }: { action: (mode: RunMode
                       <strong>{row.full_name}</strong>
                       {row.visibility && <span className="fork-vis-badge">{row.visibility === "private" ? "私有" : row.visibility === "public" ? "公开" : row.visibility}</span>}
                     </div>
-                    <small className="fork-mono">{row.default_branch || "—"} ← 上游 {row.parent_full_name || "—"}{row.parent_default_branch ? `:${row.parent_default_branch}` : ""}</small>
+                    <small className="fork-mono">上游 {row.parent_full_name || "—"}{row.parent_default_branch ? ` · ${row.parent_default_branch}` : ""}</small>
                     {row.authorized && (
                       <small className="fork-perm-line">
                         Contents {permissionLevel(row.contents_read, row.contents_write)} · PR {permissionLevel(row.pull_requests_read, row.pull_requests_write)} · Workflows {permissionLevel(row.workflows_read, row.workflows_write)}
