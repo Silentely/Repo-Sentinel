@@ -47,6 +47,43 @@
   --info: #0369a1;
   --info-bg: #e5f3fb;
   --info-fg: #0c4a6e;
+
+  /* 字号层级（以 Fork Sync 为基准） */
+  --text-eyebrow: 0.68rem;
+  --text-xs: 0.72rem;
+  --text-sm: 0.78rem;
+  --text-base: 0.875rem;
+  --text-md: 0.95rem;
+  --text-lg: 1.05rem;
+  --text-title: 1.35rem;
+  --text-metric: 1.4rem;
+
+  /* 间距刻度 */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+
+  /* 圆角与容器尺寸 */
+  --radius-panel: 12px;
+  --radius-surface: 14px;
+  --radius-pill: 999px;
+
+  /* 控件与表格密度 */
+  --control-height: 34px;
+  --control-height-sm: 28px;
+  --table-cell-y: 0.7rem;
+  --table-cell-x: 0.65rem;
+  --table-head-y: 0.6rem;
+
+  /* 动效与抽屉 */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 140ms;
+  --duration-normal: 180ms;
+  --drawer-width: min(35rem, 100vw);
+  --overlay-scrim: rgb(12 16 18 / 46%);
 }
 
 .dark {
