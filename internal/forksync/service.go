@@ -301,7 +301,7 @@ func (s *Service) process(ctx context.Context, run store.ForkSyncRun, config Set
 		observed[observation.task.item.GitHubRepoID] = observation
 	}
 	for _, observation := range observed {
-		if err := s.saveBranchAggregate(ctx, observation.task, observation.details); err != nil {
+		if err := s.saveBranchMetadata(ctx, observation.task, observation.details); err != nil {
 			return "failed", err
 		}
 	}
@@ -713,6 +713,11 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 			item.ErrorMessage = "无法读取同步 PR，关联 PR 待确认。请检查 GitHub App 的 Pull requests 读权限及仓库访问范围。"
 		}
 	}
+	if err == nil && run.Mode != "dry_run" && branches.Target != "" {
+		if err := s.reconcileTrackedPullRequests(repoCtx, task, branches, item); err != nil {
+			s.Logger.Debug("fork sync PR lifecycle read unavailable", "repository_id", item.GitHubRepoID, "error_code", errorCode(err))
+		}
+	}
 	finalCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stop()
 	finished := time.Now().UTC()
@@ -722,7 +727,7 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 		if item.Status == "failed" && !acquired && errors.Is(checkRepositoryPolicy(finalCtx, tx.Settings(), item.GitHubRepoID), errRepositorySyncDisabled) {
 			item.Status, item.ErrorCode, item.ErrorMessage = "skipped", "user_disabled", ""
 		}
-		if task.mapping.ID != "" && item.Status != "synced" && !outcome.PRCreated {
+		if item.Status != "synced" && !outcome.PRCreated {
 			settings, err := LoadSettings(finalCtx, tx.Settings())
 			if err != nil {
 				return err
@@ -733,7 +738,9 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 			}
 			if err := checkBranchPolicy(finalCtx, tx, task, policy); errors.Is(err, errBranchPolicyChanged) {
 				item.Status, item.ErrorCode, item.ErrorMessage = "skipped", "branch_mapping_changed", ""
-			} else if err != nil && !errors.Is(err, errRepositorySyncDisabled) {
+			} else if errors.Is(err, errRepositorySyncDisabled) {
+				item.Status, item.ErrorCode, item.ErrorMessage = "skipped", "user_disabled", ""
+			} else if err != nil {
 				return err
 			}
 		}
@@ -745,6 +752,9 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 			if authErr == nil && run.Mode != "dry_run" && item.ErrorCode != "user_disabled" {
 				if task.mapping.ID == "" {
 					authErr = s.saveState(finalCtx, tx.ForkSyncStates(), task, details, item)
+					if authErr == nil {
+						authErr = recordDefaultPullRequests(finalCtx, tx, task, item)
+					}
 				} else {
 					authErr = tx.ForkSyncBranchMappings().SaveResult(finalCtx, task.mapping, item)
 					if errors.Is(authErr, store.ErrNotFound) {

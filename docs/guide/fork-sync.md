@@ -2,7 +2,7 @@
 
 从管理后台打开 **上游同步**（`/fork-sync`）。系统通过 GitHub App 安装清单发现获授权的 Fork，按直接 Parent 检查差异，并在 **历史** 中记录逐仓状态、耗时、失败原因和关联 PR。升级沿用现有 SQLite 或 PostgreSQL 数据库和应用部署。
 
-全局自动同步默认关闭，手动检查、同步和预演仍可用。手动同步遵循仓库策略和 GitHub 权限。
+全局自动同步默认关闭，手动检查、同步和预演仍可用。手动同步遵循仓库策略和 GitHub 权限。总览显示近期最近结束的同步批次成功率，按成功处理的条目除以该批次有效条目计算。停用仓库的跳过条目不计入分母。
 
 | 策略 | 行为 |
 | --- | --- |
@@ -11,14 +11,21 @@
 | `Direct` | 满足安全门控时快进。出现分歧、保护或无法安全快进时尝试 PR 流程。 |
 | `PR` | 创建或复用上游到 Fork 的待审核 PR，由管理员审核。 |
 
-## 自定义分支映射 API
+## 自定义分支映射
 
-仓库默认动态跟随直接上游和 Fork 的默认分支。管理客户端可以对已发现仓库调用 `GET /api/v1/fork-sync/repositories/{repoID}/branches?side=source&page=1&q=dev` 读取上游分支。将 `side` 改为 `target` 可查询 Fork。每页最多 100 个分支，搜索对当前页进行匹配，响应中的 `next_page` 指示是否还有下一页。分支列表使用只读安装令牌，按令牌、仓库和页码缓存一分钟。每次读取仍重新检查本地授权。
+在 **Fork 仓库** 中可按所属账户和同步状态筛选。点击仓库的 **策略** 进入 **分支同步配置**，选择 **自定义分支** 后添加映射。分别搜索并选择上游源分支和 Fork 目标分支，按需设置策略覆盖和启用状态，然后保存分支配置。搜索根据 GitHub 返回的分页结果匹配，可继续加载更多分支。
 
-通过管理员会话和 CSRF 令牌向 `PUT /api/v1/fork-sync/repositories/{repoID}/mappings` 提交完整映射列表。将 `mappings` 设为空数组即可恢复默认分支模式。
+展开仓库行中的分支映射可查看提交差异、最近同步时间、关联 PR 和错误，也可以单独执行检查、预演、同步或查看历史。待审核 PR 根据已记录的开放状态统计，GitHub 的关闭和重新打开事件会更新它，普通检查仍可独立更新提交差异。将同步分支模式切回 **默认分支** 并保存，会移除当前自定义映射并恢复动态跟随默认分支。列表显示为未检查，直到完成下一次默认分支检查，旧映射的运行记录仍保留。
+
+### 管理 API
+
+仓库默认动态跟随直接上游和 Fork 的默认分支。管理客户端可以对已发现仓库调用 `GET /api/v1/fork-sync/repositories/{repoID}/branches?side=source&page=1&q=dev` 读取上游分支。将 `side` 改为 `target` 可查询 Fork。每页最多 100 个分支，搜索对当前页进行匹配，响应中的 `next_page` 指示是否还有下一页。分支列表使用只读安装令牌，按令牌、仓库和页码缓存一分钟。每次读取会检查授权、Installation 作用域与仓库同步策略。停用仓库后，分支列表请求返回 409。
+
+通过管理员会话和 CSRF 令牌向 `PUT /api/v1/fork-sync/repositories/{repoID}/mappings` 提交完整映射列表及读取映射时返回的 `revision`。将 `mappings` 设为空数组即可恢复默认分支模式。
 
 ```json
 {
+  "revision": "从 GET 映射接口取得的修订号",
   "mappings": [
     {"source_branch":"dev","target_branch":"dev","enabled":true,"strategy":"pr"},
     {"source_branch":"unstable","target_branch":"upstream-unstable","enabled":true,"strategy":"direct"}
@@ -28,7 +35,7 @@
 
 省略 `strategy` 或 `period_minutes` 时继承仓库策略或周期。每个目标分支最多允许一条启用的映射，目标分支必须已经存在。对 `POST /api/v1/fork-sync/runs` 提交一个 `repository_ids` 条目和相应的 `mapping_id`，可用 `mode` 选择 `check`、`dry_run` 或 `sync`。映射 ID 可从保存结果或 GET 映射接口取得。分支级历史路径为 `GET /api/v1/fork-sync/repositories/{repoID}/mappings/{mappingID}/history`。
 
-编辑已有映射时保留响应中的 `id` 和 `config_version`，可在保留历史关联的同时检测并发编辑。提交过期版本会返回 409。将单条映射的 `enabled` 设为 `false` 可以暂停该映射，其他映射继续按各自周期执行。仓库整体停用和恢复会保留这些配置。设置源或目标分支后，检查结果会分别报告不存在或无法读取的分支名称。
+编辑已有映射时保留响应中的 `id` 和 `config_version`，以保留历史关联。整套配置必须匹配当前 `revision`，并发新增、删除或修改映射后，旧表单保存会返回 409。刷新映射后可重新编辑。将单条映射的 `enabled` 设为 `false` 可以暂停该映射，其他映射继续按各自周期执行。仓库整体停用和恢复会保留这些配置。设置源或目标分支后，检查结果会分别报告不存在或无法读取的分支名称。
 
 跨仓库选择部分映射时，运行请求可以携带 `targets`。
 
@@ -47,8 +54,6 @@
 SQLite 和 PostgreSQL 启动时应用 `20261205000400` 迁移。新增映射表保存独立结果和最近同步时间，运行明细保存映射 ID、配置版本以及实际源、目标分支。原有仓库配置继续使用默认分支模式，旧运行记录保留空映射 ID 并可正常查询。升级前可按原部署流程备份数据库。
 
 运行中修改、删除或停用映射会使旧配置版本失效。每次 GitHub 写入前重新检查仓库策略、Installation 作用域和配置版本，并通过包含仓库 ID 和目标分支的数据库租约防止重复写入。Direct 使用 `force: false`，目标分支受保护或存在规则时进入 PR 路径。GitHub 已确认的请求在随后发生停用或撤权时仍会记录实际结果。
-
-当前通过管理 API 配置分支映射。管理台策略编辑提供仓库级策略与周期设置。
 
 ## GitHub App 权限
 

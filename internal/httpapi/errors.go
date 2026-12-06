@@ -179,6 +179,10 @@ func apiErrorMessage(errorCode string) string {
 		return "该字段已由环境变量设置，管理台不能覆盖；请修改部署配置后重启。"
 	case errorCodeGitHubAppNotConfigured:
 		return "尚未配置 GitHub App ID 与私钥，无法调用 GitHub API。"
+	case "fork_sync_repository_disabled":
+		return "此仓库的上游同步已停用，请先恢复仓库。"
+	case "fork_sync_mapping_conflict":
+		return "分支映射配置已被修改，请刷新后重新编辑。"
 	case "fork_sync_branches_unavailable":
 		return "无法从 GitHub 读取分支列表，请检查仓库、上游、App 授权及限流状态。"
 	case errorCodeGitHubNoInstallation:

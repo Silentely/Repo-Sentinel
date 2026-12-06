@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -155,12 +156,18 @@ func (s *server) listForkSyncRepositories(w http.ResponseWriter, r *http.Request
 		forksync.RepositoryPolicy
 		UserDisabled bool                          `json:"user_disabled"`
 		Mappings     []store.ForkSyncBranchMapping `json:"mappings,omitempty"`
+		HasPendingPR bool                          `json:"has_pending_pr"`
 	}
 	rows := make([]repo, 0, filter.PerPage)
 	page := store.PageResult{Page: filter.Page, PerPage: filter.PerPage}
 	start := (filter.Page - 1) * filter.PerPage
-	if filter.Status != "" {
+	sortByResult := filter.Sort == "behind" || filter.Sort == "last_checked_at"
+	scanAll := filter.Status != "" || sortByResult
+	if scanAll {
 		stateFilter.Page, stateFilter.PerPage = 1, 100
+	}
+	if sortByResult {
+		stateFilter.Sort = "name"
 	}
 	for {
 		states, meta, err := data.ForkSyncStates().ListForInstallations(ctx, installationIDs, stateFilter)
@@ -179,19 +186,27 @@ func (s *server) listForkSyncRepositories(w http.ResponseWriter, r *http.Request
 				s.writeMappedError(w, r, err)
 				return
 			}
-			state = forksync.AggregateBranchMappings(state, mappings)
+			state, pendingPR, err := forkSyncPullRequestView(ctx, data, state, mappings)
+			if err != nil {
+				s.writeMappedError(w, r, err)
+				return
+			}
 			state.Status = forkSyncDisplayStatus(state, policy)
+			pendingPR = pendingPR && state.Status != "user_disabled"
 			match := filter.Status == "" || (filter.Status == "user_disabled" && state.Status == "user_disabled") ||
 				(filter.Status == "enabled" && state.Status != "user_disabled" && state.Status != "github_disabled" && state.Status != "archived" && state.Status != "unauthorized") || filter.Status == state.Status
+			if filter.Status == "pending_pr" {
+				match = pendingPR
+			}
 			if !match {
 				continue
 			}
-			if filter.Status == "" || page.Total >= start && len(rows) < filter.PerPage {
-				rows = append(rows, repo{ForkSyncState: state, RepositoryPolicy: policy, UserDisabled: policy.UserDisabled() || policy.Strategy == forksync.Disabled, Mappings: mappings})
+			if sortByResult || !scanAll || page.Total >= start && len(rows) < filter.PerPage {
+				rows = append(rows, repo{ForkSyncState: state, RepositoryPolicy: policy, UserDisabled: policy.UserDisabled() || policy.Strategy == forksync.Disabled, Mappings: mappings, HasPendingPR: pendingPR})
 			}
 			page.Total++
 		}
-		if filter.Status == "" {
+		if !scanAll {
 			page.Total = meta.Total
 			break
 		}
@@ -199,6 +214,17 @@ func (s *server) listForkSyncRepositories(w http.ResponseWriter, r *http.Request
 			break
 		}
 		stateFilter.Page++
+	}
+	if sortByResult {
+		sort.SliceStable(rows, func(i, j int) bool {
+			if filter.Sort == "behind" {
+				return rows[i].Behind > rows[j].Behind
+			}
+			left, right := rows[i].LastCheckedAt, rows[j].LastCheckedAt
+			return left != nil && (right == nil || left.After(*right))
+		})
+		start = min(start, len(rows))
+		rows = rows[start:min(start+filter.PerPage, len(rows))]
 	}
 	forkSyncPage(w, rows, page)
 }
@@ -639,7 +665,11 @@ func (s *server) getForkSyncOverview(w http.ResponseWriter, r *http.Request) {
 				s.writeMappedError(w, r, err)
 				return
 			}
-			row = forksync.AggregateBranchMappings(row, mappings)
+			row, pendingPR, err := forkSyncPullRequestView(r.Context(), s.dependencies.Store, row, mappings)
+			if err != nil {
+				s.writeMappedError(w, r, err)
+				return
+			}
 			if row.ErrorCode == "github_http_404" {
 				counts["upstream_unavailable"]++
 			}
@@ -647,13 +677,14 @@ func (s *server) getForkSyncOverview(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			counts["total"]++
+			if pendingPR {
+				counts["pending_pr"]++
+			}
 			switch row.Status {
 			case "already_current", "synced":
 				counts["current"]++
 			case "behind", "diverged", "failed":
 				counts[row.Status]++
-			case "pending_pr", "conflict":
-				counts["pending_pr"]++
 			}
 		}
 		if len(rows) == 0 || page*meta.PerPage >= meta.Total {

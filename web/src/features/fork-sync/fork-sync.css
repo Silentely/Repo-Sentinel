@@ -140,6 +140,12 @@
   margin: .3rem 0 0;
 }
 
+.fork-metrics .fork-metric-caption {
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: .75rem;
+}
+
 .fork-runs,
 .fork-duration,
 .fork-timeline {
@@ -261,6 +267,43 @@
 
 .fork-policy {
   align-items: flex-end;
+}
+
+.fork-policy.fork-stack {
+  align-items: stretch;
+}
+
+.fork-mapping-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: start;
+  min-inline-size: 0;
+  gap: .65rem;
+  border: 1px solid var(--border-subtle);
+}
+
+.fork-mapping-fields .fork-mapping-toggle {
+  display: flex;
+  align-items: center;
+}
+
+.fork-branch-picker {
+  min-width: 0;
+}
+
+.fork-branch-picker :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.fork-branch-summary details {
+  margin-block: .3rem;
+  overflow-wrap: anywhere;
+}
+
+.fork-branch-summary .fork-row-actions {
+  display: flex;
+  flex-wrap: wrap;
 }
 
 .fork-sync select,
@@ -443,7 +486,8 @@
   }
 
   .fork-repo-table td[data-label="提交差异"],
-  .fork-repo-table td[data-label="最近检查 / 同步"] {
+  .fork-repo-table td[data-label="最近检查 / 同步"],
+  .fork-repo-table td[data-label="所属账户"] {
     grid-column-start: 2;
   }
 

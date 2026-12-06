@@ -59,6 +59,17 @@ func TestMappedServiceExecutesAndRechecksConfiguration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if change == "multi_partial" {
+				for _, mapping := range saved {
+					if mapping.TargetBranch == "dev" {
+						if err := mappings.SavePullRequest(ctx, 2, store.ForkSyncPullRequest{
+							Number: 7, InstallationID: 1, MappingID: mapping.ID, SourceBranch: "dev", TargetBranch: "dev", Open: true,
+						}, false); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+			}
 			oldSHA, newSHA := strings.Repeat("a", 40), strings.Repeat("b", 40)
 			var once sync.Once
 			var mu sync.Mutex
@@ -66,7 +77,15 @@ func TestMappedServiceExecutesAndRechecksConfiguration(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch {
 				case r.Method == http.MethodPost && r.URL.Path == "/app/installations/1/access_tokens":
-					fmt.Fprint(w, `{"token":"fixture","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":"write"}}`)
+					var request struct {
+						Permissions map[string]string `json:"permissions"`
+					}
+					_ = json.NewDecoder(r.Body).Decode(&request)
+					level := "write"
+					if request.Permissions["contents"] == "read" {
+						level = "read"
+					}
+					fmt.Fprintf(w, `{"token":"fixture","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":%q}}`, level)
 				case r.Method == http.MethodGet && r.URL.Path == "/installation/repositories":
 					fmt.Fprint(w, `{"repositories":[{"id":2,"full_name":"fork/repo","default_branch":"main","fork":true}]}`)
 				case r.Method == http.MethodGet && r.URL.Path == "/repos/fork/repo":
@@ -96,6 +115,12 @@ func TestMappedServiceExecutesAndRechecksConfiguration(t *testing.T) {
 					})
 					fmt.Fprintf(w, `{"commit":{"sha":%q}}`, newSHA)
 				case r.Method == http.MethodGet && r.URL.Path == "/repos/parent/repo/branches/unstable" && change == "multi_success":
+					fmt.Fprintf(w, `{"commit":{"sha":%q}}`, newSHA)
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/fork/repo/pulls/7" && change == "multi_partial":
+					fmt.Fprint(w, `{"number":7,"state":"closed"}`)
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/fork/repo/branches/main":
+					fmt.Fprintf(w, `{"commit":{"sha":%q},"protected":false}`, oldSHA)
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/parent/repo/branches/main":
 					fmt.Fprintf(w, `{"commit":{"sha":%q}}`, newSHA)
 				case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/compare/"):
 					fmt.Fprint(w, `{"status":"ahead","ahead_by":2}`)
@@ -183,8 +208,31 @@ func TestMappedServiceExecutesAndRechecksConfiguration(t *testing.T) {
 					t.Fatalf("one mapping blocked its sibling: %+v %v", finished, err)
 				}
 				state, err := data.ForkSyncStates().Get(ctx, 2)
-				if err != nil || state.Status != "failed" || state.ParentRepoID != 3 || state.ForkSHA != "" || state.LastSyncedAt == nil {
-					t.Fatalf("repository aggregate did not preserve branch states and canonical metadata: %+v %v", state, err)
+				if err != nil || state.Status == "failed" || state.ParentRepoID != 3 || state.ForkSHA != "" || state.LastSyncedAt != nil {
+					t.Fatalf("mapping results leaked into the default branch snapshot: %+v %v", state, err)
+				}
+				prs, err := mappings.PullRequests(ctx, 2)
+				if err != nil || prs[7].Number != 7 || prs[7].Open {
+					t.Fatalf("read-only PR reconciliation: %+v %v", prs, err)
+				}
+				if err := mappings.Replace(ctx, 2, 1, nil); err != nil {
+					t.Fatal(err)
+				}
+				state, err = data.ForkSyncStates().Get(ctx, 2)
+				if err != nil || state.Status != "unchecked" || state.LastCheckedAt != nil || state.ParentRepoID != 3 {
+					t.Fatalf("reset default snapshot: %+v %v", state, err)
+				}
+				checkRun, err := data.ForkSyncRuns().Enqueue(ctx, store.ForkSyncRun{Mode: "check", Trigger: "manual", Config: json.RawMessage(`{"mode":"check","repository_ids":[2]}`)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := service.Tick(ctx); err != nil {
+					t.Fatal(err)
+				}
+				state, err = data.ForkSyncStates().Get(ctx, 2)
+				if err != nil || state.Status != "behind" || state.Behind != 2 || state.ForkSHA != oldSHA || state.UpstreamSHA != newSHA {
+					items, _, _ := data.ForkSyncRuns().ListItems(ctx, checkRun.ID, store.ListFilter{})
+					t.Fatalf("default inspection after reset: %+v %v, history: %+v", state, err, items)
 				}
 			}
 		})

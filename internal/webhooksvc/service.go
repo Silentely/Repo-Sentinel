@@ -181,6 +181,13 @@ func (s *Service) Process(rowID, eventType, deliveryID, claimToken string, body 
 		}
 		proc.ReceivedAt = row.ReceivedAt
 	}
+	if s.Store != nil && eventType == "pull_request" {
+		if err := forksync.ObservePullRequestLifecycle(processCtx, s.Store, body, proc.ReceivedAt); err != nil {
+			s.markFailed(rowID, deliveryID, eventType, "fork_sync_pr_observation_failed", claimToken)
+			s.logError("fork sync PR observation failed", deliveryID, eventType, "fork_sync_pr_observation_failed", "", err.Error(), time.Since(startedAt).Milliseconds())
+			return
+		}
+	}
 	res, err := proc.Process(processCtx, eventType, deliveryID, body)
 	if err != nil {
 		s.markFailed(rowID, deliveryID, eventType, "normalize_failed", claimToken)

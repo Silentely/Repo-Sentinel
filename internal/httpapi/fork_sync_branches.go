@@ -17,15 +17,47 @@ import (
 	"github.com/Silentely/Repo-Sentinel/internal/store"
 )
 
-func forkSyncMappingRepository(ctx context.Context, data store.Store, id int64) (store.ForkSyncState, error) {
+var errForkSyncRepositoryDisabled = errors.New("fork sync repository disabled")
+
+func forkSyncEnabledMappingRepository(ctx context.Context, data store.Store, id int64) (store.ForkSyncState, error) {
 	state, err := data.ForkSyncStates().Get(ctx, id)
 	if err != nil {
 		return state, err
 	}
-	if !installationAllowsForkSync(ctx, data, state.InstallationID) {
+	if !state.Authorized || !installationAllowsForkSync(ctx, data, state.InstallationID) {
 		return state, store.ErrNotFound
 	}
+	settings, err := forksync.LoadSettings(ctx, data.Settings())
+	if err != nil {
+		return state, err
+	}
+	policy, err := forksync.LoadPolicy(ctx, data.Settings(), settings, id)
+	if err != nil {
+		return state, err
+	}
+	if policy.UserDisabled() || policy.Strategy == forksync.Disabled {
+		return state, errForkSyncRepositoryDisabled
+	}
 	return state, nil
+}
+
+// A branch request may follow a pause on another application instance.
+func readForkSyncMappingRepository(ctx context.Context, data store.Store, id int64) (store.ForkSyncState, error) {
+	var state store.ForkSyncState
+	err := data.WithTx(ctx, func(tx store.Store) error {
+		var err error
+		state, err = forkSyncEnabledMappingRepository(ctx, tx, id)
+		return err
+	})
+	return state, err
+}
+
+func (s *server) writeForkSyncMappingError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, errForkSyncRepositoryDisabled) {
+		s.writeAPIError(w, r, http.StatusConflict, "fork_sync_repository_disabled", nil)
+		return
+	}
+	s.writeMappedError(w, r, err)
 }
 
 func (s *server) filterForkSyncRunTargets(ctx context.Context, data store.Store, input *forksync.RunRequest, retry bool) error {
@@ -80,23 +112,27 @@ func (s *server) filterForkSyncRunTargets(ctx context.Context, data store.Store,
 func (s *server) getForkSyncMappings(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(chi.URLParam(r, "repoID"), 10, 64)
 	data, ctx := s.dependencies.Store, r.Context()
-	if _, err := forkSyncMappingRepository(ctx, data, id); err != nil {
-		s.writeMappedError(w, r, err)
-		return
-	}
-	rows, err := data.ForkSyncBranchMappings().List(ctx, id)
+	var snapshot store.ForkSyncMappingSnapshot
+	err := data.WithTx(ctx, func(tx store.Store) error {
+		if _, err := forkSyncEnabledMappingRepository(ctx, tx, id); err != nil {
+			return err
+		}
+		var err error
+		snapshot, err = tx.ForkSyncBranchMappings().Snapshot(ctx, id)
+		return err
+	})
 	if err != nil {
-		s.writeMappedError(w, r, err)
+		s.writeForkSyncMappingError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"mappings": rows})
+	writeJSON(w, http.StatusOK, snapshot)
 }
 
 func (s *server) getForkSyncMappingHistory(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(chi.URLParam(r, "repoID"), 10, 64)
 	data, ctx := s.dependencies.Store, r.Context()
-	if _, err := forkSyncMappingRepository(ctx, data, id); err != nil {
-		s.writeMappedError(w, r, err)
+	if _, err := readForkSyncMappingRepository(ctx, data, id); err != nil {
+		s.writeForkSyncMappingError(w, r, err)
 		return
 	}
 	mappingID := chi.URLParam(r, "mappingID")
@@ -118,40 +154,45 @@ func (s *server) putForkSyncMappings(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(chi.URLParam(r, "repoID"), 10, 64)
 	var input struct {
 		Mappings *[]store.ForkSyncBranchMapping `json:"mappings"`
+		Revision string                         `json:"revision"`
 	}
 	if !s.decodeRequestJSON(w, r, &input) {
 		return
 	}
-	if id <= 0 || input.Mappings == nil || !forksync.ValidBranchMappings(*input.Mappings) {
+	if id <= 0 || input.Mappings == nil || input.Revision == "" || !forksync.ValidBranchMappings(*input.Mappings) {
 		s.writeAPIError(w, r, http.StatusBadRequest, errorCodeValidationFailed, nil)
 		return
 	}
 	ctx := r.Context()
-	var rows []store.ForkSyncBranchMapping
+	var snapshot store.ForkSyncMappingSnapshot
 	err := s.dependencies.Store.WithTx(ctx, func(tx store.Store) error {
-		state, err := forkSyncMappingRepository(ctx, tx, id)
+		state, err := forkSyncEnabledMappingRepository(ctx, tx, id)
 		if err != nil {
 			return err
 		}
 		mappings := *input.Mappings
-		if err := tx.ForkSyncBranchMappings().Replace(ctx, id, state.InstallationID, mappings); err != nil {
+		if err := tx.ForkSyncBranchMappings().Replace(ctx, id, state.InstallationID, mappings, input.Revision); err != nil {
 			return err
 		}
-		rows, err = tx.ForkSyncBranchMappings().List(ctx, id)
+		snapshot, err = tx.ForkSyncBranchMappings().Snapshot(ctx, id)
 		if err != nil {
 			return err
 		}
-		metadata, err := json.Marshal(rows)
+		metadata, err := json.Marshal(snapshot.Mappings)
 		if err != nil {
 			return err
 		}
 		return s.forkSyncAudit(r, tx, "repositories.mappings", strconv.FormatInt(id, 10), metadata)
 	})
-	if err != nil {
-		s.writeMappedError(w, r, err)
+	if errors.Is(err, store.ErrConflict) {
+		s.writeAPIError(w, r, http.StatusConflict, "fork_sync_mapping_conflict", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"mappings": rows})
+	if err != nil {
+		s.writeForkSyncMappingError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, snapshot)
 }
 
 func (s *server) listForkSyncBranches(w http.ResponseWriter, r *http.Request) {
@@ -164,13 +205,21 @@ func (s *server) listForkSyncBranches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	state, err := forkSyncMappingRepository(ctx, s.dependencies.Store, id)
-	if err != nil || !state.Authorized {
+	state, err := readForkSyncMappingRepository(ctx, s.dependencies.Store, id)
+	if err != nil {
+		s.writeForkSyncMappingError(w, r, err)
+		return
+	}
+	stillAllowed := func() bool {
+		current, err := readForkSyncMappingRepository(ctx, s.dependencies.Store, id)
+		if err == nil && current.InstallationID == state.InstallationID {
+			return true
+		}
 		if err == nil {
 			err = store.ErrNotFound
 		}
-		s.writeMappedError(w, r, err)
-		return
+		s.writeForkSyncMappingError(w, r, err)
+		return false
 	}
 	client := s.dependencies.AppClient
 	if client == nil || !client.Configured() {
@@ -180,6 +229,9 @@ func (s *server) listForkSyncBranches(w http.ResponseWriter, r *http.Request) {
 	token, err := client.ReadInstallationToken(ctx, state.InstallationID)
 	if err != nil {
 		s.writeForkSyncBranchReadError(w, r, err, side)
+		return
+	}
+	if !stillAllowed() {
 		return
 	}
 	fork, err := client.GetForkDetails(ctx, token, state.FullName)
@@ -195,17 +247,15 @@ func (s *server) listForkSyncBranches(w http.ResponseWriter, r *http.Request) {
 	if side == "source" {
 		name = fork.Parent.FullName
 	}
+	if !stillAllowed() {
+		return
+	}
 	branches, next, err := client.ListForkBranches(ctx, token, name, page)
 	if err != nil {
 		s.writeForkSyncBranchReadError(w, r, err, side)
 		return
 	}
-	current, err := forkSyncMappingRepository(ctx, s.dependencies.Store, id)
-	if err != nil || !current.Authorized || current.InstallationID != state.InstallationID {
-		if err == nil {
-			err = store.ErrNotFound
-		}
-		s.writeMappedError(w, r, err)
+	if !stillAllowed() {
 		return
 	}
 	filtered := make([]string, 0, len(branches))

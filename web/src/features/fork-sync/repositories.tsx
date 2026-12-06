@@ -4,7 +4,8 @@ import { useDeferredValue, useState, type FormEvent } from "react";
 
 import { EmptyState } from "../../components/empty-state";
 import { QueryGate } from "../../components/query-gate";
-import { forkQueryKey, getRepositories, restoreRepositories, savePolicy, setRepositoriesDisabled, type ForkRepository, type RunMode, type Strategy } from "./api";
+import { forkQueryKey, getAccountRepositories, getForkInstallations, getRepositories, restoreRepositories, savePolicy, setRepositoriesDisabled, type ForkRepository, type RunMode, type Strategy } from "./api";
+import { BranchEditor, BranchSummary } from "./branches";
 import { dateLabel, Failure, Pagination, PullLink, Status, strategies } from "./display";
 
 const filters = [
@@ -13,18 +14,26 @@ const filters = [
   ["", "全部仓库"], ["enabled", "已启用"], ["user_disabled", "已停用"], ["sync_failed", "同步失败"], ["upstream_unavailable", "上游不可访问"], ["pending_pr", "待审核 PR"], ["permission_denied", "权限不足"],
 ] as const;
 
-export function Repositories({ action, busy }: { action: (mode: RunMode, ids: number[]) => void; busy: boolean }) {
+export function Repositories({ action, busy, showRun }: { action: (mode: RunMode, ids: number[], mappingID?: string) => void; busy: boolean; showRun: (id: string) => void }) {
   const client = useQueryClient();
   const [search, setSearch] = useState("");
   const query = useDeferredValue(search);
   const [status, setStatus] = useState("");
   const [sort, setSort] = useState("name");
+  const [account, setAccount] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<number[]>([]);
-  const [editing, setEditing] = useState<{ ids: number[]; strategy: Strategy; period?: number }>();
+  const [editing, setEditing] = useState<{ ids: number[]; strategy: Strategy; period?: number; row?: ForkRepository }>();
+  const installations = useQuery({ queryKey: [...forkQueryKey, "installations"], queryFn: ({ signal }) => getForkInstallations(signal) });
   const repos = useQuery({
     queryKey: [...forkQueryKey, "repositories", page, query, status, sort],
     queryFn: ({ signal }) => getRepositories(page, query, status, sort, signal),
+    enabled: !account,
+  });
+  const accountRepos = useQuery({
+    queryKey: [...forkQueryKey, "repositories", "installation", account, query, status, sort],
+    queryFn: ({ signal }) => getAccountRepositories(Number(account), query, status, sort, signal),
+    enabled: Boolean(account),
   });
   const policy = useMutation({
     mutationFn: ({ ids, strategy, period }: NonNullable<typeof editing>) => savePolicy(ids, strategy, period),
@@ -35,12 +44,24 @@ export function Repositories({ action, busy }: { action: (mode: RunMode, ids: nu
   });
   const toggleDisabled = useMutation({
     mutationFn: ({ ids, disabled }: { ids: number[]; disabled: boolean }) => disabled ? setRepositoriesDisabled(ids) : restoreRepositories(ids),
+    onMutate: ({ ids, disabled }) => {
+      if (disabled) setEditing((current) => current?.ids.some((id) => ids.includes(id)) ? undefined : current);
+    },
     onSuccess: () => { setSelected([]); setPage(1); return client.invalidateQueries({ queryKey: forkQueryKey }); },
   });
 
-  const rows = repos.data?.items ?? [];
+  const disablingIDs = toggleDisabled.isPending && toggleDisabled.variables.disabled ? toggleDisabled.variables.ids : [];
+  const canOperate = (row: ForkRepository) => canSelect(row) && !disablingIDs.includes(row.github_repo_id);
+  const rows = account ? (accountRepos.data ?? []).slice((page - 1) * 20, page * 20) : repos.data?.items ?? [];
+  const repositoryQuery = account ? accountRepos : repos;
+  const liveEditingRow = editing?.row && !repositoryQuery.isError
+    ? rows.find((row) => row.github_repo_id === editing.row?.github_repo_id && canOperate(row))
+    : undefined;
+  const total = account ? accountRepos.data?.length ?? 0 : repos.data?.total ?? 0;
+  const pageSize = account ? 20 : repos.data?.page_size ?? 20;
+  const owners = new Map(installations.data?.items.map((entry) => [entry.installation_id, entry]));
   const eligible = rows.map((row) => row.github_repo_id);
-  const runnable = rows.filter((row) => canSelect(row) && selected.includes(row.github_repo_id)).map((row) => row.github_repo_id);
+  const runnable = rows.filter((row) => canOperate(row) && selected.includes(row.github_repo_id)).map((row) => row.github_repo_id);
   const paused = rows.filter((row) => row.user_disabled && selected.includes(row.github_repo_id)).map((row) => row.github_repo_id);
   const enabled = selected.filter((id) => !paused.includes(id));
   const selectedOnPage = eligible.filter((id) => selected.includes(id));
@@ -62,9 +83,9 @@ export function Repositories({ action, busy }: { action: (mode: RunMode, ids: nu
     setPage(1);
   }
 
-  function edit(ids: number[], strategy: Strategy, period?: number) {
+  function edit(ids: number[], strategy: Strategy, period?: number, row?: ForkRepository) {
     policy.reset();
-    setEditing({ ids, strategy, period });
+    setEditing({ ids, strategy, period, row });
   }
 
   function submitPolicy(event: FormEvent<HTMLFormElement>) {
@@ -79,6 +100,10 @@ export function Repositories({ action, busy }: { action: (mode: RunMode, ids: nu
     <section aria-label="Fork 仓库" className="fork-stack">
       <div className="fork-toolbar">
         <input type="search" className="search-input" aria-label="搜索仓库或上游" placeholder="搜索仓库或上游" value={search} onChange={(event) => changeFilter(setSearch, event.target.value)} />
+        <select aria-label="所属账户" value={account} onChange={(event) => changeFilter(setAccount, event.target.value)} disabled={installations.isLoading || installations.isError}>
+          <option value="">全部账户与组织</option>
+          {installations.data?.items.map((entry) => <option key={entry.installation_id} value={entry.installation_id}>{entry.account_login} · {entry.account_type === "Organization" ? "组织" : "个人"}</option>)}
+        </select>
         <select aria-label="同步状态" value={status} onChange={(event) => changeFilter(setStatus, event.target.value)}>
           {filters.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
@@ -88,6 +113,7 @@ export function Repositories({ action, busy }: { action: (mode: RunMode, ids: nu
           <option value="last_checked_at">按最近检查</option>
         </select>
       </div>
+      {installations.error && <Failure error={installations.error} />}
 
       {selected.length > 0 && (
         <div className="fork-toolbar fork-selected" aria-live="polite">
@@ -102,8 +128,9 @@ export function Repositories({ action, busy }: { action: (mode: RunMode, ids: nu
         </div>
       )}
 
-      {editing && (
-        <form className="fork-policy fork-toolbar" onSubmit={submitPolicy} key={editing.ids.join(",")}>
+      {editing && (!editing.row || liveEditingRow) && (
+        <div className="fork-stack" key={editing.ids.join(",")}>
+        <form className="fork-policy fork-toolbar" onSubmit={submitPolicy}>
           <strong>修改 {editing.ids.length} 个仓库的策略</strong>
           <label>同步策略<select name="strategy" defaultValue={editing.strategy}>
             {Object.entries(strategies).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
@@ -112,16 +139,18 @@ export function Repositories({ action, busy }: { action: (mode: RunMode, ids: nu
           <button type="submit" className="primary-button" disabled={policy.isPending}>保存策略</button>
           <button type="button" className="quiet-button" disabled={policy.isPending} onClick={() => setEditing(undefined)}>取消编辑</button>
         </form>
+        {liveEditingRow && <BranchEditor row={liveEditingRow} />}
+        </div>
       )}
       {policy.error && <Failure error={policy.error} />}
       {toggleDisabled.error && <Failure error={toggleDisabled.error} />}
 
-      <QueryGate query={repos} isEmpty={!rows.length} emptyState={<EmptyState title="没有匹配的 Fork" description={query || status ? "可清除筛选重新搜索。" : "安装 GitHub App 后可检查已授权的 Fork。"} illustration="tree" />}>
+      <QueryGate query={repositoryQuery} isEmpty={!rows.length} emptyState={<EmptyState title="没有匹配的 Fork" description={query || status || account ? "可清除筛选重新搜索。" : "安装 GitHub App 后可检查已授权的 Fork。"} illustration="tree" />}>
         <div className="fork-table-scroll" tabIndex={0} aria-label="Fork 仓库明细">
           <table className="fork-table fork-repo-table">
             <thead><tr>
               <th scope="col"><input type="checkbox" aria-label="选择此页仓库" disabled={!eligible.length} checked={pageSelected} onChange={togglePage} /></th>
-              <th scope="col">仓库 / 上游</th><th scope="col">提交差异</th><th scope="col">策略 / 状态</th><th scope="col">最近检查 / 同步</th><th scope="col">操作</th>
+              <th scope="col">仓库 / 上游</th><th scope="col">所属账户</th><th scope="col">提交差异</th><th scope="col">策略 / 状态</th><th scope="col">最近检查 / 同步</th><th scope="col">操作</th>
             </tr></thead>
             <tbody>
               {rows.map((row) => (
@@ -132,17 +161,22 @@ export function Repositories({ action, busy }: { action: (mode: RunMode, ids: nu
                     <small>上游 {row.parent_full_name || "—"}{row.parent_default_branch ? ` · ${row.parent_default_branch}` : ""}</small>
                     {row.authorized && <small>Contents {permissionLevel(row.contents_read, row.contents_write)} · PR {permissionLevel(row.pull_requests_read, row.pull_requests_write)} · Workflows {permissionLevel(row.workflows_read, row.workflows_write)}</small>}
                   </th>
+                  <td data-label="所属账户">{owners.get(row.installation_id)?.account_login ?? row.full_name.split("/")[0]}
+                    {owners.has(row.installation_id) && <small>{owners.get(row.installation_id)?.account_type === "Organization" ? "组织" : "个人"}</small>}
+                  </td>
                   <td className="fork-mono" data-label="提交差异"><span title="领先">↑ {row.ahead ?? 0}</span><span title="落后"> · ↓ {row.behind ?? 0}</span></td>
-                  <td data-label="策略 / 状态"><Status value={row.status} /><small>{strategies[row.strategy] || "—"}</small><PermissionNote row={row} /><PullLink url={row.pr_url} /></td>
+                  <td data-label="策略 / 状态"><Status value={row.status} />{row.has_pending_pr && row.status !== "pending_pr" && <Status value="pending_pr" />}<small>{strategies[row.strategy] || "—"}</small><PermissionNote row={row} /><PullLink url={row.pr_url} />
+                    <BranchSummary row={row} busy={busy} blocked={!canOperate(row)} action={action} showRun={showRun} />
+                  </td>
                   <td className="fork-mono" data-label="最近检查 / 同步"><span>{dateLabel(row.last_checked_at)}</span><small>{dateLabel(row.last_synced_at)}</small></td>
                   <td className="fork-cell-actions">
                     <div className="fork-row-actions">
                       {row.user_disabled ? <><span>已停用</span><button type="button" className="quiet-button" disabled={toggleDisabled.isPending} onClick={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: false })}>恢复</button></> :
                         <button type="button" className="quiet-button" disabled={toggleDisabled.isPending} onClick={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: true })}>停用</button>}
-                      <button type="button" className="quiet-button" disabled={busy || !canSelect(row)} onClick={() => action("check", [row.github_repo_id])}>检查</button>
-                      <button type="button" className="quiet-button" disabled={busy || !canSelect(row)} onClick={() => action("dry_run", [row.github_repo_id])}>预演</button>
-                      <button type="button" className="quiet-button" disabled={busy || !canSelect(row) || row.strategy === "disabled"} onClick={() => action("sync", [row.github_repo_id])}>同步</button>
-                      <button type="button" className="quiet-button" disabled={!canSelect(row)} onClick={() => edit([row.github_repo_id], row.strategy, row.period_minutes)}>策略</button>
+                      <button type="button" className="quiet-button" disabled={busy || !canOperate(row)} onClick={() => action("check", [row.github_repo_id])}>检查</button>
+                      <button type="button" className="quiet-button" disabled={busy || !canOperate(row)} onClick={() => action("dry_run", [row.github_repo_id])}>预演</button>
+                      <button type="button" className="quiet-button" disabled={busy || !canOperate(row) || row.strategy === "disabled"} onClick={() => action("sync", [row.github_repo_id])}>同步</button>
+                      <button type="button" className="quiet-button" disabled={!canOperate(row)} onClick={() => edit([row.github_repo_id], row.strategy, row.period_minutes, row)}>策略</button>
                     </div>
                   </td>
                 </tr>
@@ -151,8 +185,7 @@ export function Repositories({ action, busy }: { action: (mode: RunMode, ids: nu
           </table>
         </div>
       </QueryGate>
-      {repos.data && repos.data.total > repos.data.page_size &&
-        <Pagination page={page} total={repos.data.total} size={repos.data.page_size} setPage={(next) => { setSelected([]); setPage(next); }} />}
+      {total > pageSize && <Pagination page={page} total={total} size={pageSize} setPage={(next) => { setSelected([]); setPage(next); }} />}
     </section>
   );
 }

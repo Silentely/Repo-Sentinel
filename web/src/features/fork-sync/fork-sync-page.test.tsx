@@ -23,3 +23,23 @@ it("submits a dry run for a selected repository and shows the persisted failure"
   await waitFor(() => expect(request).toHaveBeenCalledWith("/api/v1/fork-sync/runs", expect.objectContaining({ method: "POST", body: JSON.stringify({ mode: "dry_run", repository_ids: [42] }) })));
   expect(await screen.findByText("无法读取上游")).toBeInTheDocument();
 });
+
+it.each([{ total: 4, processed: 4, failed: 1, label: "75%" }, { total: 0, processed: 0, failed: 0, label: "—" }])(
+  "uses eligible items to calculate the latest sync batch success rate ($label)",
+  async ({ total, processed, failed, label }) => {
+    const finished = "2026-12-05T00:00:00Z";
+    request.mockImplementation(async (path: string) => {
+      if (path.endsWith("/settings")) return { enabled: false };
+      if (path.endsWith("/overview")) return { disabled: 2 };
+      return { items: [
+        { id: "check", mode: "check", finished_at: finished, total: 1, processed: 1 },
+        { id: "active", mode: "sync", status: "running", total: 1, processed: 0 },
+        { id: "sync", mode: "sync", finished_at: finished, total, processed, succeeded: total === 0 ? 0 : 3, failed, skipped: 0, cancelled: 0, disabled: 2 },
+      ] };
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><ForkSyncPage /></QueryClientProvider>);
+    const metric = await screen.findByText("批次成功率");
+    await waitFor(() => expect(metric.nextElementSibling).toHaveTextContent(label));
+  },
+);

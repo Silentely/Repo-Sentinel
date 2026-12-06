@@ -24,7 +24,7 @@ export function ForkSyncPage() {
   const [view, setView] = useState<View>("overview");
   const [selectedRun, setSelectedRun] = useState<string>();
   const [historyPage, setHistoryPage] = useState(1);
-  const [confirmation, setConfirmation] = useState<{ ids?: number[]; cancelRun?: string }>();
+  const [confirmation, setConfirmation] = useState<{ ids?: number[]; mappingID?: string; cancelRun?: string }>();
   const settings = useQuery({
     queryKey: [...forkQueryKey, "settings"],
     queryFn: ({ signal }) => getSettings(signal),
@@ -48,7 +48,7 @@ export function ForkSyncPage() {
     lastActiveRun.current = activeRunID;
   }, [activeRunID, client, recent.isSuccess]);
   const launch = useMutation({
-    mutationFn: ({ mode, ids }: { mode: RunMode; ids?: number[] }) => startRun(mode, ids),
+    mutationFn: ({ mode, ids, mappingID }: { mode: RunMode; ids?: number[]; mappingID?: string }) => startRun(mode, ids, mappingID),
     onSuccess: ({ id }) => showRun(id),
   });
   const updateRun = useMutation({
@@ -67,17 +67,17 @@ export function ForkSyncPage() {
     void client.invalidateQueries({ queryKey: forkQueryKey });
   }
 
-  function perform(mode: RunMode, ids?: number[]) {
+  function perform(mode: RunMode, ids?: number[], mappingID?: string) {
     launch.reset();
     updateRun.reset();
-    if (mode === "sync") setConfirmation({ ids });
-    else launch.mutate({ mode, ids });
+    if (mode === "sync") setConfirmation({ ids, mappingID });
+    else launch.mutate({ mode, ids, mappingID });
   }
 
   function confirm() {
     if (!confirmation) return;
     if (confirmation.cancelRun) updateRun.mutate({ id: confirmation.cancelRun, action: "cancel" });
-    else launch.mutate({ mode: "sync", ids: confirmation.ids });
+    else launch.mutate({ mode: "sync", ids: confirmation.ids, mappingID: confirmation.mappingID });
     setConfirmation(undefined);
   }
 
@@ -115,7 +115,7 @@ export function ForkSyncPage() {
 
       <div className="fork-surface">
         {view === "overview" && <Overview settings={settings.data} showRun={showRun} />}
-        {view === "repositories" && <Repositories action={perform} busy={busy} />}
+        {view === "repositories" && <Repositories action={perform} busy={busy} showRun={showRun} />}
         {view === "history" && (
           <History
             page={historyPage} setPage={setHistoryPage} selected={selectedRun} select={setSelectedRun}
@@ -129,7 +129,7 @@ export function ForkSyncPage() {
       <ConfirmDialog
         open={Boolean(confirmation)} title={confirmation?.cancelRun ? "取消同步任务" : "确认同步"}
         message={confirmation?.cancelRun ? "正在执行的 GitHub 请求可能已经生效，系统会停止后续写入并记录各仓库的实际结果。" :
-          `系统将按策略处理${confirmation?.ids ? `所选 ${confirmation.ids.length} 个` : "所有已启用"}仓库。直接同步或 PR 策略可能修改已授权的 GitHub 仓库。`}
+          `系统将按策略处理${confirmation?.mappingID ? "所选分支映射" : confirmation?.ids ? `所选 ${confirmation.ids.length} 个仓库` : "所有已启用仓库"}。直接同步或 PR 策略可能修改已授权的 GitHub 仓库。`}
         confirmLabel={confirmation?.cancelRun ? "确认取消" : "开始同步"}
         onConfirm={confirm} onCancel={() => setConfirmation(undefined)} danger={Boolean(confirmation?.cancelRun)} busy={busy}
       />
@@ -156,6 +156,11 @@ function Overview({ settings, showRun }: { settings?: ForkSettings; showRun: (id
     queryFn: ({ signal }) => getRuns(1, signal),
   });
   const rows = runs.data?.items ?? [];
+  const latestSync = rows.find((run) => run.mode === "sync" && run.finished_at);
+  const successful = latestSync ? (latestSync.succeeded ?? 0) + (latestSync.already_current ?? 0) + (latestSync.pending_pr ?? 0) : 0;
+  const successRate = latestSync && latestSync.total > 0
+    ? `${Math.round(100 * successful / latestSync.total)}%`
+    : "—";
   const trend = rows.flatMap((run) => {
     const seconds = elapsed(run.started_at, run.finished_at);
     return seconds === null ? [] : [{ run, seconds }];
@@ -169,6 +174,11 @@ function Overview({ settings, showRun }: { settings?: ForkSettings; showRun: (id
           {metrics.map(([status, label]) => (
             <div key={status}><dt>{label}</dt><dd>{overview.data?.[status] ?? "—"}</dd></div>
           ))}
+          <div>
+            <dt>批次成功率</dt>
+            <dd>{runs.isError ? "—" : successRate}</dd>
+            <dd className="fork-metric-caption">最近结束的同步批次{latestSync && latestSync.total > 0 ? ` · ${successful} / ${latestSync.total}` : ""}</dd>
+          </div>
         </dl>
       </QueryGate>
       <div className="fork-overview-grid">
@@ -270,7 +280,9 @@ function History({ page, setPage, selected, select, busy, retry, cancel }: Histo
                       const seconds = elapsed(item.started_at, item.finished_at);
                       return (
                         <li key={item.id}>
-                          <div className="fork-detail-header"><div><strong>{item.repository}</strong><small className="fork-muted">上游 {item.parent_full_name || "—"}</small></div>
+                          <div className="fork-detail-header"><div><strong>{item.repository}</strong><small className="fork-muted">上游 {item.parent_full_name || "—"}</small>
+                            {item.source_branch && item.target_branch && <small className="fork-mono">{item.source_branch} → {item.target_branch}</small>}
+                          </div>
                             <Status value={item.status} />
                             <span className="fork-mono">{seconds === null ? "—" : `${seconds.toFixed(1)} s`} · {item.attempts ?? 0} 次尝试</span>
                             <PullLink url={item.pr_url} number={item.pr_number} />

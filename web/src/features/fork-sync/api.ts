@@ -54,6 +54,26 @@ export interface ForkRepository {
   pull_requests_permission?: string;
   error_code?: string;
   error_message?: string;
+  mappings?: BranchMapping[];
+  has_pending_pr?: boolean;
+}
+
+export interface BranchMappingDraft {
+  id?: string;
+  config_version?: string;
+  source_branch: string;
+  target_branch: string;
+  enabled: boolean;
+  strategy?: Strategy;
+  period_minutes?: number;
+}
+
+export interface BranchMapping extends BranchMappingDraft {
+  id: string;
+  config_version: string;
+  last_result?: ForkRunItem;
+  open_pr?: { number: number; url: string };
+  last_synced_at?: string;
 }
 
 export interface ForkRun {
@@ -78,6 +98,9 @@ export interface ForkRun {
 
 export interface ForkRunItem {
   id: string;
+  run_id?: string;
+  source_branch?: string;
+  target_branch?: string;
   github_repo_id: number;
   repository: string;
   parent_full_name: string;
@@ -150,6 +173,44 @@ export function getRepositories(page: number, search: string, status: string, so
   return apiRequest<Page<ForkRepository>>(base + "/repositories?" + params.toString(), { signal });
 }
 
+export async function getAccountRepositories(installationID: number, search: string, status: string, sort: string, signal: AbortSignal) {
+  const items: ForkRepository[] = [];
+  for (let page = 1; ; page++) {
+    const result = await getRepositories(page, search, status, sort, signal, 100);
+    items.push(...result.items.filter((row) => row.installation_id === installationID));
+    if (!result.items.length || page * result.page_size >= result.total) return items;
+  }
+}
+
+function repositoryPath(id: number) {
+  return base + "/repositories/" + id;
+}
+
+interface MappingSnapshot {
+  mappings: BranchMapping[];
+  revision: string;
+}
+
+export function getMappings(id: number, signal: AbortSignal) {
+  return apiRequest<MappingSnapshot>(repositoryPath(id) + "/mappings", { signal });
+}
+
+export function saveMappings(id: number, mappings: BranchMappingDraft[], revision: string) {
+  return apiRequest<MappingSnapshot>(repositoryPath(id) + "/mappings", {
+    method: "PUT", body: JSON.stringify({ mappings, revision }),
+  });
+}
+
+export function getBranches(id: number, side: "source" | "target", q: string, page: number, signal: AbortSignal) {
+  const params = new URLSearchParams({ side, q, page: String(page) });
+  return apiRequest<{ items: string[]; next_page: number }>(repositoryPath(id) + "/branches?" + params, { signal });
+}
+
+export function getMappingHistory(id: number, mappingID: string, page: number, signal: AbortSignal) {
+  const params = new URLSearchParams({ page: String(page), page_size: "20" });
+  return apiRequest<Page<ForkRunItem>>(repositoryPath(id) + "/mappings/" + encodeURIComponent(mappingID) + "/history?" + params, { signal });
+}
+
 export function getRuns(page: number, signal: AbortSignal) {
   return apiRequest<Page<ForkRun>>(base + "/runs?" + new URLSearchParams({ page: String(page), page_size: "20" }), { signal });
 }
@@ -181,10 +242,10 @@ export function restoreRepositories(repositoryIDs: number[]) {
   });
 }
 
-export function startRun(mode: RunMode, repositoryIDs?: number[]) {
+export function startRun(mode: RunMode, repositoryIDs?: number[], mappingID?: string) {
   return apiRequest<{ id: string }>(base + "/runs", {
     method: "POST",
-    body: JSON.stringify({ mode, repository_ids: repositoryIDs }),
+    body: JSON.stringify({ mode, repository_ids: repositoryIDs, mapping_id: mappingID }),
   });
 }
 

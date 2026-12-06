@@ -210,7 +210,7 @@ func AggregateBranchMappings(state store.ForkSyncState, mappings []store.ForkSyn
 
 // Persist once per repository after its mapping workers finish. Updating the
 // repository observation in each worker would invalidate its sibling tasks.
-func (s *Service) saveBranchAggregate(ctx context.Context, task candidate, details githubx.ForkDetails) error {
+func (s *Service) saveBranchMetadata(ctx context.Context, task candidate, details githubx.ForkDetails) error {
 	err := s.Store.WithTx(ctx, func(tx store.Store) error {
 		if err := checkRepositoryObservation(ctx, tx, task); err != nil {
 			return err
@@ -219,7 +219,7 @@ func (s *Service) saveBranchAggregate(ctx context.Context, task candidate, detai
 		if err != nil || len(mappings) == 0 {
 			return err
 		}
-		state := AggregateBranchMappings(s.observedRepository(task, details), mappings)
+		state := s.observedRepository(task, details)
 		s.updatePermissions(&state, true)
 		_, err = tx.ForkSyncStates().UpsertObserved(ctx, state, task.observation)
 		return err

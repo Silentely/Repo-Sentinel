@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -14,26 +15,74 @@ import (
 )
 
 type ForkSyncBranchMapping struct {
-	ID             string           `json:"id"`
-	InstallationID int64            `json:"installation_id"`
-	GitHubRepoID   int64            `json:"github_repo_id"`
-	SourceBranch   string           `json:"source_branch"`
-	TargetBranch   string           `json:"target_branch"`
-	Enabled        bool             `json:"enabled"`
-	Strategy       string           `json:"strategy,omitempty"`
-	PeriodMinutes  int              `json:"period_minutes,omitempty"`
-	ConfigVersion  string           `json:"config_version"`
-	LastResult     *ForkSyncRunItem `json:"last_result,omitempty"`
-	LastSyncedAt   *time.Time       `json:"last_synced_at,omitempty"`
-	CreatedAt      time.Time        `json:"created_at"`
-	UpdatedAt      time.Time        `json:"updated_at"`
+	ID             string               `json:"id"`
+	InstallationID int64                `json:"installation_id"`
+	GitHubRepoID   int64                `json:"github_repo_id"`
+	SourceBranch   string               `json:"source_branch"`
+	TargetBranch   string               `json:"target_branch"`
+	Enabled        bool                 `json:"enabled"`
+	Strategy       string               `json:"strategy,omitempty"`
+	PeriodMinutes  int                  `json:"period_minutes,omitempty"`
+	ConfigVersion  string               `json:"config_version"`
+	OpenPR         *ForkSyncPullRequest `json:"open_pr,omitempty"`
+	LastResult     *ForkSyncRunItem     `json:"last_result,omitempty"`
+	LastSyncedAt   *time.Time           `json:"last_synced_at,omitempty"`
+	CreatedAt      time.Time            `json:"created_at"`
+	UpdatedAt      time.Time            `json:"updated_at"`
 }
 
 type ForkSyncBranchMappingStore interface {
 	List(context.Context, int64) ([]ForkSyncBranchMapping, error)
 	MinimumPeriod(context.Context, []int64) (int, error)
-	Replace(context.Context, int64, int64, []ForkSyncBranchMapping) error
+	Replace(context.Context, int64, int64, []ForkSyncBranchMapping, ...string) error
+	Snapshot(context.Context, int64) (ForkSyncMappingSnapshot, error)
 	SaveResult(context.Context, ForkSyncBranchMapping, ForkSyncRunItem) error
+	PullRequests(context.Context, int64) (map[int]ForkSyncPullRequest, error)
+	SavePullRequest(context.Context, int64, ForkSyncPullRequest, bool) error
+}
+
+type ForkSyncMappingSnapshot struct {
+	Mappings []ForkSyncBranchMapping `json:"mappings"`
+	Revision string                  `json:"revision"`
+}
+
+func mappingRevisionKey(repoID int64) string {
+	return fmt.Sprintf("fork_sync.mapping_revision.%d", repoID)
+}
+
+func (s *forkSyncBranchMappingStore) revision(ctx context.Context, repoID int64) (string, error) {
+	row, err := s.store.Settings().Get(ctx, mappingRevisionKey(repoID))
+	if errors.Is(err, ErrNotFound) {
+		return "initial", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var revision string
+	err = json.Unmarshal(row.ValueJSON, &revision)
+	return revision, err
+}
+
+func (s *forkSyncBranchMappingStore) Snapshot(ctx context.Context, repoID int64) (ForkSyncMappingSnapshot, error) {
+	var snapshot ForkSyncMappingSnapshot
+	if !s.store.inTx {
+		err := s.store.WithTx(ctx, func(tx Store) error {
+			var err error
+			snapshot, err = tx.ForkSyncBranchMappings().Snapshot(ctx, repoID)
+			return err
+		})
+		return snapshot, err
+	}
+	if err := s.lockRepository(ctx, repoID); err != nil {
+		return snapshot, err
+	}
+	var err error
+	snapshot.Revision, err = s.revision(ctx, repoID)
+	if err != nil {
+		return snapshot, err
+	}
+	snapshot.Mappings, err = s.List(ctx, repoID)
+	return snapshot, err
 }
 
 func (s *forkSyncBranchMappingStore) MinimumPeriod(ctx context.Context, installationIDs []int64) (int, error) {
@@ -85,10 +134,10 @@ func (s *forkSyncBranchMappingStore) List(ctx context.Context, repoID int64) ([]
 	return out, nil
 }
 
-func (s *forkSyncBranchMappingStore) Replace(ctx context.Context, repoID, installationID int64, mappings []ForkSyncBranchMapping) error {
+func (s *forkSyncBranchMappingStore) Replace(ctx context.Context, repoID, installationID int64, mappings []ForkSyncBranchMapping, expectedRevision ...string) error {
 	if !s.store.inTx {
 		return s.store.WithTx(ctx, func(tx Store) error {
-			return tx.ForkSyncBranchMappings().Replace(ctx, repoID, installationID, mappings)
+			return tx.ForkSyncBranchMappings().Replace(ctx, repoID, installationID, mappings, expectedRevision...)
 		})
 	}
 	if repoID <= 0 || installationID <= 0 || len(mappings) > 100 {
@@ -96,6 +145,15 @@ func (s *forkSyncBranchMappingStore) Replace(ctx context.Context, repoID, instal
 	}
 	if err := s.lockRepository(ctx, repoID); err != nil {
 		return err
+	}
+	if len(expectedRevision) > 0 {
+		revision, err := s.revision(ctx, repoID)
+		if err != nil {
+			return err
+		}
+		if expectedRevision[0] != revision {
+			return ErrConflict
+		}
 	}
 	client := s.store.client.ForkSyncBranchMapping
 	existing, err := s.List(ctx, repoID)
@@ -153,7 +211,24 @@ func (s *forkSyncBranchMappingStore) Replace(ctx context.Context, repoID, instal
 			return mapStoreError(err)
 		}
 	}
-	return nil
+	if (len(existing) == 0) != (len(mappings) == 0) {
+		state := s.store.client.ForkSyncState.UpdateOneID(repoID).SetUpdatedAt(now.Truncate(time.Microsecond))
+		if len(mappings) == 0 {
+			// Older releases persisted custom summaries in the default snapshot.
+			state.SetStatus("unchecked").SetForkSha("").SetUpstreamSha("").SetAhead(0).SetBehind(0).
+				SetPrNumber(0).SetPrURL("").SetErrorCode("").SetErrorMessage("").ClearLastCheckedAt().ClearLastSyncedAt()
+		}
+		if err := state.Exec(ctx); err != nil {
+			return mapStoreError(err)
+		}
+	}
+	// Persist the revision even when the replacement leaves no mapping rows.
+	revision, err := json.Marshal(newID())
+	if err != nil {
+		return err
+	}
+	_, err = s.store.Settings().Upsert(ctx, SystemSetting{Key: mappingRevisionKey(repoID), ValueJSON: revision, UpdatedBy: "fork_sync"})
+	return err
 }
 
 func (s *forkSyncBranchMappingStore) SaveResult(ctx context.Context, mapping ForkSyncBranchMapping, item ForkSyncRunItem) error {
@@ -179,7 +254,21 @@ func (s *forkSyncBranchMappingStore) SaveResult(ctx context.Context, mapping For
 	if item.Status == "synced" && item.FinishedAt != nil {
 		update.SetLastSyncedAt(*item.FinishedAt)
 	}
-	return mapStoreError(update.Exec(ctx))
+	if err := update.Exec(ctx); err != nil {
+		return mapStoreError(err)
+	}
+	if mapping.LastResult != nil && mapping.LastResult.PRNumber > 0 {
+		prs, err := s.PullRequests(ctx, mapping.GitHubRepoID)
+		if err != nil {
+			return err
+		}
+		if _, tracked := prs[mapping.LastResult.PRNumber]; !tracked {
+			if err := s.recordMappingPullRequest(ctx, mapping, *mapping.LastResult); err != nil {
+				return err
+			}
+		}
+	}
+	return s.recordMappingPullRequest(ctx, mapping, item)
 }
 
 // Serialize replacements and observations on a stable repository row, including
