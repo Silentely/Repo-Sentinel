@@ -38,14 +38,36 @@ describe("CommandPalette 全局指令面板", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("open 为 true 时渲染搜索输入框与常用导航指令", () => {
+  it("open 为 true 时渲染搜索输入框、与侧边栏一致的语义分组与全部页面入口", () => {
     const onClose = vi.fn();
     renderPalette({ open: true, onClose });
 
     expect(screen.getByPlaceholderText(/输入指令或搜索/)).toBeInTheDocument();
-    expect(screen.getByText("仪表盘")).toBeInTheDocument();
-    expect(screen.getByText("Issues")).toBeInTheDocument();
-    expect(screen.getByText("Pull Requests")).toBeInTheDocument();
+    const groups = Array.from(document.querySelectorAll(".command-palette-group__label")).map(
+      (el) => el.textContent?.trim(),
+    );
+    expect(groups).toEqual(["概览", "工作区", "自动化与运维", "系统", "危险动作"]);
+
+    for (const title of [
+      "仪表盘",
+      "仓库管理",
+      "上游同步",
+      "Issues",
+      "Pull Requests",
+      "Actions",
+      "安全告警",
+      "任务中心",
+      "AI 审查与配置",
+      "Star Release",
+      "渠道配置",
+      "投递记录",
+      "Webhook 检查",
+      "GitHub App",
+      "设置",
+      "关于",
+    ]) {
+      expect(screen.getByText(title)).toBeInTheDocument();
+    }
   });
 
   it("支持根据关键词筛选指令", () => {

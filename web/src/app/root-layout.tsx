@@ -1,26 +1,5 @@
-import {
-  Activity,
-  Archive,
-  Bell,
-  FolderGit2,
-  GitFork,
-  GitPullRequest,
-  Info,
-  ListChecks,
-  ListTodo,
-  LogOut,
-  Menu,
-  Radio,
-  Rocket,
-  Search,
-  Send,
-  Settings,
-  Shield,
-  Sparkles,
-  Workflow,
-  X,
-} from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { LogOut, Menu, Search, X } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 
@@ -35,6 +14,11 @@ import { dashboardQueryOptions, settingsQueryOptions } from "../features/monitor
 import { useLiveEventStream } from "../lib/sse-client";
 import { useModalLayer } from "../lib/use-modal-layer";
 import { CommandPalette, useGlobalHotkeys } from "../components/command-palette";
+import {
+  getVisibleNavGroups,
+  type NavBadgeKey,
+  type NavFeatureFlags,
+} from "./navigation";
 
 export interface RootLayoutProps {
   session: AuthenticationResponse;
@@ -153,20 +137,29 @@ export function RootLayout({ session }: RootLayoutProps) {
       : "ready";
   const healthLabel = healthState === "ready" ? "服务正常" : healthState === "warning" ? "检查中" : "需要关注";
 
-  // 功能模块开关：关闭后侧边栏隐藏对应入口（与 FeatureGuard / 采集门禁一致）。
-  const featureIssues = settings.data?.["feature.issues"] !== false;
-  const featurePRs = settings.data?.["feature.pull_requests"] !== false;
-  const featureActions = settings.data?.["feature.actions"] !== false;
-  const featureAlerts = settings.data?.["feature.security_alerts"] !== false;
-  const featureStarredReleases = settings.data?.["feature.starred_releases"] !== false;
+  // 功能模块开关：关闭后侧边栏与命令面板同步隐藏对应入口（与 FeatureGuard / 采集门禁一致）。
+  const featureFlags = useMemo<NavFeatureFlags>(
+    () => ({
+      "feature.issues": settings.data?.["feature.issues"] !== false,
+      "feature.pull_requests": settings.data?.["feature.pull_requests"] !== false,
+      "feature.actions": settings.data?.["feature.actions"] !== false,
+      "feature.security_alerts": settings.data?.["feature.security_alerts"] !== false,
+      "feature.starred_releases": settings.data?.["feature.starred_releases"] !== false,
+    }),
+    [settings.data],
+  );
+
+  const visibleNavGroups = useMemo(() => getVisibleNavGroups(featureFlags), [featureFlags]);
 
   // 侧边栏徽章数据
   const stats = dashboard.data;
-  const openIssues = featureIssues ? (stats?.open_issues ?? 0) : 0;
-  const openPRs = featurePRs ? (stats?.open_pulls ?? 0) : 0;
-  const failedActions = featureActions ? (stats?.failed_actions ?? 0) : 0;
-  const openSecurity = featureAlerts ? (stats?.open_security ?? 0) : 0;
-  const outboxDead = stats?.outbox_dead ?? 0;
+  const badgeCounts: Record<NavBadgeKey, number> = {
+    open_issues: featureFlags["feature.issues"] ? (stats?.open_issues ?? 0) : 0,
+    open_pulls: featureFlags["feature.pull_requests"] ? (stats?.open_pulls ?? 0) : 0,
+    failed_actions: featureFlags["feature.actions"] ? (stats?.failed_actions ?? 0) : 0,
+    open_security: featureFlags["feature.security_alerts"] ? (stats?.open_security ?? 0) : 0,
+    outbox_dead: stats?.outbox_dead ?? 0,
+  };
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -183,7 +176,11 @@ export function RootLayout({ session }: RootLayoutProps) {
 
   return (
     <div className="app-shell">
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        featureFlags={featureFlags}
+      />
       <aside
         id="app-sidebar"
         ref={sidebarRef}
@@ -212,92 +209,31 @@ export function RootLayout({ session }: RootLayoutProps) {
           )}
         </div>
         <nav className="app-nav" aria-label="主要页面">
-          <span className="app-nav__label">概览</span>
-          <Link to="/" activeProps={{ "aria-current": "page" }} activeOptions={{ exact: true }}>
-            <Activity aria-hidden="true" size={17} />
-            <span>仪表盘</span>
-          </Link>
-          <Link to="/repos" activeProps={{ "aria-current": "page" }}>
-            <Archive aria-hidden="true" size={17} />
-            <span>仓库管理</span>
-          </Link>
-          <Link to="/fork-sync" activeProps={{ "aria-current": "page" }}>
-            <GitFork aria-hidden="true" size={17} />
-            <span>上游同步</span>
-          </Link>
-          <span className="app-nav__label">工作区</span>
-          {featureIssues ? (
-            <Link to="/issues" activeProps={{ "aria-current": "page" }}>
-              <ListTodo aria-hidden="true" size={17} />
-              <span>Issues</span>
-              {openIssues > 0 && <span className="nav-badge nav-badge--info">{openIssues}</span>}
-            </Link>
-          ) : null}
-          {featurePRs ? (
-            <Link to="/pull-requests" activeProps={{ "aria-current": "page" }}>
-              <GitPullRequest aria-hidden="true" size={17} />
-              <span>Pull Requests</span>
-              {openPRs > 0 && <span className="nav-badge nav-badge--success">{openPRs}</span>}
-            </Link>
-          ) : null}
-          {featureActions ? (
-            <Link to="/actions" activeProps={{ "aria-current": "page" }}>
-              <Workflow aria-hidden="true" size={17} />
-              <span>Actions</span>
-              {failedActions > 0 && <span className="nav-badge nav-badge--warning">{failedActions}</span>}
-            </Link>
-          ) : null}
-          {featureAlerts ? (
-            <Link to="/security" activeProps={{ "aria-current": "page" }}>
-              <Shield aria-hidden="true" size={17} />
-              <span>安全告警</span>
-              {openSecurity > 0 && <span className="nav-badge nav-badge--danger">{openSecurity}</span>}
-            </Link>
-          ) : null}
-          <span className="app-nav__label">通知</span>
-          <Link to="/notifications" activeProps={{ "aria-current": "page" }} activeOptions={{ exact: true }}>
-            <Bell aria-hidden="true" size={17} />
-            <span>渠道配置</span>
-          </Link>
-          <Link to="/notifications/outbox" activeProps={{ "aria-current": "page" }}>
-            <Send aria-hidden="true" size={17} />
-            <span>投递记录</span>
-            {outboxDead > 0 && <span className="nav-badge nav-badge--warning">{outboxDead}</span>}
-          </Link>
-          <Link to="/webhooks" activeProps={{ "aria-current": "page" }}>
-            <Radio aria-hidden="true" size={17} />
-            <span>Webhook 检查</span>
-          </Link>
-          <Link to="/tasks" activeProps={{ "aria-current": "page" }}>
-            <ListChecks aria-hidden="true" size={17} />
-            <span>任务中心</span>
-          </Link>
-          {featureStarredReleases ? (
-            <>
-              <span className="app-nav__label">追踪</span>
-              <Link to="/starred-releases" activeProps={{ "aria-current": "page" }}>
-                <Rocket aria-hidden="true" size={17} />
-                <span>Star Release</span>
-              </Link>
-            </>
-          ) : null}
-          <span className="app-nav__label">系统</span>
-          <Link to="/ai" activeProps={{ "aria-current": "page" }}>
-            <Sparkles aria-hidden="true" size={17} />
-            <span>AI 审查与配置</span>
-          </Link>
-          <Link to="/github" activeProps={{ "aria-current": "page" }}>
-            <FolderGit2 aria-hidden="true" size={17} />
-            <span>GitHub App</span>
-          </Link>
-          <Link to="/settings" activeProps={{ "aria-current": "page" }}>
-            <Settings aria-hidden="true" size={17} />
-            <span>设置</span>
-          </Link>
-          <Link to="/about" activeProps={{ "aria-current": "page" }}>
-            <Info aria-hidden="true" size={17} />
-            <span>关于</span>
-          </Link>
+          {visibleNavGroups.map((group) => (
+            <Fragment key={group.id}>
+              <span className="app-nav__label" data-nav-group={group.id}>
+                {group.label}
+              </span>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const badgeValue = item.badgeKey ? badgeCounts[item.badgeKey] : 0;
+                return (
+                  <Link
+                    key={item.id}
+                    to={item.to}
+                    activeProps={{ "aria-current": "page" }}
+                    activeOptions={item.exact ? { exact: true } : undefined}
+                  >
+                    <Icon aria-hidden="true" size={17} />
+                    <span>{item.label}</span>
+                    {badgeValue > 0 && item.badgeTone ? (
+                      <span className={`nav-badge nav-badge--${item.badgeTone}`}>{badgeValue}</span>
+                    ) : null}
+                  </Link>
+                );
+              })}
+            </Fragment>
+          ))}
         </nav>
       </aside>
 

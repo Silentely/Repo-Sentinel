@@ -3784,6 +3784,26 @@ a.status-item--link:focus-visible {
   border: 1px solid transparent;
 }
 
+.command-palette-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.command-palette-group + .command-palette-group {
+  margin-top: 6px;
+}
+
+.command-palette-group__label {
+  padding: 6px 10px 4px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .command-palette-item:hover,
 .command-palette-item.selected {
   background: var(--bg-panel-warm-light);

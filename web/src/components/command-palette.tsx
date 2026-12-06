@@ -1,36 +1,26 @@
 import {
-  Activity,
   AlertTriangle,
   ArrowRight,
-  Bell,
   Check,
-  FolderGit2,
-  GitPullRequest,
-  Info,
-  ListChecks,
-  ListTodo,
   RefreshCw,
   Search,
-  Settings,
-  Shield,
-  Sparkles,
-  Star,
-  Workflow,
   X,
 } from "lucide-react";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { getVisibleNavGroups, type NavFeatureFlags } from "../app/navigation";
 import { reconcileAll, retryAllDeadOutbox } from "../features/monitor/api";
 import { useModalLayer } from "../lib/use-modal-layer";
 
 export interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
+  featureFlags?: NavFeatureFlags;
 }
 
 interface PaletteAction {
   id: string;
-  category: "导航" | "视图" | "危险动作";
+  category: string;
   title: string;
   subtitle?: string;
   shortcut?: string;
@@ -40,7 +30,7 @@ interface PaletteAction {
   perform: () => void | Promise<void>;
 }
 
-export function CommandPalette({ open, onClose }: CommandPaletteProps) {
+export function CommandPalette({ open, onClose, featureFlags }: CommandPaletteProps) {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -83,146 +73,26 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   }, [open]);
 
   const actions = useMemo<PaletteAction[]>(() => {
+    const navActions: PaletteAction[] = getVisibleNavGroups(featureFlags).flatMap((group) =>
+      group.items.map((item) => {
+        const Icon = item.icon;
+        return {
+          id: item.id,
+          category: group.label,
+          title: item.label,
+          subtitle: item.subtitle,
+          shortcut: item.shortcut,
+          icon: <Icon size={16} />,
+          perform: () => {
+            navigate({ to: item.to });
+            onClose();
+          },
+        };
+      }),
+    );
+
     return [
-      {
-        id: "nav-dashboard",
-        category: "导航",
-        title: "仪表盘",
-        subtitle: "系统核心指标态势、活跃仓库与新鲜度",
-        shortcut: "G D",
-        icon: <Activity size={16} />,
-        perform: () => {
-          navigate({ to: "/" });
-          onClose();
-        },
-      },
-      {
-        id: "nav-issues",
-        category: "导航",
-        title: "Issues",
-        subtitle: "收件箱与分诊流，查看与管理未关闭/已归档 Issue",
-        shortcut: "G I",
-        icon: <ListTodo size={16} />,
-        perform: () => {
-          navigate({ to: "/issues" });
-          onClose();
-        },
-      },
-      {
-        id: "nav-prs",
-        category: "导航",
-        title: "Pull Requests",
-        subtitle: "合并请求、审核状态与自动化检查",
-        shortcut: "G P",
-        icon: <GitPullRequest size={16} />,
-        perform: () => {
-          navigate({ to: "/pull-requests" });
-          onClose();
-        },
-      },
-      {
-        id: "nav-actions",
-        category: "导航",
-        title: "Actions 运行",
-        subtitle: "CI/CD 工作流构建状态与耗时洞察",
-        shortcut: "G R",
-        icon: <Workflow size={16} />,
-        perform: () => {
-          navigate({ to: "/actions" });
-          onClose();
-        },
-      },
-      {
-        id: "nav-security",
-        category: "导航",
-        title: "安全告警",
-        subtitle: "Dependabot、Code Scanning 与 Secret Scanning",
-        shortcut: "G A",
-        icon: <Shield size={16} />,
-        perform: () => {
-          navigate({ to: "/security" });
-          onClose();
-        },
-      },
-      {
-        id: "nav-releases",
-        category: "导航",
-        title: "Star Releases",
-        subtitle: "已 Star 仓库的发布动态追踪",
-        icon: <Star size={16} />,
-        perform: () => {
-          navigate({ to: "/starred-releases" });
-          onClose();
-        },
-      },
-      {
-        id: "nav-repos",
-        category: "导航",
-        title: "仓库管理",
-        subtitle: "已纳管的自有仓与外部公开仓",
-        icon: <FolderGit2 size={16} />,
-        perform: () => {
-          navigate({ to: "/repos" });
-          onClose();
-        },
-      },
-      {
-        id: "nav-notifications",
-        category: "导航",
-        title: "通知渠道配置",
-        subtitle: "Telegram、飞书、企业微信与钉钉推送及免打扰",
-        shortcut: "G N",
-        icon: <Bell size={16} />,
-        perform: () => {
-          navigate({ to: "/notifications" });
-          onClose();
-        },
-      },
-      {
-        id: "nav-tasks",
-        category: "导航",
-        title: "任务中心",
-        subtitle: "统一观测后台任务运行状态、耗时与失败详情",
-        icon: <ListChecks size={16} />,
-        perform: () => {
-          navigate({ to: "/tasks" });
-          onClose();
-        },
-      },
-      {
-        id: "nav-ai",
-        category: "导航",
-        title: "AI 审查与配置",
-        subtitle: "大模型配置、审查策略、Jev 熔断预算与审查历史",
-        icon: <Sparkles size={16} />,
-        perform: () => {
-          navigate({ to: "/ai" });
-          onClose();
-        },
-      },
-      {
-        id: "nav-settings",
-        category: "导航",
-        title: "系统设置",
-        subtitle: "数据保留策略、时区与全局偏好",
-        shortcut: "G S",
-        icon: <Settings size={16} />,
-        perform: () => {
-          navigate({ to: "/settings" });
-          onClose();
-        },
-      },
-      {
-        id: "nav-about",
-        category: "导航",
-        title: "关于 Repo-Sentinel",
-        subtitle: "系统架构、版本构建信息与文档",
-        icon: <Info size={16} />,
-        perform: () => {
-          navigate({ to: "/about" });
-          onClose();
-        },
-      },
+      ...navActions,
       {
         id: "act-reconcile-all",
         category: "危险动作",
@@ -249,7 +119,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         },
       },
     ];
-  }, [navigate, onClose]);
+  }, [featureFlags, navigate, onClose]);
 
   const filteredActions = useMemo(() => {
     if (!query.trim()) return actions;
@@ -261,6 +131,21 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         a.category.toLowerCase().includes(lower),
     );
   }, [actions, query]);
+
+  const groupedFilteredActions = useMemo(() => {
+    const groups: { category: string; items: { action: PaletteAction; index: number }[] }[] = [];
+    const byCategory = new Map<string, { action: PaletteAction; index: number }[]>();
+    filteredActions.forEach((action, index) => {
+      let bucket = byCategory.get(action.category);
+      if (!bucket) {
+        bucket = [];
+        byCategory.set(action.category, bucket);
+        groups.push({ category: action.category, items: bucket });
+      }
+      bucket.push({ action, index });
+    });
+    return groups;
+  }, [filteredActions]);
 
   useEffect(() => {
     setSelectedIndex(0);
@@ -410,42 +295,47 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
             </div>
 
             <div className="command-palette-list">
-              {filteredActions.length === 0 ? (
+              {groupedFilteredActions.length === 0 ? (
                 <div className="command-palette-empty">没有匹配的指令</div>
               ) : (
-                filteredActions.map((action, index) => {
-                  const isSelected = index === selectedIndex;
-                  return (
-                    <div
-                      key={action.id}
-                      className={`command-palette-item ${isSelected ? "selected" : ""} ${
-                        action.destructive ? "destructive" : ""
-                      }`}
-                      onClick={() => handleSelect(action)}
-                      onMouseEnter={() => setSelectedIndex(index)}
-                      role="button"
-                      tabIndex={0}
-                    >
-                      <div className="command-palette-item__icon">
-                        {action.icon ?? <ArrowRight size={16} />}
-                      </div>
-                      <div className="command-palette-item__content">
-                        <div className="command-palette-item__title">
-                          {action.title}
-                          <span className="command-palette-item__badge">{action.category}</span>
+                groupedFilteredActions.map((group) => (
+                  <div key={group.category} className="command-palette-group" data-palette-group={group.category}>
+                    <div className="command-palette-group__label">{group.category}</div>
+                    {group.items.map(({ action, index }) => {
+                      const isSelected = index === selectedIndex;
+                      return (
+                        <div
+                          key={action.id}
+                          className={`command-palette-item ${isSelected ? "selected" : ""} ${
+                            action.destructive ? "destructive" : ""
+                          }`}
+                          onClick={() => handleSelect(action)}
+                          onMouseEnter={() => setSelectedIndex(index)}
+                          role="button"
+                          tabIndex={0}
+                        >
+                          <div className="command-palette-item__icon">
+                            {action.icon ?? <ArrowRight size={16} />}
+                          </div>
+                          <div className="command-palette-item__content">
+                            <div className="command-palette-item__title">
+                              {action.title}
+                              <span className="command-palette-item__badge">{action.category}</span>
+                            </div>
+                            {action.subtitle && (
+                              <div className="command-palette-item__subtitle">{action.subtitle}</div>
+                            )}
+                          </div>
+                          {action.shortcut && (
+                            <div className="command-palette-item__shortcut">
+                              <kbd>{action.shortcut}</kbd>
+                            </div>
+                          )}
                         </div>
-                        {action.subtitle && (
-                          <div className="command-palette-item__subtitle">{action.subtitle}</div>
-                        )}
-                      </div>
-                      {action.shortcut && (
-                        <div className="command-palette-item__shortcut">
-                          <kbd>{action.shortcut}</kbd>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
+                      );
+                    })}
+                  </div>
+                ))
               )}
             </div>
 

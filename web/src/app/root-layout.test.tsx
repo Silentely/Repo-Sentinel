@@ -102,21 +102,30 @@ describe("移动端抽屉导航", () => {
     expect(link).toHaveAttribute("target", "_blank");
   });
 
-  it("抽屉内展示完整导航入口", () => {
+  it("抽屉内按四大语义分组展示全部 16 个导航入口", () => {
     renderLayout();
+    const labels = Array.from(document.querySelectorAll(".app-nav__label")).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(labels).toEqual(["概览", "工作区", "自动化与运维", "系统"]);
+
     for (const name of [
       "仪表盘",
       "仓库管理",
+      "上游同步",
       "Issues",
       "Pull Requests",
       "Actions",
       "安全告警",
+      "任务中心",
+      "AI 审查与配置",
+      "Star Release",
       "渠道配置",
       "投递记录",
-      "任务中心",
+      "Webhook 检查",
       "GitHub App",
-      "关于",
       "设置",
+      "关于",
     ]) {
       expect(screen.getByRole("link", { name })).toBeInTheDocument();
     }
@@ -180,6 +189,7 @@ describe("移动端顶栏标题 mobileTitleFor", () => {
     const cases: [string, string][] = [
       ["/", "仪表盘"],
       ["/repos", "仓库管理"],
+      ["/fork-sync", "上游同步"],
       ["/issues", "Issues"],
       ["/pull-requests", "Pull Requests"],
       ["/actions", "Actions"],
@@ -188,6 +198,7 @@ describe("移动端顶栏标题 mobileTitleFor", () => {
       ["/notifications/outbox", "投递记录"],
       ["/webhooks", "Webhook 检查"],
       ["/tasks", "任务中心"],
+      ["/ai", "AI 审查与配置"],
       ["/github", "GitHub App"],
       ["/starred-releases", "Star Release"],
       ["/about", "关于"],
