@@ -15,4 +15,4 @@ export { IssuesPage } from "../issues/issues-page";
 export { PullRequestsPage } from "../pull-requests/pull-requests-page";
 export { ReposPage } from "./pages/repos-page";
 export { ActionsPage } from "../actions/actions-page";
-export { SecurityPage } from "./pages/security-page";
+export { SecurityPage } from "../security/security-page";
