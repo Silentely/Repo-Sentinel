@@ -176,7 +176,7 @@ test.describe("投递记录 (Outbox) 与 Webhook 检查回放", () => {
 
     // 1. 验证标题与列表加载
     await expect(page.getByRole("heading", { name: "Webhook 投递检查与回放" })).toBeVisible({ timeout: 15_000 });
-    const row = page.locator("li.channel-row").filter({ hasText: "gh-del-e2e-888" });
+    const row = page.locator("table tbody tr").filter({ hasText: "gh-del-e2e-888" });
     await expect(row).toBeVisible();
     await expect(row).toContainText("push");
     await expect(row).toContainText("Silentely/Repo-Sentinel");
