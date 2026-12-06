@@ -470,7 +470,7 @@ func TestTMASecurityHeaders(t *testing.T) {
 	t.Run("TMA路径下发允许web.telegram.org的CSP且不下发X-Frame-Options:DENY", func(t *testing.T) {
 		resp := fixture.request(t, http.MethodGet, "/tma/dashboard", "", "127.0.0.1:42501", nil, nil)
 		csp := resp.Header().Get("Content-Security-Policy")
-		if !strings.Contains(csp, "img-src 'self' data: https://avatars.githubusercontent.com") {
+		if !strings.Contains(csp, "img-src 'self' data: https://avatars.githubusercontent.com https://github.com") {
 			t.Fatalf("TMA 路由 CSP 必须允许 GitHub 头像，实际: %q", csp)
 		}
 		if !strings.Contains(csp, "frame-ancestors 'self' https://web.telegram.org") {
@@ -484,7 +484,7 @@ func TestTMASecurityHeaders(t *testing.T) {
 	t.Run("非TMA常规路径仍严格限制frame-ancestors 'none'与X-Frame-Options:DENY", func(t *testing.T) {
 		resp := fixture.request(t, http.MethodGet, "/health/live", "", "127.0.0.1:42501", nil, nil)
 		csp := resp.Header().Get("Content-Security-Policy")
-		if !strings.Contains(csp, "img-src 'self' data: https://avatars.githubusercontent.com") {
+		if !strings.Contains(csp, "img-src 'self' data: https://avatars.githubusercontent.com https://github.com") {
 			t.Fatalf("常规路由 CSP 必须允许 GitHub 头像，实际: %q", csp)
 		}
 		if !strings.Contains(csp, "frame-ancestors 'none'") {
