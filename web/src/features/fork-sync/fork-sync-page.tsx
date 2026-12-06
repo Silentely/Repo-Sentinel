@@ -210,9 +210,11 @@ function Overview({ settings, showRun }: { settings?: ForkSettings; showRun: (id
         </dl>
       </QueryGate>
       <div className="fork-overview-grid">
-        <section>
-          <h2>最近运行</h2>
-          <p className="fork-muted">{settings?.enabled === false ? "自动同步已关闭，手动操作仍可用" : `下次计划运行：${dateLabel(settings?.next_scheduled_at)}`}</p>
+        <section className="fork-panel-card">
+          <div className="fork-panel-card__head">
+            <h2>最近运行</h2>
+            <p className="fork-muted">{settings?.enabled === false ? "自动同步已关闭，手动操作仍可用" : `下次计划运行：${dateLabel(settings?.next_scheduled_at)}`}</p>
+          </div>
           <QueryGate query={runs} isEmpty={!rows.length} emptyState={<EmptyState title="暂无运行记录" description="检查全部仓库以发现 Fork 并生成首条运行记录。" illustration="tree" />}>
             <ul className="fork-runs">
               {rows.slice(0, 5).map((run) => <li key={run.id}>
@@ -223,8 +225,11 @@ function Overview({ settings, showRun }: { settings?: ForkSettings; showRun: (id
             </ul>
           </QueryGate>
         </section>
-        <section>
-          <h2>批次耗时趋势</h2>
+        <section className="fork-panel-card">
+          <div className="fork-panel-card__head">
+            <h2>批次耗时趋势</h2>
+            <p className="fork-muted">近 7 次已结束批次</p>
+          </div>
           {trend.length ? (
             <ol className="fork-duration" aria-label="近期批次耗时">
               {trend.map(({ run, seconds }) => <li key={run.id}>

@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Info, PauseCircle, Play, PlayCircle, RefreshCw, ScanSearch, SlidersHorizontal, X } from "lucide-react";
+import { Info, LayoutGrid, List, PauseCircle, Play, PlayCircle, Power, RefreshCw, ScanSearch, SlidersHorizontal, X } from "lucide-react";
 import { Fragment, useDeferredValue, useState, type FormEvent } from "react";
 
 import { EmptyState } from "../../components/empty-state";
@@ -36,6 +36,7 @@ export function Repositories({ action, busy, showRun }: { action: (mode: RunMode
   const [account, setAccount] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<number[]>([]);
+  const [viewMode, setViewMode] = useState<"list" | "cards">("list");
   const [expanded, setExpanded] = useState<Record<number, boolean>>({});
   const [editing, setEditing] = useState<EditingState>();
   const installations = useQuery({ queryKey: [...forkQueryKey, "installations"], queryFn: ({ signal }) => getForkInstallations(signal) });
@@ -132,6 +133,10 @@ export function Repositories({ action, busy, showRun }: { action: (mode: RunMode
           <option value="behind">按落后提交数</option>
           <option value="last_checked_at">按最近检查</option>
         </select>
+        <div className="fork-view-switch" role="group" aria-label="视图切换">
+          <button type="button" aria-pressed={viewMode === "list"} onClick={() => setViewMode("list")}><List size={14} aria-hidden="true" /> 列表</button>
+          <button type="button" aria-pressed={viewMode === "cards"} onClick={() => setViewMode("cards")}><LayoutGrid size={14} aria-hidden="true" /> 卡片</button>
+        </div>
       </div>
       {installations.error && <Failure error={installations.error} />}
 
@@ -173,6 +178,82 @@ export function Repositories({ action, busy, showRun }: { action: (mode: RunMode
           />
         }
       >
+        {viewMode === "cards" ? (
+          <div className="fork-card-grid" aria-label="Fork 仓库卡片列表">
+            {rows.map((row) => {
+              const isExpanded = Boolean(expanded[row.github_repo_id]);
+              return (
+                <article key={row.github_repo_id} className="fork-repo-card" data-disabled={row.user_disabled ? "true" : undefined}>
+                  <header className="fork-repo-card__head">
+                    <div className="fork-repo-card__title">
+                      <input type="checkbox" aria-label={`选择 ${row.full_name}`} checked={selected.includes(row.github_repo_id)} onChange={() => toggle(row.github_repo_id)} />
+                      <div>
+                        <div className="fork-repo-name">
+                          <strong>{row.full_name}</strong>
+                          {row.visibility && <span className="fork-vis-badge">{row.visibility === "private" ? "私有" : row.visibility === "public" ? "公开" : row.visibility}</span>}
+                        </div>
+                        <small className="fork-mono fork-muted">上游 {row.parent_full_name || "—"}{row.parent_default_branch ? ` · ${row.parent_default_branch}` : ""}</small>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className={`fork-power-btn ${row.user_disabled ? "is-off" : "is-on"}`}
+                      title={row.user_disabled ? "恢复同步" : "停用仓库"}
+                      aria-label={row.user_disabled ? `恢复 ${row.full_name}` : `停用 ${row.full_name}`}
+                      disabled={toggleDisabled.isPending}
+                      onClick={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: !row.user_disabled })}
+                    >
+                      <Power size={14} aria-hidden="true" />
+                    </button>
+                  </header>
+
+                  <div className="fork-repo-card__badges">
+                    <Status value={row.status} />
+                    {row.has_pending_pr && row.status !== "pending_pr" && <Status value="pending_pr" />}
+                    <span className="fork-vis-badge">{strategies[row.strategy] || "—"}</span>
+                    <span className="fork-diff-pill fork-mono" data-ahead={row.ahead > 0 ? "true" : undefined}>↑ {row.ahead ?? 0}</span>
+                    <span className="fork-diff-pill fork-mono" data-behind={row.behind > 0 ? "true" : undefined}>↓ {row.behind ?? 0}</span>
+                    <PullLink url={row.pr_url} />
+                  </div>
+
+                  <PermissionNote row={row} />
+                  <BranchSummary
+                    row={row}
+                    expanded={isExpanded}
+                    onToggle={() => setExpanded((current) => ({ ...current, [row.github_repo_id]: !current[row.github_repo_id] }))}
+                  />
+                  {isExpanded && (
+                    <ExpandedBranchPanel
+                      row={row}
+                      busy={busy}
+                      blocked={!canOperate(row)}
+                      action={action}
+                      showRun={showRun}
+                    />
+                  )}
+
+                  <footer className="fork-repo-card__foot">
+                    <span className="fork-mono fork-muted">{dateLabel(row.last_checked_at)}</span>
+                    <div className="fork-repo-card__actions">
+                      {row.user_disabled ? (
+                        <button type="button" className="secondary-button fork-mini-btn" disabled={toggleDisabled.isPending} onClick={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: false })}>
+                          <PlayCircle size={13} aria-hidden="true" /> 恢复
+                        </button>
+                      ) : (
+                        <>
+                          <button type="button" className="quiet-button fork-mini-btn" title="检查" disabled={busy || !canOperate(row)} onClick={() => action("check", [row.github_repo_id])}><ScanSearch size={13} aria-hidden="true" /> 检查</button>
+                          <button type="button" className="quiet-button fork-mini-btn" title="预演" disabled={busy || !canOperate(row)} onClick={() => action("dry_run", [row.github_repo_id])}><Play size={13} aria-hidden="true" /> 预演</button>
+                          <button type="button" className="quiet-button fork-mini-btn fork-action-btn--policy" title="同步" disabled={busy || !canOperate(row) || row.strategy === "disabled"} onClick={() => action("sync", [row.github_repo_id])}><RefreshCw size={13} aria-hidden="true" /> 同步</button>
+                          <button type="button" className="quiet-button fork-mini-btn" title="策略" disabled={!canOperate(row)} onClick={() => edit([row.github_repo_id], row.strategy, row.period_minutes, row)}><SlidersHorizontal size={13} aria-hidden="true" /> 策略</button>
+                        </>
+                      )}
+                    </div>
+                  </footer>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
         <div className="fork-table-scroll" tabIndex={0} aria-label="Fork 仓库明细">
           <table className="fork-table fork-repo-table">
             <thead>
@@ -296,6 +377,7 @@ export function Repositories({ action, busy, showRun }: { action: (mode: RunMode
             </tbody>
           </table>
         </div>
+        )}
       </QueryGate>
       {total > pageSize && <Pagination page={page} total={total} size={pageSize} setPage={(next) => { setSelected([]); setPage(next); }} />}
 

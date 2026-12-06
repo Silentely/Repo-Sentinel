@@ -91,38 +91,42 @@
 }
 
 .fork-tabbar {
-  border-bottom: 1px solid var(--border-subtle);
   padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .fork-tabbar nav {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: .25rem;
+  gap: .2rem;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-muted);
 }
 
 .fork-tabbar button {
-  padding: .6rem .95rem;
+  min-height: 32px !important;
+  padding: .35rem .95rem;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: 999px;
   background: transparent;
   color: var(--text-secondary);
   font-weight: 500;
-  font-size: .9rem;
+  font-size: .85rem;
   cursor: pointer;
-  transition: color 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease;
+  transition: color 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease, box-shadow 150ms ease;
 }
 
 .fork-tabbar button:hover {
   color: var(--text-primary);
-  background: var(--bg-muted);
-  border-radius: var(--radius-control) var(--radius-control) 0 0;
 }
 
 .fork-tabbar button[aria-pressed="true"] {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
+  background: var(--bg-surface);
+  color: var(--text-primary);
   font-weight: 650;
+  box-shadow: var(--shadow-sm);
 }
 
 .fork-beacon {
@@ -160,11 +164,11 @@
 .fork-surface,
 .fork-live {
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-card);
+  border-radius: 14px;
   background: var(--bg-surface);
   box-shadow: var(--shadow-sm);
   min-width: 0;
-  padding: clamp(.85rem, 2vw, 1.35rem);
+  padding: clamp(.95rem, 2vw, 1.4rem);
 }
 
 .fork-live {
@@ -183,11 +187,28 @@
 .fork-overview-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 1.5rem;
+  gap: 1rem;
 }
 
-.fork-overview-grid section {
+.fork-panel-card {
   min-width: 0;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-surface);
+}
+
+.fork-panel-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+  margin-bottom: .35rem;
+}
+
+.fork-panel-card__head p {
+  font-size: .8rem;
 }
 
 .fork-overview-grid h2,
@@ -195,29 +216,29 @@
   font-size: .95rem;
   font-weight: 650;
   letter-spacing: -.01em;
-  margin-block-end: .4rem;
+  margin-block-end: 0;
 }
 
 .fork-metrics {
   margin: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(7.25rem, 1fr));
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  overflow: hidden;
-  background: var(--border-subtle);
-  gap: 1px;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: .75rem;
 }
 
 .fork-metrics > div {
   position: relative;
-  padding: .75rem .9rem;
+  padding: .85rem 1rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
   background: var(--bg-surface);
-  transition: background-color 140ms ease;
+  overflow: hidden;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
 }
 
 .fork-metrics > div:hover {
-  background: var(--bg-panel-warm-light);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
 }
 
 .fork-metrics > div[data-rail]::before {
@@ -350,7 +371,7 @@
 }
 
 .fork-table thead th {
-  padding-block: .55rem;
+  padding-block: .6rem;
   background: var(--bg-muted);
   color: var(--text-muted);
   font-size: .74rem;
@@ -358,6 +379,15 @@
   letter-spacing: .04em;
   text-transform: uppercase;
   white-space: nowrap;
+  border-bottom: 0;
+}
+
+.fork-table thead th:first-child {
+  border-radius: 10px 0 0 10px;
+}
+
+.fork-table thead th:last-child {
+  border-radius: 0 10px 10px 0;
 }
 
 .fork-table small,
@@ -377,13 +407,161 @@
 .fork-filter-bar {
   display: flex;
   align-items: center;
-  gap: .55rem;
+  gap: .5rem;
   flex-wrap: wrap;
 }
 
 .fork-filter-bar .search-input {
-  flex: 1 1 14rem;
-  min-width: 11rem;
+  flex: 1 1 10rem;
+  min-width: 9rem;
+  border-radius: 999px;
+}
+
+.fork-filter-bar select {
+  border-radius: 999px !important;
+  padding-inline: .75rem !important;
+  font-size: .85rem;
+}
+
+.fork-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-muted);
+}
+
+.fork-view-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  min-height: 28px !important;
+  padding: .2rem .65rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: .78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.fork-view-switch button[aria-pressed="true"] {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 650;
+  box-shadow: var(--shadow-sm);
+}
+
+/* CliRelay-inspired Card Grid View */
+.fork-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+  gap: .9rem;
+}
+
+.fork-repo-card {
+  display: flex;
+  flex-direction: column;
+  gap: .65rem;
+  padding: .95rem 1.05rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: var(--bg-surface);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.fork-repo-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.fork-repo-card[data-disabled="true"] {
+  opacity: .72;
+}
+
+.fork-repo-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .6rem;
+}
+
+.fork-repo-card__title {
+  display: flex;
+  align-items: flex-start;
+  gap: .55rem;
+  min-width: 0;
+}
+
+.fork-repo-card__title input[type="checkbox"] {
+  margin-top: .2rem;
+  accent-color: var(--accent);
+}
+
+.fork-power-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 28px;
+  block-size: 28px;
+  min-height: 28px !important;
+  flex: 0 0 auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-muted);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.fork-power-btn.is-on {
+  color: var(--success);
+  background: var(--success-bg);
+  border-color: color-mix(in srgb, var(--success) 30%, var(--border-subtle));
+}
+
+.fork-power-btn.is-on:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--border-subtle));
+}
+
+.fork-power-btn.is-off {
+  color: var(--text-muted);
+}
+
+.fork-power-btn.is-off:hover:not(:disabled) {
+  color: var(--success);
+  background: var(--success-bg);
+}
+
+.fork-repo-card__badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+
+.fork-repo-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: .6rem;
+  border-top: 1px solid var(--border-subtle);
+  font-size: .75rem;
+}
+
+.fork-repo-card__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  flex-wrap: wrap;
 }
 
 .fork-org-notice {
