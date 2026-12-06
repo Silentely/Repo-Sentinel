@@ -38,7 +38,10 @@ RepoSentinel 面向**单用户私有部署**，集中值守 GitHub 仓库：
 | AI 遥测与月度预算熔断 | 持久化按月累计 Token 消耗与费用遥测，触发设定预算硬上限时自动熔断降级为基础模板，坚决防止账单意外爆炸 |
 | 原生 Web 与多渠道 ChatOps | Web 前端与 Telegram/飞书多渠道提供统一的受控运维动作闭环（采纳首响应、一键标记垃圾并关闭 Issue），带防重放与确认守卫 |
 | GitHub App 60秒极速配置向导 | Manifest Flow 自动生成预填清单并跳转 GitHub，完成授权后自动换取并加密持久化 App ID、Secret 与私钥，免去手动配置 |
-| 管理后台 | 仪表盘（含 Star 增长曲线）、仓库管理、Issues/PR/Actions（含 CI 效能与耗时洞察）/安全告警、Webhook 检查与历史回放、Star Release 追踪、渠道配置、主题 |
+| 账户级模块能力矩阵 | 在 GitHub App 管理页按个人账户与组织 Installation 独立配置普通值守、Issues、PR、Actions、安全告警、Fork Sync 与 AI 审查等模块能力；遵循五层作用域解析，下级配置不可绕过上层停用、撤权或挂起门控 |
+| 统一任务中心 | 独立 `/tasks` 页面只读聚合对账、外部仓/Star Release 轮询、Fork Sync、AI 审查、定期报告与 Outbox 投递的实时状态、耗时、错误详情与模块下钻 |
+| AI 审查与配置中心 | 独立 `/ai` 模块集中管理模型提供商配置、功能开关、PR 审查/Issue 分诊/CI 故障诊断策略、Token 用量与月度预算熔断，系统设置页保留兼容跳转入口 |
+| 管理后台 | 基于统一设计系统构建四大语义导航分组（概览 / 工作区 / 自动化与运维 / 系统），涵盖仪表盘（含 Star 增长曲线与指标联动筛选）、仓库管理、上游同步、Issues、PR 审查工作台、Actions CI 效能洞察、安全告警、任务中心、AI 审查与配置、Star Release、通知渠道与投递记录、Webhook 检查与回放、GitHub App 管理、系统设置及移动端抽屉导航 |
 | 离线可用 | 管理后台注册 Service Worker：导航请求网络优先、断网回退应用外壳，静态资源本地缓存，弱网/断网仍可打开页面 |
 | 运维 CLI | `doctor` / `backup` / `restore`、配置校验、密码重置 |
 | 容器部署 | GHCR 镜像（`latest` 随正式 tag）、Compose 拉取部署、健康检查与 `/metrics` |

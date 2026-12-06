@@ -22,7 +22,7 @@ test.describe("哨塔台账视觉契约一致性验收", () => {
       }] } });
     });
     await page.goto("/github");
-    await expect(page.getByRole("heading", { name: "已记录的 Installation" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "GitHub App", level: 1 })).toBeVisible();
     for (const theme of ["light", "dark"] as const) {
       await page.evaluate((mode) => localStorage.setItem("reposentinel-theme", mode), theme);
       await page.reload();
