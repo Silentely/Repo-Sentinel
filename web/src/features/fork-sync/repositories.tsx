@@ -339,7 +339,7 @@ export function Repositories({
                           </small>
                         )}
                       </th>
-                      <td data-label="所属账户">
+                      <td className="fork-cell-account" data-label="所属账户">
                         <span>{owners.get(row.installation_id)?.account_login ?? row.full_name.split("/")[0]}</span>
                         {owners.has(row.installation_id) && <small>{owners.get(row.installation_id)?.account_type === "Organization" ? "组织" : "个人"}</small>}
                       </td>

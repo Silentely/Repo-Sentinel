@@ -635,6 +635,15 @@
   flex-wrap: wrap;
 }
 
+.fork-cell-account,
+.fork-cell-time {
+  white-space: nowrap;
+}
+
+.fork-cell-status {
+  min-width: 12.5rem;
+}
+
 .fork-repo-link {
   color: var(--info);
   font-weight: 650;
@@ -850,9 +859,9 @@
 
 .fork-default-branch-row {
   display: flex;
-  align-items: center;
-  gap: .45rem;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .3rem;
   margin-top: .25rem;
 }
 
