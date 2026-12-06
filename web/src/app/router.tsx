@@ -35,6 +35,7 @@ const GitHubPage = lazyRouteComponent(() => import("../features/monitor/github-p
 const AboutPage = lazyRouteComponent(() => import("../features/monitor/about-page"), "AboutPage");
 const SettingsPage = lazyRouteComponent(() => import("../features/monitor/settings-page"), "SettingsPage");
 const StarredReleasesPage = lazyRouteComponent(() => import("../features/starred-releases/starred-releases-page"), "StarredReleasesPage");
+const TasksPage = lazyRouteComponent(() => import("../features/tasks/tasks-page"), "TasksPage");
 const WebhookDeliveriesPage = lazyRouteComponent(() => import("../features/webhooks/webhooks-page"), "WebhookDeliveriesPage");
 
 // TMA (Telegram Web Mini App) 独立移动端路由
@@ -171,6 +172,12 @@ const starredReleasesRoute = createRoute({
   component: StarredReleasesPage,
 });
 
+const tasksRoute = createRoute({
+  getParentRoute: () => authenticatedRoute,
+  path: "/tasks",
+  component: TasksPage,
+});
+
 const webhookDeliveriesRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/webhooks",
@@ -199,6 +206,7 @@ const routeTree = rootRoute.addChildren([
     aboutRoute,
     settingsRoute,
     starredReleasesRoute,
+    tasksRoute,
     webhookDeliveriesRoute,
   ]),
 ]);

@@ -7,6 +7,7 @@ import {
   FolderGit2,
   GitPullRequest,
   Info,
+  ListChecks,
   ListTodo,
   RefreshCw,
   Search,
@@ -173,6 +174,17 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         icon: <Bell size={16} />,
         perform: () => {
           navigate({ to: "/notifications" });
+          onClose();
+        },
+      },
+      {
+        id: "nav-tasks",
+        category: "导航",
+        title: "任务中心",
+        subtitle: "统一观测后台任务运行状态、耗时与失败详情",
+        icon: <ListChecks size={16} />,
+        perform: () => {
+          navigate({ to: "/tasks" });
           onClose();
         },
       },

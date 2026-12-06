@@ -6,6 +6,7 @@ import {
   GitFork,
   GitPullRequest,
   Info,
+  ListChecks,
   ListTodo,
   LogOut,
   Menu,
@@ -43,6 +44,7 @@ export interface RootLayoutProps {
 export function mobileTitleFor(pathname: string): string {
   if (pathname.startsWith("/notifications/outbox")) return "投递记录";
   if (pathname.startsWith("/webhooks")) return "Webhook 检查";
+  if (pathname.startsWith("/tasks")) return "任务中心";
   if (pathname.startsWith("/notifications")) return "渠道配置";
   if (pathname.startsWith("/fork-sync")) return "上游同步";
   if (pathname.startsWith("/repos")) return "仓库管理";
@@ -263,6 +265,10 @@ export function RootLayout({ session }: RootLayoutProps) {
           <Link to="/webhooks" activeProps={{ "aria-current": "page" }}>
             <Radio aria-hidden="true" size={17} />
             <span>Webhook 检查</span>
+          </Link>
+          <Link to="/tasks" activeProps={{ "aria-current": "page" }}>
+            <ListChecks aria-hidden="true" size={17} />
+            <span>任务中心</span>
           </Link>
           {featureStarredReleases ? (
             <>
