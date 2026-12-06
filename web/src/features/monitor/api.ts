@@ -540,6 +540,7 @@ export interface Installation {
   authorized: boolean;
   authorization_status: string;
   discovered_forks: number;
+  repository_count?: number;
   current_authorization: boolean;
 }
 

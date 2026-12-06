@@ -31,7 +31,7 @@ const PullRequestsPage = lazyRouteComponent(() => import("../features/monitor/li
 const ReposPage = lazyRouteComponent(() => import("../features/monitor/list-pages"), "ReposPage");
 const ActionsPage = lazyRouteComponent(() => import("../features/monitor/list-pages"), "ActionsPage");
 const SecurityPage = lazyRouteComponent(() => import("../features/monitor/list-pages"), "SecurityPage");
-const GitHubPage = lazyRouteComponent(() => import("../features/monitor/github-page"), "GitHubPage");
+const GitHubPage = lazyRouteComponent(() => import("../features/github-app/github-app-page"), "GitHubAppPage");
 const AboutPage = lazyRouteComponent(() => import("../features/monitor/about-page"), "AboutPage");
 const SettingsPage = lazyRouteComponent(() => import("../features/monitor/settings-page"), "SettingsPage");
 const StarredReleasesPage = lazyRouteComponent(() => import("../features/starred-releases/starred-releases-page"), "StarredReleasesPage");

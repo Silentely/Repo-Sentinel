@@ -641,12 +641,32 @@ func (s *server) handleListInstallations(w http.ResponseWriter, r *http.Request)
 			break
 		}
 	}
+	repoCounts := make(map[int64]int)
+	repoStore := s.dependencies.Store.Repositories()
+	for page := 1; ; page++ {
+		rows, meta, err := repoStore.List(r.Context(), store.ListFilter{Page: page, PerPage: 100})
+		if err != nil {
+			s.writeMappedError(w, r, err)
+			return
+		}
+		for _, repo := range rows {
+			if repo.InstallationID != nil && *repo.InstallationID != "" {
+				if instID, parseErr := strconv.ParseInt(strings.TrimSpace(*repo.InstallationID), 10, 64); parseErr == nil && instID > 0 {
+					repoCounts[instID]++
+				}
+			}
+		}
+		if len(rows) == 0 || page*meta.PerPage >= meta.Total {
+			break
+		}
+	}
 	type installationManagementItem struct {
 		store.GitHubInstallation
 		AvatarURL            string `json:"avatar_url"`
 		Authorized           bool   `json:"authorized"`
 		AuthorizationStatus  string `json:"authorization_status"`
 		DiscoveredForks      int    `json:"discovered_forks"`
+		RepositoryCount      int    `json:"repository_count"`
 		CurrentAuthorization bool   `json:"current_authorization"`
 	}
 	managementItems := make([]installationManagementItem, 0, len(items))
@@ -666,8 +686,10 @@ func (s *server) handleListInstallations(w http.ResponseWriter, r *http.Request)
 		}
 		managementItems = append(managementItems, installationManagementItem{
 			GitHubInstallation: item, AvatarURL: avatar, Authorized: status == "active",
-			AuthorizationStatus: status,
-			DiscoveredForks:     counts[item.InstallationID], CurrentAuthorization: isCurrent || !verified,
+			AuthorizationStatus:  status,
+			DiscoveredForks:      counts[item.InstallationID],
+			RepositoryCount:      repoCounts[item.InstallationID],
+			CurrentAuthorization: isCurrent || !verified,
 		})
 		delete(activeByID, item.InstallationID)
 	}
@@ -682,7 +704,9 @@ func (s *server) handleListInstallations(w http.ResponseWriter, r *http.Request)
 				AccountLogin: installation.Account.Login, AccountType: installation.Account.Type,
 			},
 			AvatarURL: installation.Account.AvatarURL, Authorized: status == "active",
-			AuthorizationStatus: status, CurrentAuthorization: true,
+			AuthorizationStatus:  status,
+			RepositoryCount:      repoCounts[id],
+			CurrentAuthorization: true,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": managementItems})
