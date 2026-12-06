@@ -67,6 +67,7 @@ export function Settings({ initial }: { initial: ForkSettings }) {
           </div>
         ))}
         {installations.data?.items.length === 0 && <p className="fork-muted">尚未发现 GitHub App Installation。</p>}
+        <p className="fork-muted">组织安装默认关闭上游同步，如需调整各账户或组织的同步范围，请前往 <Link to="/github">GitHub 配置</Link>。</p>
       </fieldset>
       <fieldset>
         <legend>同步与调度</legend>

@@ -91,13 +91,17 @@ export function ForkSyncPage() {
     <div className="fork-sync fork-stack">
       <section className="page-intro fork-heading">
         <div className="fork-title">
-          <GitFork aria-hidden="true" size={24} />
-          <div><h1>上游同步</h1><p>检查 GitHub Fork 与上游的差异，管理同步策略和运行记录。</p></div>
+          <span className="fork-title__badge" aria-hidden="true"><GitFork size={20} /></span>
+          <div>
+            <span className="fork-eyebrow">UPSTREAM WATCH · FORK SYNC</span>
+            <h1>上游同步</h1>
+            <p>检查 GitHub Fork 与上游的差异，管理同步策略和运行记录。</p>
+          </div>
         </div>
         <div className="fork-toolbar">
-          <button type="button" className="secondary-button" disabled={busy} onClick={() => perform("check")}><ScanSearch aria-hidden="true" size={16} /> 检查全部</button>
-          <button type="button" className="secondary-button" disabled={busy} onClick={() => perform("dry_run")}><Play aria-hidden="true" size={16} /> 预演全部</button>
-          <button type="button" className="primary-button" disabled={busy} onClick={() => perform("sync")}><RefreshCw aria-hidden="true" size={16} /> 同步已启用仓库</button>
+          <button type="button" className="secondary-button" disabled={busy} onClick={() => perform("check")}><ScanSearch aria-hidden="true" size={15} /> 检查全部</button>
+          <button type="button" className="secondary-button" disabled={busy} onClick={() => perform("dry_run")}><Play aria-hidden="true" size={15} /> 预演全部</button>
+          <button type="button" className="primary-button" disabled={busy} onClick={() => perform("sync")}><RefreshCw aria-hidden="true" size={15} /> 同步已启用仓库</button>
         </div>
       </section>
 
@@ -105,7 +109,12 @@ export function ForkSyncPage() {
         <nav aria-label="上游同步页面">
           {views.map(([key, label]) => <button type="button" key={key} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>)}
         </nav>
-        {settings.data && <span className="fork-status" data-tone={settings.data.enabled ? "success" : undefined}>自动同步{settings.data.enabled ? "已开启" : "已关闭"}</span>}
+        {settings.data && (
+          <span className="fork-beacon" data-active={settings.data.enabled ? "true" : "false"}>
+            <span className="fork-beacon__dot" aria-hidden="true" />
+            自动同步{settings.data.enabled ? "已开启" : "已关闭"}
+          </span>
+        )}
       </div>
 
       {pending && (
@@ -178,10 +187,22 @@ function Overview({ settings, showRun }: { settings?: ForkSettings; showRun: (id
     <section className="fork-stack" aria-label="总览">
       <QueryGate query={overview} isEmpty={false} emptyState={null}>
         <dl className="fork-metrics">
-          {metrics.map(([status, label]) => (
-            <div key={status}><dt>{label}</dt><dd>{overview.data?.[status] ?? "—"}</dd></div>
-          ))}
-          <div>
+          {metrics.map(([status, label]) => {
+            const count = overview.data?.[status];
+            const numeric = typeof count === "number" ? count : 0;
+            const rail = status === "total" ? "accent"
+              : (status === "behind" || status === "diverged") && numeric > 0 ? "warning"
+              : status === "failed" && numeric > 0 ? "danger"
+              : status === "pending_pr" && numeric > 0 ? "info"
+              : undefined;
+            return (
+              <div key={status} data-rail={rail}>
+                <dt>{label}</dt>
+                <dd>{count ?? "—"}</dd>
+              </div>
+            );
+          })}
+          <div data-rail={latestSync && latestSync.total > 0 ? "accent" : undefined}>
             <dt>批次成功率</dt>
             <dd>{successRate}</dd>
             <dd className="fork-metric-caption">最近结束的同步批次{latestSync && latestSync.total > 0 ? ` · ${successful} / ${latestSync.total}` : ""}</dd>

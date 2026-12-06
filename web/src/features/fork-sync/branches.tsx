@@ -90,12 +90,12 @@ function MappingForm({ row, initial, revision, refreshing, reload }: { row: Fork
                 <div className="fork-mapping-card__controls">
                   <label className="fork-mapping-toggle">
                     <input type="checkbox" checked={mapping.enabled} onChange={(event) => update(key, { enabled: event.target.checked })} />
-                    <span>启用</span>
+                    <span>启用映射</span>
                   </label>
                   <button
                     type="button"
                     className="quiet-button fork-icon-btn fork-icon-btn--danger"
-                    aria-label={`删除映射 ${index + 1}`}
+                    aria-label="删除映射"
                     onClick={() => setDrafts((current) => current.filter((draft) => draft.key !== key))}
                   >
                     <Trash2 size={14} aria-hidden="true" />
@@ -206,7 +206,7 @@ export function BranchSummary({ row, busy, blocked, action, showRun }: {
         </details>
       )) : (
         <div className="fork-default-branch-row">
-          <small className="fork-mono">{row.parent_default_branch || "—"} → {row.default_branch || "—"}</small>
+          <small className="fork-mono">默认 · {row.parent_default_branch || "—"} → {row.default_branch || "—"}</small>
           <button
             type="button"
             className="quiet-button fork-mini-btn"

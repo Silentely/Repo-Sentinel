@@ -208,9 +208,10 @@ export function Repositories({ action, busy, showRun }: { action: (mode: RunMode
                     {owners.has(row.installation_id) && <small>{owners.get(row.installation_id)?.account_type === "Organization" ? "组织" : "个人"}</small>}
                   </td>
                   <td className="fork-mono fork-cell-diff" data-label="提交差异">
-                    <span title="领先">↑ {row.ahead ?? 0}</span>
-                    <span className="fork-diff-sep">·</span>
-                    <span title="落后" data-behind={row.behind > 0 ? "true" : undefined}>↓ {row.behind ?? 0}</span>
+                    <div className="fork-diff-badges">
+                      <span className="fork-diff-pill" data-ahead={row.ahead > 0 ? "true" : undefined} title="领先上游">↑ {row.ahead ?? 0}</span>
+                      <span className="fork-diff-pill" data-behind={row.behind > 0 ? "true" : undefined} title="落后上游">↓ {row.behind ?? 0}</span>
+                    </div>
                   </td>
                   <td data-label="策略 / 状态" className="fork-cell-status">
                     <div className="fork-status-line">
@@ -239,20 +240,20 @@ export function Repositories({ action, busy, showRun }: { action: (mode: RunMode
                         </button>
                       ) : (
                         <>
-                          <div className="fork-action-group">
-                            <button type="button" className="secondary-button fork-action-btn" disabled={busy || !canOperate(row)} onClick={() => action("check", [row.github_repo_id])}>
-                              <ScanSearch size={14} aria-hidden="true" /> 检查
+                          <div className="fork-action-group fork-segmented-group">
+                            <button type="button" className="fork-seg-btn" disabled={busy || !canOperate(row)} onClick={() => action("check", [row.github_repo_id])}>
+                              <ScanSearch size={13} aria-hidden="true" /> 检查
                             </button>
-                            <button type="button" className="secondary-button fork-action-btn" disabled={busy || !canOperate(row)} onClick={() => action("dry_run", [row.github_repo_id])}>
-                              <Play size={14} aria-hidden="true" /> 预演
+                            <button type="button" className="fork-seg-btn" disabled={busy || !canOperate(row)} onClick={() => action("dry_run", [row.github_repo_id])}>
+                              <Play size={13} aria-hidden="true" /> 预演
                             </button>
-                            <button type="button" className="primary-button fork-action-btn" disabled={busy || !canOperate(row) || row.strategy === "disabled"} onClick={() => action("sync", [row.github_repo_id])}>
-                              <RefreshCw size={14} aria-hidden="true" /> 同步
+                            <button type="button" className="fork-seg-btn fork-seg-btn--sync" disabled={busy || !canOperate(row) || row.strategy === "disabled"} onClick={() => action("sync", [row.github_repo_id])}>
+                              <RefreshCw size={13} aria-hidden="true" /> 同步
                             </button>
                           </div>
                           <div className="fork-action-group fork-action-group--secondary">
-                            <button type="button" className="quiet-button fork-action-btn" disabled={!canOperate(row)} onClick={() => edit([row.github_repo_id], row.strategy, row.period_minutes, row)}>
-                              <SlidersHorizontal size={14} aria-hidden="true" /> 策略
+                            <button type="button" className="quiet-button fork-action-btn fork-action-btn--policy" disabled={!canOperate(row)} onClick={() => edit([row.github_repo_id], row.strategy, row.period_minutes, row)}>
+                              <SlidersHorizontal size={13} aria-hidden="true" /> 策略
                             </button>
                             <button
                               type="button"
@@ -260,7 +261,7 @@ export function Repositories({ action, busy, showRun }: { action: (mode: RunMode
                               disabled={toggleDisabled.isPending}
                               onClick={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: true })}
                             >
-                              <PauseCircle size={14} aria-hidden="true" /> 停用
+                              <PauseCircle size={13} aria-hidden="true" /> 停用
                             </button>
                           </div>
                         </>
@@ -326,8 +327,14 @@ function PolicyDrawer({
       >
         <div className="fork-drawer__header">
           <div>
+            <span className="fork-eyebrow">POLICY & BRANCH MAPPING</span>
             <h2>{liveEditingRow ? "策略与分支同步配置" : `修改 ${editing.ids.length} 个仓库的策略`}</h2>
-            {liveEditingRow && <p className="fork-mono fork-muted">{liveEditingRow.full_name}</p>}
+            {liveEditingRow && (
+              <p className="fork-mono fork-muted">
+                {liveEditingRow.full_name}
+                {liveEditingRow.parent_full_name ? ` ← ${liveEditingRow.parent_full_name}` : ""}
+              </p>
+            )}
           </div>
           <button type="button" className="quiet-button quiet-button--icon" aria-label="关闭策略面板" onClick={onClose}>
             <X size={18} aria-hidden="true" />
