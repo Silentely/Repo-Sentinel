@@ -34,6 +34,8 @@ type branchPair struct {
 	Target string
 }
 
+var errUpstreamUnavailable = errors.New("fork lacks a valid direct parent")
+
 type branchReadError struct {
 	branch string
 	source bool
@@ -65,7 +67,7 @@ func Inspect(ctx context.Context, client *githubx.AppClient, token string, fork 
 
 func inspectBranches(ctx context.Context, client *githubx.AppClient, token string, fork githubx.ForkDetails, branches branchPair) (Inspection, error) {
 	if !fork.Fork || fork.ID <= 0 || fork.Parent == nil || fork.Parent.ID <= 0 || fork.Parent.ID == fork.ID {
-		return Inspection{}, errors.New("fork lacks a valid direct parent")
+		return Inspection{}, errUpstreamUnavailable
 	}
 
 	forkHead, err := client.GetBranchHead(ctx, token, fork.FullName, branches.Target)

@@ -15,10 +15,16 @@ func forkSyncPullRequestView(ctx context.Context, data store.Store, state store.
 	if err != nil {
 		return state, false, err
 	}
+	var tracked *store.ForkSyncPullRequest
+	for _, pr := range prs {
+		if pr.Open && pr.URL != "" && pr.InstallationID == state.InstallationID && (tracked == nil || pr.Number > tracked.Number) {
+			tracked = &pr
+		}
+	}
 	findOpen := func(mappingID, source, target string, priorNumber int, priorURL, priorStatus string) *store.ForkSyncPullRequest {
 		var newest *store.ForkSyncPullRequest
 		for _, pr := range prs {
-			if pr.Open && pr.InstallationID == state.InstallationID && pr.MappingID == mappingID && pr.SourceBranch == source && pr.TargetBranch == target &&
+			if pr.Open && pr.URL != "" && pr.InstallationID == state.InstallationID && !pr.Orphaned && pr.MappingID == mappingID && pr.SourceBranch == source && pr.TargetBranch == target &&
 				(newest == nil || pr.Number > newest.Number) {
 				newest = &pr
 			}
@@ -39,12 +45,15 @@ func forkSyncPullRequestView(ctx context.Context, data store.Store, state store.
 				state.Status = forkSyncComparisonStatus(state.Ahead, state.Behind)
 			}
 		}
-		return state, open != nil, nil
+		if open == nil && tracked != nil {
+			state.PRNumber, state.PRURL = tracked.Number, tracked.URL
+		}
+		return state, open != nil || tracked != nil, nil
 	}
-	var open *store.ForkSyncPullRequest
+	open := tracked
 	for i := range mappings {
 		row := &mappings[i]
-		if !row.Enabled || row.InstallationID != state.InstallationID {
+		if row.InstallationID != state.InstallationID {
 			continue
 		}
 		var last store.ForkSyncRunItem
@@ -53,7 +62,9 @@ func forkSyncPullRequestView(ctx context.Context, data store.Store, state store.
 		}
 		row.OpenPR = findOpen(row.ID, row.SourceBranch, row.TargetBranch, last.PRNumber, last.PRURL, last.Status)
 		if row.OpenPR != nil {
-			open = row.OpenPR
+			if open == nil || row.OpenPR.Number > open.Number {
+				open = row.OpenPR
+			}
 		} else if forkSyncPendingStatus(last.Status) {
 			last.Status = forkSyncComparisonStatus(last.Ahead, last.Behind)
 			last.PRNumber, last.PRURL = 0, ""

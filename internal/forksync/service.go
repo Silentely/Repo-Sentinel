@@ -723,6 +723,16 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 	finished := time.Now().UTC()
 	item.RunID, item.FinishedAt = run.ID, &finished
 	item.UpdatedAt = finished
+	if outcome.PRCreated && item.PRNumber > 0 {
+		observed := item.AttemptHistory[len(item.AttemptHistory)-1].StartedAt.Truncate(time.Second)
+		if err := s.Store.ForkSyncBranchMappings().SaveConfirmedPullRequest(finalCtx, item.GitHubRepoID, store.ForkSyncPullRequest{
+			Number: item.PRNumber, URL: item.PRURL, InstallationID: task.install.InstallationID, MappingID: task.mapping.ID,
+			SourceBranch: item.SourceBranch, TargetBranch: item.TargetBranch, Open: true, ObservedAt: observed,
+		}); err != nil {
+			s.Logger.Error("persist confirmed Fork Sync PR failed", "repository_id", item.GitHubRepoID, "pr_number", item.PRNumber, "error", err)
+			item.ErrorCode, item.ErrorMessage = "persist_pull_request_failed", "GitHub 已确认创建 PR，本地 PR 状态记录失败。"
+		}
+	}
 	finishErr := s.Store.WithTx(finalCtx, func(tx store.Store) error {
 		if item.Status == "failed" && !acquired && errors.Is(checkRepositoryPolicy(finalCtx, tx.Settings(), item.GitHubRepoID), errRepositorySyncDisabled) {
 			item.Status, item.ErrorCode, item.ErrorMessage = "skipped", "user_disabled", ""
@@ -765,6 +775,13 @@ func (s *Service) processItem(ctx context.Context, run store.ForkSyncRun, config
 			if errors.Is(authErr, errInstallationChanged) {
 				if err := downgradeRepositoryObservation(finalCtx, tx.ForkSyncStates(), task); err != nil {
 					return err
+				}
+			}
+			if outcome.PRCreated && authErr == errNoAuthorization {
+				current, err := tx.ForkSyncStates().Get(finalCtx, item.GitHubRepoID)
+				if err == nil && current.InstallationID == task.install.InstallationID && current.Authorized && !current.Archived && !current.Disabled {
+					// A mode switch invalidates the snapshot, while the confirmed PR remains valid.
+					return tx.ForkSyncRuns().FinishItem(finalCtx, run.ID, run.ClaimToken, item)
 				}
 			}
 			if errors.Is(authErr, errNoAuthorization) {
@@ -952,6 +969,7 @@ func errorCode(err error) string {
 	var status *githubx.HTTPStatusError
 	var rate *githubx.RateLimitError
 	var branch *branchReadError
+	var transport net.Error
 	if errors.As(err, &branch) && errors.As(err, &status) && status.StatusCode == http.StatusNotFound {
 		if branch.source {
 			return "source_branch_not_found"
@@ -965,6 +983,8 @@ func errorCode(err error) string {
 		return "cancelled"
 	case errors.Is(err, errHeadsChanged):
 		return "heads_changed"
+	case errors.Is(err, errUpstreamUnavailable):
+		return "upstream_unavailable"
 	case errors.Is(err, errBranchPolicyChanged):
 		return "branch_mapping_changed"
 	case errors.Is(err, errNoAuthorization):
@@ -977,6 +997,8 @@ func errorCode(err error) string {
 		return "github_rate_limited"
 	case errors.As(err, &status):
 		return fmt.Sprintf("github_http_%d", status.StatusCode)
+	case errors.As(err, &transport):
+		return "github_network_error"
 	default:
 		return "fork_sync_failed"
 	}
@@ -995,12 +1017,14 @@ func errorMessage(err error) string {
 		return "当前没有可用的 GitHub 安装令牌，无法检查仓库。"
 	case "inventory_unavailable":
 		return "安装清单不可用，无法确认所选仓库是否为已授权的 Fork。"
-	case "github_http_403", "github_http_404":
+	case "github_http_403", "github_http_404", "github_http_410":
 		return "GitHub 拒绝访问，仓库、分支或安装授权可能已变更。"
 	case "repository_not_authorized":
 		return "未在已授权的安装仓库中找到所选仓库。"
 	case "heads_changed":
 		return "上游或 Fork 分支在检查后发生变更。"
+	case "github_network_error", "timeout", "upstream_unavailable":
+		return "无法读取上游或完成 GitHub 比较，请检查仓库访问与网络连接。"
 	default:
 		return errorCode(err)
 	}

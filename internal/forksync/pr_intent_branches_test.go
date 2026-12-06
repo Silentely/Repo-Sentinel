@@ -59,3 +59,69 @@ func TestPRIntentsRemainIndependentAndReadLegacyKey(t *testing.T) {
 		}
 	}
 }
+
+func TestObservePullRequestLifecycleBeforeRunResult(t *testing.T) {
+	ctx := t.Context()
+	data, err := store.Open(ctx, config.DatabaseConfig{Driver: "sqlite", URL: "file:" + filepath.Join(t.TempDir(), "pr.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	if _, err := data.ForkSyncStates().Upsert(ctx, store.ForkSyncState{GitHubRepoID: 2, InstallationID: 1, Authorized: true}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	intent := syncPRIntent{Nonce: "fixture-intent", AppID: 42, RepositoryID: 2, ParentID: 3, InstallationID: 1,
+		BotLogin: "sync[bot]", BaseRef: "dev", HeadRef: "dev", BaseSHA: "before", HeadSHA: "after", ExpiresAt: now.Add(time.Hour)}
+	if err := (&Service{Store: data}).saveSyncPRIntent(ctx, intent); err != nil {
+		t.Fatal(err)
+	}
+	mappings := data.ForkSyncBranchMappings()
+	observe := func(action string, number int, at time.Time, attributed bool) {
+		t.Helper()
+		pr := map[string]any{"number": number, "updated_at": at}
+		if attributed {
+			pr["html_url"] = "https://github.com/fork/repo/pull/7"
+			pr["body"] = intent.marker()
+			pr["user"] = map[string]any{"login": "sync[bot]", "type": "Bot"}
+			pr["base"] = map[string]any{"ref": "dev", "sha": "before", "repo": map[string]any{"id": 2}}
+			pr["head"] = map[string]any{"ref": "dev", "sha": "after", "repo": map[string]any{"id": 3}}
+		}
+		body, _ := json.Marshal(map[string]any{"action": action, "repository": map[string]any{"id": 2},
+			"installation": map[string]any{"id": 1}, "sender": map[string]any{"login": "sync[bot]", "type": "Bot"}, "pull_request": pr})
+		if err := ObservePullRequestLifecycle(ctx, data, body, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assert := func(number int, open, attributed bool) {
+		t.Helper()
+		prs, err := mappings.PullRequests(ctx, 2)
+		pr, exists := prs[number]
+		if err != nil || !exists || pr.Open != open || (pr.URL != "") != attributed {
+			t.Fatalf("PR %d state: %+v, %v", number, pr, err)
+		}
+	}
+	observe("closed", 7, now.Add(time.Second), false)
+	assert(7, false, false)
+	observe("opened", 7, now, true)
+	assert(7, false, true)
+	observe("reopened", 7, now.Add(2*time.Second), false)
+	assert(7, true, true)
+	observe("closed", 7, now.Add(time.Second), false)
+	assert(7, true, true)
+	observe("opened", 8, now, true)
+	assert(8, true, true)
+	observe("opened", 88, now, false)
+	prs, err := mappings.PullRequests(ctx, 2)
+	if _, known := prs[88]; err != nil || known {
+		t.Fatalf("ordinary PR was attributed: %+v, %v", prs[88], err)
+	}
+	observe("closed", 9, now, false)
+	observe("reopened", 9, now.Add(time.Second), false)
+	if err := mappings.SaveConfirmedPullRequest(ctx, 2, store.ForkSyncPullRequest{
+		Number: 9, URL: "https://github.com/fork/repo/pull/9", InstallationID: 1, Open: true, ObservedAt: now.Add(-time.Second),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assert(9, true, true)
+}

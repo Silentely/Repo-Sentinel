@@ -94,13 +94,27 @@ func TestMappingPeriodAndDisabledInstallationScheduling(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer data.Close()
-	if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 1}); err != nil {
+	if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 1, AccountID: 11, AccountType: "Organization"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := data.ForkSyncStates().Upsert(ctx, store.ForkSyncState{GitHubRepoID: 42, InstallationID: 1}); err != nil {
 		t.Fatal(err)
 	}
+	if err := data.Installations().SetModuleScope(ctx, 1, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 2, AccountID: 22, AccountType: "User"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.ForkSyncStates().Upsert(ctx, store.ForkSyncState{GitHubRepoID: 43, InstallationID: 2}); err != nil {
+		t.Fatal(err)
+	}
 	mappings := data.ForkSyncBranchMappings()
+	if err := mappings.Replace(ctx, 43, 2, []store.ForkSyncBranchMapping{
+		{SourceBranch: "main", TargetBranch: "main", Enabled: true, PeriodMinutes: 10},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := mappings.Replace(ctx, 42, 1, []store.ForkSyncBranchMapping{
 		{SourceBranch: "dev", TargetBranch: "dev", Enabled: true, PeriodMinutes: 5},
 		{SourceBranch: "unstable", TargetBranch: "upstream-unstable", Enabled: true, PeriodMinutes: 30},
@@ -130,10 +144,10 @@ func TestMappingPeriodAndDisabledInstallationScheduling(t *testing.T) {
 	if err != nil || len(due) != 1 || due[0].mapping.SourceBranch != "dev" {
 		t.Fatalf("independent mapping schedule: %+v, %v", due, err)
 	}
-	if err := data.Installations().SetModuleScope(ctx, 1, true, false); err != nil {
+	if err := data.Installations().SetModuleScope(ctx, 1, false, false); err != nil {
 		t.Fatal(err)
 	}
-	if period, err := SchedulingPeriod(ctx, data, config); err != nil || period != 60*time.Minute {
+	if period, err := SchedulingPeriod(ctx, data, config); err != nil || period != 10*time.Minute {
 		t.Fatalf("disabled organization changed cadence: %s, %v", period, err)
 	}
 }

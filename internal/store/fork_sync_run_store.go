@@ -76,6 +76,7 @@ type ForkSyncRunStore interface {
 	Enqueue(context.Context, ForkSyncRun) (ForkSyncRun, error)
 	Get(context.Context, string) (ForkSyncRun, error)
 	List(context.Context, ListFilter) ([]ForkSyncRun, PageResult, error)
+	LatestFinishedSync(context.Context) (ForkSyncRun, error)
 	// ClaimNext atomically assigns the oldest queued batch a private claim token.
 	// The scheduler must hold the fork_sync lease before calling it.
 	ClaimNext(context.Context) (ForkSyncRun, error)
@@ -125,6 +126,17 @@ func (s *forkSyncRunStore) Enqueue(ctx context.Context, in ForkSyncRun) (ForkSyn
 
 func (s *forkSyncRunStore) Get(ctx context.Context, id string) (ForkSyncRun, error) {
 	row, err := s.client.ForkSyncRun.Get(ctx, id)
+	if err != nil {
+		return ForkSyncRun{}, mapStoreError(err)
+	}
+	return forkSyncRunFromEntity(row), nil
+}
+
+func (s *forkSyncRunStore) LatestFinishedSync(ctx context.Context) (ForkSyncRun, error) {
+	row, err := s.client.ForkSyncRun.Query().
+		Where(forksyncrun.ModeEQ("sync"), forksyncrun.FinishedAtNotNil()).
+		Order(entclient.Desc(forksyncrun.FieldFinishedAt), entclient.Desc(forksyncrun.FieldID)).
+		First(ctx)
 	if err != nil {
 		return ForkSyncRun{}, mapStoreError(err)
 	}

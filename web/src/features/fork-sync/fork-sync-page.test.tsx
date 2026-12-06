@@ -30,11 +30,13 @@ it.each([{ total: 4, processed: 4, failed: 1, label: "75%" }, { total: 0, proces
     const finished = "2026-12-05T00:00:00Z";
     request.mockImplementation(async (path: string) => {
       if (path.endsWith("/settings")) return { enabled: false };
-      if (path.endsWith("/overview")) return { disabled: 2 };
+      if (path.endsWith("/overview")) return {
+        disabled: 2,
+        latest_finished_sync: { id: "sync", mode: "sync", finished_at: finished, total, processed, succeeded: total === 0 ? 0 : 3, failed, skipped: 0, cancelled: 0, disabled: 2 },
+      };
       return { items: [
         { id: "check", mode: "check", finished_at: finished, total: 1, processed: 1 },
         { id: "active", mode: "sync", status: "running", total: 1, processed: 0 },
-        { id: "sync", mode: "sync", finished_at: finished, total, processed, succeeded: total === 0 ? 0 : 3, failed, skipped: 0, cancelled: 0, disabled: 2 },
       ] };
     });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -43,3 +45,23 @@ it.each([{ total: 4, processed: 4, failed: 1, label: "75%" }, { total: 0, proces
     await waitFor(() => expect(metric.nextElementSibling).toHaveTextContent(label));
   },
 );
+
+it("refreshes the overview when polling finds a run already finished", async () => {
+  let finished = false;
+  request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/settings")) return { enabled: true };
+    if (path.endsWith("/overview")) return { total: finished ? 7 : 2 };
+    if (path.includes("/runs")) {
+      return { items: finished ? [{ id: "fast", mode: "sync", status: "success", finished_at: "2026-12-05T00:00:00Z" }] : [] };
+    }
+    return {};
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><ForkSyncPage /></QueryClientProvider>);
+  const metric = await screen.findByText("启用的 Fork");
+  await waitFor(() => expect(metric.nextElementSibling).toHaveTextContent("2"));
+  await waitFor(() => expect(client.getQueryData(["fork-sync", "runs", 1])).toEqual({ items: [] }));
+  finished = true;
+  await client.refetchQueries({ queryKey: ["fork-sync", "runs", 1], exact: true });
+  await waitFor(() => expect(metric.nextElementSibling).toHaveTextContent("7"));
+});

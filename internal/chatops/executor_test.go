@@ -190,3 +190,72 @@ func TestGuardrail_PRCommentRisk(t *testing.T) {
 		t.Fatalf("expected ActionRisk(pr_comment) == (medium, true), got: (%s, %v)", risk, ok)
 	}
 }
+
+func TestExecutorRechecksScopeBeforeEachGitHubWrite(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, disableAfter := range []string{"token", "close", "label"} {
+		t.Run(disableAfter, func(t *testing.T) {
+			ctx := t.Context()
+			st := newTestStore(t)
+			installation, err := st.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 42, AccountID: 420, AccountType: "Organization"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.Installations().SetModuleScope(ctx, 42, true, true); err != nil {
+				t.Fatal(err)
+			}
+			repo, err := st.Repositories().Upsert(ctx, store.Repository{ID: "repo", Type: store.RepositoryTypeInstallation,
+				InstallationID: &installation.ID, FullName: "org/widget", MonitorEnabled: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var writes []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				stage := ""
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/access_tokens"):
+					stage = "token"
+				case strings.HasSuffix(r.URL.Path, "/issues/1"):
+					stage = "close"
+				case strings.HasSuffix(r.URL.Path, "/labels"):
+					stage = "label"
+				case strings.HasSuffix(r.URL.Path, "/comments"):
+					stage = "comment"
+				default:
+					t.Errorf("unexpected GitHub request %s", r.URL)
+				}
+				if stage != "token" {
+					writes = append(writes, stage)
+				}
+				if stage == disableAfter {
+					if err := st.Installations().SetModuleScope(ctx, 42, false, true); err != nil {
+						t.Errorf("disable monitoring: %v", err)
+					}
+				}
+				switch stage {
+				case "token":
+					_ = json.NewEncoder(w).Encode(map[string]any{"token": "test-token", "expires_at": time.Now().Add(time.Hour)})
+				case "label":
+					_, _ = io.WriteString(w, `[]`)
+				default:
+					_, _ = io.WriteString(w, `{"id":123}`)
+				}
+			}))
+			defer server.Close()
+			executor := &GitHubChatOpsExecutor{Store: st, Client: &githubx.AppClient{AppID: 1, HTTP: server.Client(), BaseURL: server.URL,
+				PrivateKeyPEM: string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))}}
+			result, err := executor.ExecuteWithOutcome(ctx, ActionData{ID: "action", Action: "issue_mark_duplicate", RepoID: repo.ID, IssueNumber: 1, Payload: "2"})
+			want := map[string]string{"token": "", "close": "close", "label": "close,label"}[disableAfter]
+			status := StatusIndeterminate
+			if disableAfter == "token" {
+				status = StatusGuardrailDenied
+			}
+			if err == nil || result.Status != status || strings.Join(writes, ",") != want {
+				t.Fatalf("scope disabled after %s: result=%+v err=%v writes=%v", disableAfter, result, err, writes)
+			}
+		})
+	}
+}

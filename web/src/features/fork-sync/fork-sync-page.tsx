@@ -37,16 +37,22 @@ export function ForkSyncPage() {
   });
   const pending = recent.data?.items?.find(isActiveRun);
   const activeRunID = pending?.id;
-  const lastActiveRun = useRef<string | undefined>(undefined);
+  const completed = recent.data?.items?.reduce<ForkRun | undefined>((latest, run) => {
+    if (!run.finished_at) return latest;
+    return !latest?.finished_at || Date.parse(run.finished_at) > Date.parse(latest.finished_at) ? run : latest;
+  }, undefined);
+  const completedRun = completed ? `${completed.id}/${completed.finished_at}` : undefined;
+  const lastRuns = useRef<{ active?: string; completed?: string } | undefined>(undefined);
 
   useEffect(() => {
     if (!recent.isSuccess) return;
-    if (lastActiveRun.current && lastActiveRun.current !== activeRunID) {
+    const previous = lastRuns.current;
+    if (previous && ((previous.active && previous.active !== activeRunID) || previous.completed !== completedRun)) {
       void client.invalidateQueries({ queryKey: [...forkQueryKey, "repositories"] });
       void client.invalidateQueries({ queryKey: [...forkQueryKey, "overview"] });
     }
-    lastActiveRun.current = activeRunID;
-  }, [activeRunID, client, recent.isSuccess]);
+    lastRuns.current = { active: activeRunID, completed: completedRun };
+  }, [activeRunID, completedRun, client, recent.isSuccess]);
   const launch = useMutation({
     mutationFn: ({ mode, ids, mappingID }: { mode: RunMode; ids?: number[]; mappingID?: string }) => startRun(mode, ids, mappingID),
     onSuccess: ({ id }) => showRun(id),
@@ -150,13 +156,14 @@ function Overview({ settings, showRun }: { settings?: ForkSettings; showRun: (id
   const overview = useQuery({
     queryKey: [...forkQueryKey, "overview"],
     queryFn: ({ signal }) => getOverview(signal),
+    refetchInterval: 15_000,
   });
   const runs = useQuery({
     queryKey: [...forkQueryKey, "runs", 1],
     queryFn: ({ signal }) => getRuns(1, signal),
   });
   const rows = runs.data?.items ?? [];
-  const latestSync = rows.find((run) => run.mode === "sync" && run.finished_at);
+  const latestSync = overview.data?.latest_finished_sync;
   const successful = latestSync ? (latestSync.succeeded ?? 0) + (latestSync.already_current ?? 0) + (latestSync.pending_pr ?? 0) : 0;
   const successRate = latestSync && latestSync.total > 0
     ? `${Math.round(100 * successful / latestSync.total)}%`
@@ -176,7 +183,7 @@ function Overview({ settings, showRun }: { settings?: ForkSettings; showRun: (id
           ))}
           <div>
             <dt>批次成功率</dt>
-            <dd>{runs.isError ? "—" : successRate}</dd>
+            <dd>{successRate}</dd>
             <dd className="fork-metric-caption">最近结束的同步批次{latestSync && latestSync.total > 0 ? ` · ${successful} / ${latestSync.total}` : ""}</dd>
           </div>
         </dl>

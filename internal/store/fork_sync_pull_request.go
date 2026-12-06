@@ -14,6 +14,7 @@ type ForkSyncPullRequest struct {
 	Number         int       `json:"number"`
 	URL            string    `json:"url"`
 	InstallationID int64     `json:"installation_id"`
+	Orphaned       bool      `json:"orphaned,omitempty"`
 	MappingID      string    `json:"mapping_id,omitempty"`
 	SourceBranch   string    `json:"source_branch"`
 	TargetBranch   string    `json:"target_branch"`
@@ -38,9 +39,8 @@ func (s *forkSyncBranchMappingStore) PullRequests(ctx context.Context, repoID in
 	return prs, err
 }
 
-// SavePullRequest merges observations under the same repository lock as mapping
-// replacements. Lifecycle events may update known PRs without changing which
-// mapping owns them.
+// SavePullRequest merges observations under the repository lock. A close can
+// arrive before attribution, in which case it records only the lifecycle state.
 func (s *forkSyncBranchMappingStore) SavePullRequest(ctx context.Context, repoID int64, pr ForkSyncPullRequest, lifecycleOnly bool) error {
 	if !s.store.inTx {
 		return s.store.WithTx(ctx, func(tx Store) error {
@@ -54,16 +54,19 @@ func (s *forkSyncBranchMappingStore) SavePullRequest(ctx context.Context, repoID
 	if err != nil {
 		return err
 	}
-	if current, exists := prs[pr.Number]; exists {
-		if (lifecycleOnly && current.InstallationID != pr.InstallationID) || pr.ObservedAt.Before(current.ObservedAt) ||
-			(!lifecycleOnly && !current.Open && pr.Open && pr.ObservedAt.Equal(current.ObservedAt)) {
-			return nil
+	if current, exists := prs[pr.Number]; exists && current.InstallationID == pr.InstallationID {
+		if pr.ObservedAt.Before(current.ObservedAt) ||
+			(!current.Open && pr.Open && pr.ObservedAt.Equal(current.ObservedAt) && !lifecycleOnly) {
+			pr.Open, pr.ObservedAt = current.Open, current.ObservedAt
+		}
+		if current.Orphaned && pr.SourceBranch == current.SourceBranch && pr.TargetBranch == current.TargetBranch {
+			pr.Orphaned, pr.MappingID = true, ""
 		}
 		if lifecycleOnly {
 			current.Open, current.ObservedAt = pr.Open, pr.ObservedAt
 			pr = current
 		}
-	} else if lifecycleOnly {
+	} else if lifecycleOnly && (exists || pr.Open) {
 		return nil
 	}
 	if prs == nil {
@@ -78,6 +81,37 @@ func (s *forkSyncBranchMappingStore) SavePullRequest(ctx context.Context, repoID
 	return err
 }
 
+// SaveConfirmedPullRequest records the GitHub result independently of a
+// snapshot or mapping revision, retaining the original branch pair.
+func (s *forkSyncBranchMappingStore) SaveConfirmedPullRequest(ctx context.Context, repoID int64, pr ForkSyncPullRequest) error {
+	if !s.store.inTx {
+		return s.store.WithTx(ctx, func(tx Store) error {
+			return tx.ForkSyncBranchMappings().SaveConfirmedPullRequest(ctx, repoID, pr)
+		})
+	}
+	if err := s.lockRepository(ctx, repoID); err != nil {
+		return err
+	}
+	if pr.MappingID != "" {
+		rows, err := s.List(ctx, repoID)
+		if err != nil {
+			return err
+		}
+		pr.Orphaned = true
+		for _, row := range rows {
+			if row.ID == pr.MappingID && row.InstallationID == pr.InstallationID &&
+				row.SourceBranch == pr.SourceBranch && row.TargetBranch == pr.TargetBranch {
+				pr.Orphaned = false
+				break
+			}
+		}
+		if pr.Orphaned {
+			pr.MappingID = ""
+		}
+	}
+	return s.SavePullRequest(ctx, repoID, pr, false)
+}
+
 func (s *forkSyncBranchMappingStore) recordMappingPullRequest(ctx context.Context, mapping ForkSyncBranchMapping, item ForkSyncRunItem) error {
 	if item.PRNumber <= 0 {
 		return nil
@@ -86,8 +120,8 @@ func (s *forkSyncBranchMappingStore) recordMappingPullRequest(ctx context.Contex
 	if len(item.AttemptHistory) > 0 {
 		observed = item.AttemptHistory[len(item.AttemptHistory)-1].StartedAt
 	}
-	return s.SavePullRequest(ctx, mapping.GitHubRepoID, ForkSyncPullRequest{
+	return s.SaveConfirmedPullRequest(ctx, mapping.GitHubRepoID, ForkSyncPullRequest{
 		Number: item.PRNumber, URL: item.PRURL, InstallationID: mapping.InstallationID, MappingID: mapping.ID,
 		SourceBranch: mapping.SourceBranch, TargetBranch: mapping.TargetBranch, Open: true, ObservedAt: observed.Truncate(time.Second),
-	}, false)
+	})
 }

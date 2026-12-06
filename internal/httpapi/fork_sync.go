@@ -195,8 +195,13 @@ func (s *server) listForkSyncRepositories(w http.ResponseWriter, r *http.Request
 			pendingPR = pendingPR && state.Status != "user_disabled"
 			match := filter.Status == "" || (filter.Status == "user_disabled" && state.Status == "user_disabled") ||
 				(filter.Status == "enabled" && state.Status != "user_disabled" && state.Status != "github_disabled" && state.Status != "archived" && state.Status != "unauthorized") || filter.Status == state.Status
-			if filter.Status == "pending_pr" {
+			switch filter.Status {
+			case "pending_pr":
 				match = pendingPR
+			case "upstream_unavailable":
+				match = state.Status != "user_disabled" && forkSyncRepositoryUpstreamUnavailable(state, mappings)
+			case "sync_failed":
+				match = state.Status == "sync_failed" || state.Status == "upstream_unavailable"
 			}
 			if !match {
 				continue
@@ -242,7 +247,7 @@ func forkSyncDisplayStatus(state store.ForkSyncState, policy forksync.Repository
 	if !state.Authorized {
 		return "unauthorized"
 	}
-	if state.ErrorCode == "github_http_404" {
+	if forkSyncUpstreamUnavailable(state.ErrorCode) {
 		return "upstream_unavailable"
 	}
 	if state.Status == "pending_pr" || state.Status == "conflict" {
@@ -252,6 +257,32 @@ func forkSyncDisplayStatus(state store.ForkSyncState, policy forksync.Repository
 		return "sync_failed"
 	}
 	return state.Status
+}
+
+func forkSyncUpstreamUnavailable(code string) bool {
+	switch code {
+	case "github_http_403", "github_http_404", "github_http_408", "github_http_410",
+		"timeout", "github_network_error", "upstream_unavailable", "parent_unavailable", "source_branch_not_found":
+		return true
+	}
+	status, err := strconv.Atoi(strings.TrimPrefix(code, "github_http_"))
+	return strings.HasPrefix(code, "github_http_") && err == nil && status >= 500 && status <= 599
+}
+
+func forkSyncRepositoryUpstreamUnavailable(state store.ForkSyncState, mappings []store.ForkSyncBranchMapping) bool {
+	if !state.Authorized || state.Archived || state.Disabled {
+		return false
+	}
+	if forkSyncUpstreamUnavailable(state.ErrorCode) {
+		return true
+	}
+	for _, mapping := range mappings {
+		if mapping.Enabled && mapping.InstallationID == state.InstallationID && mapping.LastResult != nil &&
+			forkSyncUpstreamUnavailable(mapping.LastResult.ErrorCode) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *server) putForkSyncPolicy(w http.ResponseWriter, r *http.Request) {
@@ -670,7 +701,7 @@ func (s *server) getForkSyncOverview(w http.ResponseWriter, r *http.Request) {
 				s.writeMappedError(w, r, err)
 				return
 			}
-			if row.ErrorCode == "github_http_404" {
+			if forkSyncRepositoryUpstreamUnavailable(row, mappings) {
 				counts["upstream_unavailable"]++
 			}
 			if !row.Authorized {
@@ -691,7 +722,24 @@ func (s *server) getForkSyncOverview(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	writeJSON(w, http.StatusOK, counts)
+	output := make(map[string]any, len(counts)+1)
+	for key, count := range counts {
+		output[key] = count
+	}
+	runs := s.dependencies.Store.ForkSyncRuns()
+	run, err := runs.LatestFinishedSync(r.Context())
+	if err == nil {
+		view, viewErr := runView(r.Context(), runs, run, false)
+		if viewErr != nil {
+			s.writeMappedError(w, r, viewErr)
+			return
+		}
+		output["latest_finished_sync"] = view
+	} else if !errors.Is(err, store.ErrNotFound) {
+		s.writeMappedError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, output)
 }
 
 func enabledForkSyncInstallations(ctx context.Context, data store.Store) ([]int64, error) {

@@ -19,13 +19,21 @@ import (
 
 var errForkSyncRepositoryDisabled = errors.New("fork sync repository disabled")
 
-func forkSyncEnabledMappingRepository(ctx context.Context, data store.Store, id int64) (store.ForkSyncState, error) {
+func forkSyncMappingRepository(ctx context.Context, data store.Store, id int64) (store.ForkSyncState, error) {
 	state, err := data.ForkSyncStates().Get(ctx, id)
 	if err != nil {
 		return state, err
 	}
 	if !state.Authorized || !installationAllowsForkSync(ctx, data, state.InstallationID) {
 		return state, store.ErrNotFound
+	}
+	return state, nil
+}
+
+func forkSyncEnabledMappingRepository(ctx context.Context, data store.Store, id int64) (store.ForkSyncState, error) {
+	state, err := forkSyncMappingRepository(ctx, data, id)
+	if err != nil {
+		return state, err
 	}
 	settings, err := forksync.LoadSettings(ctx, data.Settings())
 	if err != nil {
@@ -114,7 +122,7 @@ func (s *server) getForkSyncMappings(w http.ResponseWriter, r *http.Request) {
 	data, ctx := s.dependencies.Store, r.Context()
 	var snapshot store.ForkSyncMappingSnapshot
 	err := data.WithTx(ctx, func(tx store.Store) error {
-		if _, err := forkSyncEnabledMappingRepository(ctx, tx, id); err != nil {
+		if _, err := forkSyncMappingRepository(ctx, tx, id); err != nil {
 			return err
 		}
 		var err error
@@ -131,7 +139,7 @@ func (s *server) getForkSyncMappings(w http.ResponseWriter, r *http.Request) {
 func (s *server) getForkSyncMappingHistory(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(chi.URLParam(r, "repoID"), 10, 64)
 	data, ctx := s.dependencies.Store, r.Context()
-	if _, err := readForkSyncMappingRepository(ctx, data, id); err != nil {
+	if _, err := forkSyncMappingRepository(ctx, data, id); err != nil {
 		s.writeForkSyncMappingError(w, r, err)
 		return
 	}

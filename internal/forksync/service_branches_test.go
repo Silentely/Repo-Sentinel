@@ -27,16 +27,26 @@ func TestMappedServiceExecutesAndRechecksConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	privateKey := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
-	for _, change := range []string{"none", "mapping_disabled", "mapping_deleted", "mapping_edited", "repository_disabled", "installation_disabled", "mapping_disabled_after_write", "installation_revoked_after_write", "multi_partial", "multi_success"} {
+	for _, change := range []string{"none", "mapping_disabled", "mapping_deleted", "mapping_edited", "repository_disabled", "repository_already_disabled", "installation_disabled", "mapping_disabled_after_write", "mapping_edited_during_pr_create", "mapping_deleted_during_pr_create", "installation_revoked_after_write", "multi_partial", "multi_success"} {
 		t.Run(change, func(t *testing.T) {
 			ctx := t.Context()
+			isPRCreateRace := change == "mapping_edited_during_pr_create" || change == "mapping_deleted_during_pr_create"
 			data, err := store.Open(ctx, config.DatabaseConfig{Driver: "sqlite", URL: "file:" + filepath.Join(t.TempDir(), "service.db")})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer data.Close()
-			if _, err := data.Installations().Upsert(ctx, store.GitHubInstallation{InstallationID: 1}); err != nil {
+			install := store.GitHubInstallation{InstallationID: 1, AccountID: 20, AccountType: "User"}
+			if change == "none" || change == "installation_disabled" {
+				install.AccountType = "Organization"
+			}
+			if _, err := data.Installations().Upsert(ctx, install); err != nil {
 				t.Fatal(err)
+			}
+			if install.AccountType == "Organization" {
+				if err := data.Installations().SetModuleScope(ctx, 1, false, true); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if _, err := data.ForkSyncStates().Upsert(ctx, store.ForkSyncState{GitHubRepoID: 2, InstallationID: 1, FullName: "fork/repo", DefaultBranch: "main", Authorized: true}); err != nil {
 				t.Fatal(err)
@@ -47,8 +57,16 @@ func TestMappedServiceExecutesAndRechecksConfiguration(t *testing.T) {
 			if _, err := data.Channels().Upsert(ctx, store.NotificationChannel{ID: "alerts", ChannelType: "telegram", Enabled: true}); err != nil {
 				t.Fatal(err)
 			}
+			if change == "repository_already_disabled" {
+				if _, err := data.Settings().Upsert(ctx, store.SystemSetting{Key: PolicyKey(2), ValueJSON: json.RawMessage(`{"strategy":"disabled"}`)}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			mappings := data.ForkSyncBranchMappings()
 			input := []store.ForkSyncBranchMapping{{SourceBranch: "dev", TargetBranch: "dev", Enabled: true}}
+			if isPRCreateRace {
+				input[0].Strategy = string(PR)
+			}
 			if change == "multi_partial" || change == "multi_success" {
 				input = append(input, store.ForkSyncBranchMapping{SourceBranch: "unstable", TargetBranch: "upstream-unstable", Enabled: true})
 			}
@@ -75,6 +93,9 @@ func TestMappedServiceExecutesAndRechecksConfiguration(t *testing.T) {
 			var mu sync.Mutex
 			writes := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if change == "repository_already_disabled" && strings.HasPrefix(r.URL.Path, "/repos/") {
+					t.Errorf("disabled repository contacted GitHub: %s %s", r.Method, r.URL)
+				}
 				switch {
 				case r.Method == http.MethodPost && r.URL.Path == "/app/installations/1/access_tokens":
 					var request struct {
@@ -85,7 +106,11 @@ func TestMappedServiceExecutesAndRechecksConfiguration(t *testing.T) {
 					if request.Permissions["contents"] == "read" {
 						level = "read"
 					}
-					fmt.Fprintf(w, `{"token":"fixture","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":%q}}`, level)
+					if isPRCreateRace {
+						fmt.Fprintf(w, `{"token":"fixture","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":%q,"pull_requests":"write"}}`, level)
+					} else {
+						fmt.Fprintf(w, `{"token":"fixture","expires_at":"2099-01-01T00:00:00Z","permissions":{"contents":%q}}`, level)
+					}
 				case r.Method == http.MethodGet && r.URL.Path == "/installation/repositories":
 					fmt.Fprint(w, `{"repositories":[{"id":2,"full_name":"fork/repo","default_branch":"main","fork":true}]}`)
 				case r.Method == http.MethodGet && r.URL.Path == "/repos/fork/repo":
@@ -107,7 +132,7 @@ func TestMappedServiceExecutesAndRechecksConfiguration(t *testing.T) {
 						case "repository_disabled":
 							_, err = data.Settings().Upsert(ctx, store.SystemSetting{Key: PolicyKey(2), ValueJSON: json.RawMessage(`{"strategy":"disabled"}`)})
 						case "installation_disabled":
-							err = data.Installations().SetModuleScope(ctx, 1, true, false)
+							err = data.Installations().SetModuleScope(ctx, 1, false, false)
 						}
 						if err != nil {
 							t.Errorf("change configuration: %v", err)
@@ -134,6 +159,23 @@ func TestMappedServiceExecutesAndRechecksConfiguration(t *testing.T) {
 						return
 					}
 					http.NotFound(w, r)
+				case r.Method == http.MethodGet && r.URL.Path == "/app" && isPRCreateRace:
+					fmt.Fprint(w, `{"id":42,"slug":"reposentinel"}`)
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/fork/repo/pulls" && isPRCreateRace:
+					fmt.Fprint(w, `[]`)
+				case r.Method == http.MethodPost && r.URL.Path == "/repos/fork/repo/pulls" && isPRCreateRace:
+					mu.Lock()
+					writes++
+					mu.Unlock()
+					saved[0].TargetBranch = "another-target"
+					replacement := saved
+					if change == "mapping_deleted_during_pr_create" {
+						replacement = nil
+					}
+					if err := mappings.Replace(ctx, 2, 1, replacement); err != nil {
+						t.Errorf("edit mapping after submitted PR: %v", err)
+					}
+					fmt.Fprint(w, `{"number":8,"html_url":"https://github.com/fork/repo/pull/8","mergeable":true}`)
 				case r.Method == http.MethodPatch && (r.URL.Path == "/repos/fork/repo/git/refs/heads/dev" ||
 					(r.URL.Path == "/repos/fork/repo/git/refs/heads/upstream-unstable" && change == "multi_success")):
 					mu.Lock()
@@ -167,10 +209,16 @@ func TestMappedServiceExecutesAndRechecksConfiguration(t *testing.T) {
 				t.Fatal(err)
 			}
 			items, _, err := data.ForkSyncRuns().ListItems(ctx, run.ID, store.ListFilter{})
+			if change == "repository_already_disabled" {
+				if err != nil || len(items) != 0 {
+					t.Fatalf("disabled repository entered the run: %+v, %v", items, err)
+				}
+				return
+			}
 			if err != nil || len(items) != len(input) {
 				t.Fatalf("items: %+v, %v", items, err)
 			}
-			success := change == "none" || change == "multi_partial" || change == "multi_success" || change == "mapping_disabled_after_write" || change == "installation_revoked_after_write"
+			success := change == "none" || change == "multi_partial" || change == "multi_success" || change == "mapping_disabled_after_write" || change == "installation_revoked_after_write" || isPRCreateRace
 			mu.Lock()
 			gotWrites := writes
 			mu.Unlock()
@@ -192,8 +240,31 @@ func TestMappedServiceExecutesAndRechecksConfiguration(t *testing.T) {
 						wantStatus = "failed"
 					}
 				}
+				if isPRCreateRace {
+					wantStatus = "pending_pr"
+					if item.PRNumber != 8 {
+						t.Fatalf("PR missing from run item: %+v", item)
+					}
+				}
+				if change == "repository_disabled" && !IsUserDisabledItem(item) {
+					t.Fatalf("run interrupted by repository pause: %+v", item)
+				}
 				if item.Status != wantStatus || item.MappingID == "" || item.MappingVersion == "" || item.SourceBranch == "main" || item.TargetBranch == "main" {
 					t.Fatalf("unexpected mapped history after %s: %+v", change, item)
+				}
+			}
+			if isPRCreateRace {
+				prs, err := mappings.PullRequests(ctx, 2)
+				if err != nil || !prs[8].Open || prs[8].TargetBranch != "dev" {
+					t.Fatalf("PR missing after mapping change: %+v, %v", prs, err)
+				}
+				rows, err := mappings.List(ctx, 2)
+				if change == "mapping_deleted_during_pr_create" {
+					if err != nil || len(rows) != 0 || !prs[8].Orphaned || prs[8].MappingID != "" {
+						t.Fatalf("PR from deleted mapping must be retained without a current mapping: %+v, %+v, %v", prs[8], rows, err)
+					}
+				} else if err != nil || len(rows) != 1 || rows[0].TargetBranch != "another-target" || rows[0].LastResult != nil {
+					t.Fatalf("old result updated edited mapping: %+v, %v", rows, err)
 				}
 			}
 			if !success {

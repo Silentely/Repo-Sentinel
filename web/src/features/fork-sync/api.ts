@@ -122,6 +122,7 @@ export interface ForkRunItem {
 }
 
 export interface ForkOverview {
+  latest_finished_sync?: ForkRun;
   disabled: number;
   total: number;
   current: number;

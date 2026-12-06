@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/Silentely/Repo-Sentinel/internal/store"
@@ -72,19 +73,12 @@ func (s *Service) reconcileTrackedPullRequests(ctx context.Context, task candida
 	return nil
 }
 
-// ObservePullRequestLifecycle updates only a known Fork Sync PR. The caller
+// ObservePullRequestLifecycle tracks verified sync PRs and records early closes
+// so they survive a delayed API result. The caller
 // processes a verified GitHub webhook even when ordinary monitoring is disabled.
 func ObservePullRequestLifecycle(ctx context.Context, data store.Store, body []byte, receivedAt time.Time) error {
-	var event struct {
-		Action       string            `json:"action"`
-		Repository   syncPRWebhookRepo `json:"repository"`
-		Installation syncPRWebhookRepo `json:"installation"`
-		PullRequest  struct {
-			Number    int       `json:"number"`
-			UpdatedAt time.Time `json:"updated_at"`
-		} `json:"pull_request"`
-	}
-	if json.Unmarshal(body, &event) != nil || (event.Action != "closed" && event.Action != "reopened") ||
+	var event syncPRWebhook
+	if json.Unmarshal(body, &event) != nil || (event.Action != "closed" && event.Action != "reopened" && event.Action != "opened") ||
 		event.Repository.ID <= 0 || event.Installation.ID <= 0 || event.PullRequest.Number <= 0 {
 		return nil
 	}
@@ -106,9 +100,17 @@ func ObservePullRequestLifecycle(ctx context.Context, data store.Store, body []b
 			return err
 		}
 		number := event.PullRequest.Number
-		change := store.ForkSyncPullRequest{Number: number, InstallationID: event.Installation.ID, Open: event.Action == "reopened", ObservedAt: observed}
-		if _, known := prs[number]; known {
-			return mappings.SavePullRequest(ctx, state.GitHubRepoID, change, true)
+		change := store.ForkSyncPullRequest{Number: number, InstallationID: event.Installation.ID, Open: event.Action != "closed", ObservedAt: observed}
+		if current, known := prs[number]; known && current.InstallationID == event.Installation.ID {
+			if event.Action != "opened" {
+				return mappings.SavePullRequest(ctx, state.GitHubRepoID, change, true)
+			}
+			if current.URL != "" {
+				return nil
+			}
+		}
+		if event.Action == "opened" && !matchesSyncPRIntent(ctx, tx.Settings(), event, true) {
+			return nil
 		}
 		// An upgraded installation may still have the PR in a legacy snapshot.
 		rows, err := mappings.List(ctx, state.GitHubRepoID)
@@ -125,6 +127,21 @@ func ObservePullRequestLifecycle(ctx context.Context, data store.Store, body []b
 		if len(rows) == 0 && state.PRNumber == number {
 			change.SourceBranch, change.TargetBranch, change.URL = state.ParentDefaultBranch, state.DefaultBranch, state.PRURL
 			return mappings.SavePullRequest(ctx, state.GitHubRepoID, change, false)
+		}
+		if strings.HasPrefix(event.PullRequest.URL, "https://github.com/") &&
+			(event.Action == "opened" || matchesSyncPRIntent(ctx, tx.Settings(), event, false)) {
+			change.SourceBranch, change.TargetBranch = event.PullRequest.Head.Ref, event.PullRequest.Base.Ref
+			change.URL = event.PullRequest.URL
+			for _, row := range rows {
+				if row.InstallationID == state.InstallationID && row.SourceBranch == change.SourceBranch && row.TargetBranch == change.TargetBranch {
+					change.MappingID = row.ID
+					break
+				}
+			}
+			return mappings.SavePullRequest(ctx, state.GitHubRepoID, change, false)
+		}
+		if event.Action == "closed" {
+			return mappings.SavePullRequest(ctx, state.GitHubRepoID, change, true)
 		}
 		return nil
 	})

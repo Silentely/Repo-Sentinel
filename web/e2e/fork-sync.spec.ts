@@ -16,12 +16,16 @@ test("按账户筛选并管理自定义分支映射", async ({ page }, testInfo)
   let submittedRun: unknown;
   let version = 0;
   let conflict = false;
+  const latestSync = {
+    id: "sync-fixture", mode: "sync", status: "partial_success", finished_at: "2026-12-05T00:00:00Z",
+    total: 4, processed: 4, succeeded: 3, failed: 1, skipped: 0, cancelled: 0, disabled: 2,
+  };
   await page.route("**/api/v1/fork-sync/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
     if (path.endsWith("/settings")) return route.fulfill({ json: { enabled: false } });
-    if (path.endsWith("/overview")) return route.fulfill({ json: { total: 2 } });
+    if (path.endsWith("/overview")) return route.fulfill({ json: { total: 2, latest_finished_sync: latestSync } });
     if (path.endsWith("/repositories")) return route.fulfill({ json: { ...empty, total: 2, items: [
       { ...repository, github_repo_id: 41, installation_id: 1, full_name: "personal/widget" },
       { ...repository, has_pending_pr: mappings.some((mapping) => mapping.enabled), mappings: mappings.map((mapping) => ({
@@ -52,10 +56,7 @@ test("按账户筛选并管理自定义分支映射", async ({ page }, testInfo)
       submittedRun = request.postDataJSON();
       return route.fulfill({ status: 202, json: { id: "run-42" } });
     }
-    if (path.endsWith("/runs")) return route.fulfill({ json: { ...empty, items: [{
-      id: "sync-fixture", mode: "sync", status: "partial_success", finished_at: "2026-12-05T00:00:00Z",
-      total: 4, processed: 4, succeeded: 3, failed: 1, skipped: 0, cancelled: 0, disabled: 2,
-    }] } });
+    if (path.endsWith("/runs")) return route.fulfill({ json: empty });
     if (path.endsWith("/run-42")) return route.fulfill({ json: { id: "run-42", status: "queued", total: 1, items: [] } });
     return route.fulfill({ status: 404 });
   });
@@ -130,9 +131,10 @@ test("停用和恢复 Fork 后更新仓库状态", async ({ page }) => {
   const emptyPage = { items: [], page: 1, page_size: 20, total: 0 };
   await page.route("**/api/v1/fork-sync/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (/\/(branches|mappings|history)$/.test(path) && disabled) branchReadsAfterPause++;
+    if (/\/(branches|mappings)$/.test(path) && disabled) branchReadsAfterPause++;
     if (path.endsWith("/mappings")) return route.fulfill({ json: { mappings: [], revision: "initial" } });
     if (path.endsWith("/branches")) return route.fulfill({ json: { items: ["main"], next_page: 0 } });
+    if (path.endsWith("/history")) return route.fulfill({ json: { ...emptyPage, total: 1, items: [{ id: "past-run", status: "synced" }] } });
     if (path.endsWith("/settings")) return route.fulfill({ json: { enabled: false } });
     if (path.endsWith("/runs")) return route.fulfill({ json: emptyPage });
     if (path.endsWith("/overview")) return route.fulfill({ json: { disabled: Number(disabled) } });
@@ -161,7 +163,8 @@ test("停用和恢复 Fork 后更新仓库状态", async ({ page }) => {
   await expect(editor.getByRole("option", { name: "main", exact: true }).first()).toHaveCount(1);
   await row.getByRole("button", { name: "停用", exact: true }).click();
   await expect(editor).toHaveCount(0);
-  await expect(row.getByRole("button", { name: "默认分支历史" })).toBeDisabled();
+  await row.getByRole("button", { name: "默认分支历史" }).click();
+  await expect(row.getByText("已同步", { exact: true })).toBeVisible();
   await expect(row.getByText("已停用", { exact: true }).first()).toBeVisible();
   await expect(row.getByRole("button", { name: "检查", exact: true })).toBeDisabled();
   await row.getByRole("button", { name: "恢复", exact: true }).click();

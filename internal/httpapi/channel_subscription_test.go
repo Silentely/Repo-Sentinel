@@ -152,3 +152,20 @@ func TestUpsertChannelDisabledChannelPreservesIdentityAndSecret(t *testing.T) {
 		t.Fatalf("target and enabled should be updated, got target=%s enabled=%v", rowsAfter[0].Target, rowsAfter[0].Enabled)
 	}
 }
+
+func TestUpsertChannelAcceptsForkSyncEventKind(t *testing.T) {
+	fixture := newHTTPTestFixture(t, httpTestOptions{keyRing: testHTTPKeyRing(t)})
+	fixture.bootstrapAdmin(t)
+	cookies := fixture.login(t, httpTestPassword)
+	csrf := cookieByName(t, cookies, CSRFCookieName)
+	response := fixture.request(t, http.MethodPut, "/api/v1/notifications/channels/http_webhook",
+		`{"name":"fork-sync","enabled":true,"target":"https://example.invalid/hook","event_kinds":["fork_sync"]}`,
+		"127.0.0.1:48009", cookies, map[string]string{CSRFHeaderName: csrf.Value})
+	if response.Code != http.StatusOK {
+		t.Fatalf("save Fork Sync subscription: %d %s", response.Code, response.Body)
+	}
+	channel, err := fixture.store.Channels().GetByType(t.Context(), "http_webhook")
+	if err != nil || len(channel.EventKinds) != 1 || !channel.AcceptsKind(store.ForkSyncKind) {
+		t.Fatalf("stored Fork Sync subscription: %v, %v", channel.EventKinds, err)
+	}
+}

@@ -115,6 +115,10 @@ func (e *UnknownReceiptPersistError) Unwrap() error {
 	return e.NetworkErr
 }
 
+// ErrPartialExecution keeps the receipt when an earlier request succeeded
+// but the remaining requests in the same action could not be sent.
+var ErrPartialExecution = errors.New("side effect partially executed")
+
 // IsNetworkUnknownError 判断是否为在途网络不确定性错误（超时、连接重置、读取 EOF、入站上下文取消等）。
 // 遇到此类错误时，远端服务可能已经执行成功，因此必须保留回执，禁止直接删除重试。
 func IsNetworkUnknownError(err error) bool {
@@ -322,7 +326,7 @@ func executeSideEffectDetail(
 		return nil, execErr
 	}
 
-	if IsNetworkUnknownError(execErr) {
+	if errors.Is(execErr, ErrPartialExecution) || IsNetworkUnknownError(execErr) {
 		// 网络不确定态：远端可能已生效，严格保留回执为 unknown，绝不删除，杜绝重复调用。
 		unknownReceipt := SideEffectReceipt{
 			State:      ReceiptUnknown,

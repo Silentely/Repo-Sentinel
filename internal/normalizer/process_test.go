@@ -368,6 +368,55 @@ func TestProcessRepositoryEventArchiveLinkage(t *testing.T) {
 	}
 }
 
+func TestForkSyncOnlyOrganizationDoesNotImportOrdinaryRepositories(t *testing.T) {
+	data := openProcessStore(t)
+	ctx := t.Context()
+	for _, installation := range []store.GitHubInstallation{
+		{InstallationID: 41, AccountID: 410, AccountLogin: "personal", AccountType: "User"},
+		{InstallationID: 42, AccountID: 420, AccountLogin: "acme", AccountType: "Organization"},
+	} {
+		if _, err := data.Installations().Upsert(ctx, installation); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := data.Installations().SetModuleScope(ctx, 42, false, true); err != nil {
+		t.Fatal(err)
+	}
+	proc := &normalizer.Processor{Store: data}
+	orgRepository := demoRepoPayload(false)
+	orgAccount := map[string]any{"id": 42, "account": map[string]any{"id": 420, "type": "Organization", "login": "acme"}}
+	added, _ := json.Marshal(map[string]any{
+		"action": "added", "installation": orgAccount, "repositories_added": []any{orgRepository},
+	})
+	if _, err := proc.Process(ctx, "installation_repositories", "org-grant", added); err != nil {
+		t.Fatal(err)
+	}
+	issue := func(install int64, repo map[string]any) normalizer.Result {
+		t.Helper()
+		payload, _ := json.Marshal(map[string]any{
+			"action": "opened", "installation": map[string]any{"id": install}, "repository": repo,
+			"issue": map[string]any{"number": 1, "title": "issue", "state": "open", "updated_at": time.Now().UTC(), "user": map[string]any{"login": "alice"}},
+		})
+		result, err := proc.Process(ctx, "issues", fmt.Sprintf("scope-issue-%d", install), payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	if result := issue(42, orgRepository); result.Event != nil || !result.SuppressNotify {
+		t.Fatalf("Fork Sync only installation entered ordinary monitoring: %+v", result)
+	}
+	personalRepository := demoRepoPayload(false)
+	personalRepository["id"], personalRepository["full_name"], personalRepository["owner"] = 2001, "personal/demo", map[string]any{"login": "personal"}
+	if result := issue(41, personalRepository); result.Event == nil {
+		t.Fatalf("personal issues stopped processing: %+v", result)
+	}
+	rows, _, err := data.Repositories().List(ctx, store.ListFilter{})
+	if err != nil || len(rows) != 1 || rows[0].FullName != "personal/demo" {
+		t.Fatalf("unexpected ordinary repository inventory: %+v, %v", rows, err)
+	}
+}
+
 func TestRepositoryLifecycleStillAppliesWhenMonitorScopeDisabled(t *testing.T) {
 	data := openProcessStore(t)
 	installation, err := data.Installations().Upsert(t.Context(), store.GitHubInstallation{

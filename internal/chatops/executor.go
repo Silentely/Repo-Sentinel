@@ -110,6 +110,18 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 		}
 	}
 
+	writeStarted := false
+	beforeWrite := func() error {
+		err := checkWriteScope(ctx, e.Store, repo)
+		if err != nil && writeStarted {
+			return errors.Join(sideeffect.ErrPartialExecution, err)
+		}
+		if err == nil {
+			writeStarted = true
+		}
+		return err
+	}
+
 	var settingsStore store.SettingsStore
 	if e.Store != nil {
 		settingsStore = e.Store.Settings()
@@ -136,8 +148,14 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 		}
 		scopeKey := fmt.Sprintf("%d:%s", action.IssueNumber, action.ID)
 		detail, execErr := sideeffect.ExecuteWithReceiptDetail(ctx, settingsStore, "issue_mark_duplicate", action.RepoID, scopeKey, "v1", scopeKey, func() (string, error) {
+			if err := beforeWrite(); err != nil {
+				return "", err
+			}
 			if closeErr := e.Client.CloseIssue(ctx, token, parts[0], parts[1], action.IssueNumber, "not_planned"); closeErr != nil {
 				return "", closeErr
+			}
+			if err := beforeWrite(); err != nil {
+				return "", err
 			}
 			if labelErr := e.Client.AddIssueLabels(ctx, token, parts[0], parts[1], action.IssueNumber, []string{"duplicate"}); labelErr != nil {
 				if !githubx.IsLabelNotFoundError(labelErr) {
@@ -145,6 +163,9 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 				}
 			}
 			comment := fmt.Sprintf("已识别该议题疑似与 #%s 相同，因此先行关联并关闭。如有其他疑问欢迎在此继续补充讨论。", dupTarget)
+			if err := beforeWrite(); err != nil {
+				return "", err
+			}
 			if commentErr := e.Client.CreateIssueComment(ctx, token, parts[0], parts[1], action.IssueNumber, comment); commentErr != nil {
 				return "", fmt.Errorf("create duplicate comment: %w", commentErr)
 			}
@@ -163,6 +184,9 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 			}, errors.New("invalid workflow run id")
 		}
 		detail, execErr := sideeffect.ExecuteWithReceiptDetail(ctx, settingsStore, "workflow_rerun", action.RepoID, action.RunID, "v1", strconv.FormatInt(runID, 10), func() (string, error) {
+			if err := beforeWrite(); err != nil {
+				return "", err
+			}
 			if rerunErr := e.Client.RerunWorkflow(ctx, token, parts[0], parts[1], runID); rerunErr != nil {
 				return "", rerunErr
 			}
@@ -189,6 +213,9 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 		}
 		scopeKey := fmt.Sprintf("%d:%s", action.IssueNumber, action.ID)
 		detail, execErr := sideeffect.ExecuteWithReceiptDetail(ctx, settingsStore, "issue_reply_draft", action.RepoID, scopeKey, "v1", scopeKey, func() (string, error) {
+			if err := beforeWrite(); err != nil {
+				return "", err
+			}
 			if commentErr := e.Client.CreateIssueComment(ctx, token, parts[0], parts[1], action.IssueNumber, action.Payload); commentErr != nil {
 				return "", commentErr
 			}
@@ -207,8 +234,14 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 		}
 		scopeKey := fmt.Sprintf("%d:%s", action.IssueNumber, action.ID)
 		detail, execErr := sideeffect.ExecuteWithReceiptDetail(ctx, settingsStore, "issue_mark_spam_and_close", action.RepoID, scopeKey, "v1", scopeKey, func() (string, error) {
+			if err := beforeWrite(); err != nil {
+				return "", err
+			}
 			err := e.Client.CloseIssue(ctx, token, parts[0], parts[1], action.IssueNumber, "not_planned")
 			if err != nil {
+				return "", err
+			}
+			if err := beforeWrite(); err != nil {
 				return "", err
 			}
 			if labelErr := e.Client.AddIssueLabels(ctx, token, parts[0], parts[1], action.IssueNumber, []string{"invalid"}); labelErr != nil {
@@ -249,6 +282,9 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 			if len(cleanLabels) == 0 {
 				return "", errors.New("no valid labels to apply")
 			}
+			if err := beforeWrite(); err != nil {
+				return "", err
+			}
 			err := e.Client.AddIssueLabels(ctx, token, parts[0], parts[1], action.IssueNumber, cleanLabels)
 			if err != nil {
 				return "", err
@@ -276,10 +312,16 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 		}
 		scopeKey := fmt.Sprintf("%d:%s", action.IssueNumber, action.ID)
 		detail, execErr := sideeffect.ExecuteWithReceiptDetail(ctx, settingsStore, "issue_request_details", action.RepoID, scopeKey, "v1", scopeKey, func() (string, error) {
+			if err := beforeWrite(); err != nil {
+				return "", err
+			}
 			if labelErr := e.Client.AddIssueLabels(ctx, token, parts[0], parts[1], action.IssueNumber, []string{"needs-more-info"}); labelErr != nil {
 				if !githubx.IsLabelNotFoundError(labelErr) {
 					return "", fmt.Errorf("add needs-more-info label: %w", labelErr)
 				}
+			}
+			if err := beforeWrite(); err != nil {
+				return "", err
 			}
 			err := e.Client.CreateIssueComment(ctx, token, parts[0], parts[1], action.IssueNumber, action.Payload)
 			if err != nil {
@@ -363,6 +405,9 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 		scopeKey := fmt.Sprintf("%d:%s", action.IssueNumber, action.ID)
 		detail, execErr := sideeffect.ExecuteWithReceiptDetail(ctx, settingsStore, "pr_quick_approve", action.RepoID, scopeKey, "v1", scopeKey, func() (string, error) {
 			reviewMsg := "LGTM. Approved by maintainer via Repo-Sentinel."
+			if err := beforeWrite(); err != nil {
+				return "", err
+			}
 			err := e.Client.CreatePullRequestReview(ctx, token, parts[0], parts[1], action.IssueNumber, "APPROVE", reviewMsg)
 			if err != nil {
 				return "", err
@@ -395,6 +440,9 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 		}
 		scopeKey := fmt.Sprintf("%d:%s", action.IssueNumber, action.ID)
 		detail, execErr := sideeffect.ExecuteWithReceiptDetail(ctx, settingsStore, "pr_comment", action.RepoID, scopeKey, "v1", scopeKey, func() (string, error) {
+			if err := beforeWrite(); err != nil {
+				return "", err
+			}
 			if commentErr := e.Client.CreateIssueComment(ctx, token, parts[0], parts[1], action.IssueNumber, body); commentErr != nil {
 				return "", commentErr
 			}
@@ -412,6 +460,23 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 	}
 }
 
+func checkWriteScope(ctx context.Context, data store.Store, repo store.Repository) error {
+	current, err := data.Repositories().Get(ctx, repo.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return errMonitorScopeChanged
+	}
+	if err != nil {
+		return err
+	}
+	if current.InstallationID == nil || *current.InstallationID != *repo.InstallationID ||
+		current.FullName != repo.FullName || !store.RepositoryInMonitorScope(ctx, data.Installations(), current) {
+		return errMonitorScopeChanged
+	}
+	return nil
+}
+
+var errMonitorScopeChanged = errors.New("installation monitor scope disabled or unavailable")
+
 func (e *GitHubChatOpsExecutor) mapReceiptOutcome(actionName, successMsg, externalID string, err error) (*Outcome, error) {
 	if err == nil {
 		return &Outcome{
@@ -420,6 +485,9 @@ func (e *GitHubChatOpsExecutor) mapReceiptOutcome(actionName, successMsg, extern
 			Message:    successMsg,
 			ExternalID: externalID,
 		}, nil
+	}
+	if errors.Is(err, errMonitorScopeChanged) {
+		return &Outcome{Status: StatusGuardrailDenied, Action: actionName, Message: "目标安装未启用仓库值守或仓库绑定已变更", Err: err}, err
 	}
 	if sideeffect.IsRemoteSucceededReceiptFailed(err) ||
 		sideeffect.IsNetworkUnknownError(err) ||
@@ -501,6 +569,9 @@ func (e *GitHubChatOpsExecutor) mapReceiptDetailOutcome(actionName, successMsg, 
 
 	// 关键防护：即使 err != nil，若 detail 显式处于 ReceiptUnknown，一律归入 StatusIndeterminate 锁定 Token
 	if detail != nil && detail.State == sideeffect.ReceiptUnknown {
+		if errors.Is(err, errMonitorScopeChanged) {
+			return &Outcome{Status: StatusIndeterminate, Action: actionName, Message: "目标安装已退出仓库值守，已提交的操作请在 GitHub 核对。", ExternalID: defaultExternalID, Err: err}, err
+		}
 		return &Outcome{
 			Status:     StatusIndeterminate,
 			Action:     actionName,

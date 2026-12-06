@@ -209,9 +209,11 @@ RepoSentinel **不走用户 OAuth 登录 GitHub**；认证是「App JWT → Inst
 
 #### 组织的模块作用域与历史安装
 
-只使用 Fork Sync 的组织可在管理台 **GitHub App** 中关闭 **仓库值守** 并开启 **上游同步**。GitHub 侧选择的仓库范围和权限仍然适用，建议仅授权需要同步的 Fork。新安装或重新安装的组织默认关闭值守。选择同步写入前，按使用指南核对 GitHub App 权限与 Fork Sync 策略。
+只使用 Fork Sync 的组织可在管理台 **GitHub App** 中关闭 **仓库值守** 并开启 **上游同步**。GitHub 侧选择的仓库范围和权限仍然适用，建议仅授权需要同步的 Fork。新安装或重新安装的组织默认关闭两个模块。在 **GitHub App** 核对新 Installation ID 与 GitHub 授权范围后，显式开启需要的模块。已有安装升级时沿用现有模块行为。选择同步写入前，请核对 GitHub App 权限与 Fork Sync 策略。
 
 升级后，已卸载安装的普通值守数据可由管理员在 **GitHub App → 清理值守数据** 预览和处理。卸载期间仍可清理本地数据。执行永久删除前请先备份数据库。[组织历史值守数据治理](../guide/fork-sync.md#治理升级前导入的组织仓库)
+
+升级前备份当前 SQLite 或 PostgreSQL 数据库及主密钥。启动新镜像时会自动应用与数据库对应的迁移。原有 Fork Sync 策略继续跟随默认分支，运行历史仍可查询。如果需要退回旧镜像，请先停止新实例，再恢复升级前的数据库备份。已在 GitHub 创建的 PR 或更新的分支需要在 GitHub 核对。
 
 ### 4.6 Subscribe to events（勾选）
 

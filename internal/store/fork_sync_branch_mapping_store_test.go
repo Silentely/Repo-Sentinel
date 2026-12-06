@@ -77,6 +77,16 @@ func testMappingPersistence(t *testing.T, data Store) {
 	if err := mappings.SaveResult(ctx, original, result); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("stale result accepted: %v", err)
 	}
+	confirmed := result
+	confirmed.PRNumber, confirmed.PRURL = 16, "https://github.com/fork/repo/pull/16"
+	confirmed.Status = "pending_pr"
+	if err := mappings.SaveResult(ctx, original, confirmed); err != nil {
+		t.Fatalf("persist confirmed PR after mapping edit: %v", err)
+	}
+	tracked, err := mappings.PullRequests(ctx, 42)
+	if err != nil || !tracked[16].Open || tracked[16].TargetBranch != original.TargetBranch || read().LastResult != nil {
+		t.Fatalf("old result must only persist its PR: %+v, %v", tracked, err)
+	}
 	if err := mappings.Replace(ctx, 42, 1, []ForkSyncBranchMapping{unchanged}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale configuration accepted: %v", err)
 	}

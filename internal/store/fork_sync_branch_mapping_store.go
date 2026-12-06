@@ -39,6 +39,7 @@ type ForkSyncBranchMappingStore interface {
 	SaveResult(context.Context, ForkSyncBranchMapping, ForkSyncRunItem) error
 	PullRequests(context.Context, int64) (map[int]ForkSyncPullRequest, error)
 	SavePullRequest(context.Context, int64, ForkSyncPullRequest, bool) error
+	SaveConfirmedPullRequest(context.Context, int64, ForkSyncPullRequest) error
 }
 
 type ForkSyncMappingSnapshot struct {
@@ -167,6 +168,22 @@ func (s *forkSyncBranchMappingStore) Replace(ctx context.Context, repoID, instal
 		previous[branches{item.SourceBranch, item.TargetBranch}] = item
 		byID[item.ID] = item
 	}
+	// Preserve open PRs from legacy branch snapshots before deleting or resetting them.
+	prs, err := s.PullRequests(ctx, repoID)
+	if err != nil {
+		return err
+	}
+	for _, old := range existing {
+		if old.LastResult == nil || old.LastResult.PRNumber <= 0 ||
+			(old.LastResult.Status != "pending_pr" && old.LastResult.Status != "conflict") {
+			continue
+		}
+		if _, tracked := prs[old.LastResult.PRNumber]; !tracked {
+			if err := s.recordMappingPullRequest(ctx, old, *old.LastResult); err != nil {
+				return err
+			}
+		}
+	}
 	if _, err := client.Delete().Where(forksyncbranchmapping.GithubRepoIDEQ(repoID)).Exec(ctx); err != nil {
 		return mapStoreError(err)
 	}
@@ -215,6 +232,22 @@ func (s *forkSyncBranchMappingStore) Replace(ctx context.Context, repoID, instal
 		state := s.store.client.ForkSyncState.UpdateOneID(repoID).SetUpdatedAt(now.Truncate(time.Microsecond))
 		if len(mappings) == 0 {
 			// Older releases persisted custom summaries in the default snapshot.
+			snapshot, err := s.store.ForkSyncStates().Get(ctx, repoID)
+			if err != nil {
+				return err
+			}
+			prs, err := s.PullRequests(ctx, repoID)
+			if err != nil {
+				return err
+			}
+			if _, tracked := prs[snapshot.PRNumber]; !tracked && snapshot.PRNumber > 0 &&
+				(snapshot.Status == "pending_pr" || snapshot.Status == "conflict") {
+				if err := s.SavePullRequest(ctx, repoID, ForkSyncPullRequest{Number: snapshot.PRNumber, URL: snapshot.PRURL,
+					InstallationID: snapshot.InstallationID, SourceBranch: snapshot.ParentDefaultBranch,
+					TargetBranch: snapshot.DefaultBranch, Open: true, ObservedAt: snapshot.UpdatedAt}, false); err != nil {
+					return err
+				}
+			}
 			state.SetStatus("unchecked").SetForkSha("").SetUpstreamSha("").SetAhead(0).SetBehind(0).
 				SetPrNumber(0).SetPrURL("").SetErrorCode("").SetErrorMessage("").ClearLastCheckedAt().ClearLastSyncedAt()
 		}
@@ -255,7 +288,11 @@ func (s *forkSyncBranchMappingStore) SaveResult(ctx context.Context, mapping For
 		update.SetLastSyncedAt(*item.FinishedAt)
 	}
 	if err := update.Exec(ctx); err != nil {
-		return mapStoreError(err)
+		if mapped := mapStoreError(err); !errors.Is(mapped, ErrNotFound) || item.PRNumber <= 0 {
+			return mapped
+		}
+		// A GitHub PR can outlive the configuration that produced it.
+		return s.recordMappingPullRequest(ctx, mapping, item)
 	}
 	if mapping.LastResult != nil && mapping.LastResult.PRNumber > 0 {
 		prs, err := s.PullRequests(ctx, mapping.GitHubRepoID)

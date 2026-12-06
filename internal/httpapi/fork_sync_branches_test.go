@@ -126,6 +126,13 @@ func TestForkSyncBranchListPaginationSearchAndCache(t *testing.T) {
 	if w := get("side=source", http.StatusConflict); !strings.Contains(w.Body.String(), "fork_sync_repository_disabled") || requests != before {
 		t.Fatalf("disabled branch request: %s, upstream requests=%d", w.Body.String(), requests-before)
 	}
+	for _, handler := range []http.HandlerFunc{srv.getForkSyncMappings, srv.getForkSyncMappingHistory} {
+		w := httptest.NewRecorder()
+		handler(w, mappingRequest(t, http.MethodGet, "", map[string]string{"repoID": "910", "mappingID": "default"}))
+		if w.Code != http.StatusOK || requests != before {
+			t.Fatalf("disabled local history: status=%d body=%s, upstream requests=%d", w.Code, w.Body.String(), requests-before)
+		}
+	}
 	if err := fixture.store.Installations().SetModuleScope(ctx, 91, true, false); err != nil {
 		t.Fatal(err)
 	}
@@ -389,10 +396,67 @@ func TestForkSyncPendingPRFilterIncludesFailedRepositories(t *testing.T) {
 		}
 	}
 	assertPending(1)
+	rows[1].Enabled = false
+	if err := mappings.Replace(ctx, 910, 91, rows); err != nil {
+		t.Fatal(err)
+	}
+	assertPending(1)
 	observe("closed", "2026-12-05T10:30:01Z")
 	assertPending(0)
 	observe("reopened", "2026-12-05T10:30:00Z")
 	assertPending(0)
 	observe("reopened", "2026-12-05T10:30:02Z")
 	assertPending(1)
+}
+
+func TestForkSyncOverviewFindsFinishedSyncBeyondFirstPage(t *testing.T) {
+	fixture := newHTTPTestFixture(t, httpTestOptions{})
+	ctx := t.Context()
+	runs := fixture.store.ForkSyncRuns()
+	enqueue := func(mode string) store.ForkSyncRun {
+		t.Helper()
+		run, err := runs.Enqueue(ctx, store.ForkSyncRun{Mode: mode, Trigger: "manual"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run
+	}
+	earlier := enqueue("sync")
+	later := enqueue("check")
+	for _, want := range []store.ForkSyncRun{earlier, later} {
+		run, err := runs.ClaimNext(ctx)
+		if err != nil || run.ID != want.ID {
+			t.Fatalf("claim run %s: %+v, %v", want.ID, run, err)
+		}
+		if err := runs.Finish(ctx, run.ID, run.ClaimToken, "success"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 101 {
+		enqueue("check")
+	}
+	srv := &server{dependencies: Dependencies{Store: fixture.store}}
+	w := httptest.NewRecorder()
+	srv.getForkSyncOverview(w, mappingRequest(t, http.MethodGet, "", nil))
+	var overview struct {
+		LatestSync forkSyncRunView `json:"latest_finished_sync"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &overview); w.Code != http.StatusOK || err != nil || overview.LatestSync.ID != earlier.ID {
+		t.Fatalf("latest finished sync: %s (%v)", w.Body.String(), err)
+	}
+}
+
+func TestForkSyncUpstreamUnavailableClassification(t *testing.T) {
+	for _, code := range []string{"github_http_403", "github_http_404", "github_http_410", "timeout", "github_network_error", "upstream_unavailable"} {
+		state := store.ForkSyncState{Authorized: true, Status: "failed", ErrorCode: code}
+		if got := forkSyncDisplayStatus(state, forksync.RepositoryPolicy{Strategy: forksync.Monitor}); got != "upstream_unavailable" {
+			t.Errorf("%s classified as %s", code, got)
+		}
+	}
+	for _, code := range []string{"target_branch_not_found", "heads_changed", "pull_requests_write_required"} {
+		state := store.ForkSyncState{Authorized: true, Status: "failed", ErrorCode: code}
+		if got := forkSyncDisplayStatus(state, forksync.RepositoryPolicy{Strategy: forksync.Monitor}); got != "sync_failed" {
+			t.Errorf("%s classified as %s", code, got)
+		}
+	}
 }

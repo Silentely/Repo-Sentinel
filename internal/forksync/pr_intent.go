@@ -191,12 +191,14 @@ type syncPRWebhook struct {
 	Installation syncPRWebhookRepo  `json:"installation"`
 	Sender       syncPRWebhookActor `json:"sender"`
 	PullRequest  struct {
-		Number int                `json:"number"`
-		Body   string             `json:"body"`
-		User   syncPRWebhookActor `json:"user"`
-		Base   syncPRWebhookRef   `json:"base"`
-		Head   syncPRWebhookRef   `json:"head"`
-		App    syncPRWebhookRepo  `json:"performed_via_github_app"`
+		Number    int                `json:"number"`
+		UpdatedAt time.Time          `json:"updated_at"`
+		URL       string             `json:"html_url"`
+		Body      string             `json:"body"`
+		User      syncPRWebhookActor `json:"user"`
+		Base      syncPRWebhookRef   `json:"base"`
+		Head      syncPRWebhookRef   `json:"head"`
+		App       syncPRWebhookRepo  `json:"performed_via_github_app"`
 	} `json:"pull_request"`
 }
 
@@ -213,6 +215,10 @@ func IsSyncPROpened(ctx context.Context, settings store.SettingsStore, eventType
 		webhook.Sender.Type != "Bot" || webhook.PullRequest.User.Type != "Bot" {
 		return false
 	}
+	return matchesSyncPRIntent(ctx, settings, webhook, true)
+}
+
+func matchesSyncPRIntent(ctx context.Context, settings store.SettingsStore, webhook syncPRWebhook, opened bool) bool {
 	row, err := loadPRIntent(ctx, settings, webhook.Repository.ID, webhook.PullRequest.Base.Ref, webhook.PullRequest.Head.Ref)
 	if err != nil {
 		return false
@@ -223,9 +229,9 @@ func IsSyncPROpened(ctx context.Context, settings store.SettingsStore, eventType
 		return false
 	}
 	pr := webhook.PullRequest
-	return strings.EqualFold(webhook.Sender.Login, intent.BotLogin) && strings.EqualFold(pr.User.Login, intent.BotLogin) &&
+	return (!opened || (webhook.Sender.Type == "Bot" && strings.EqualFold(webhook.Sender.Login, intent.BotLogin))) && pr.User.Type == "Bot" && strings.EqualFold(pr.User.Login, intent.BotLogin) &&
 		(pr.App.ID == 0 || pr.App.ID == intent.AppID) && strings.Contains(pr.Body, intent.marker()) &&
 		intent.InstallationID == webhook.Installation.ID && intent.RepositoryID == webhook.Repository.ID &&
 		intent.RepositoryID == pr.Base.Repository.ID && intent.ParentID == pr.Head.Repository.ID &&
-		intent.BaseRef == pr.Base.Ref && intent.BaseSHA == pr.Base.SHA && intent.HeadRef == pr.Head.Ref && intent.HeadSHA == pr.Head.SHA
+		intent.BaseRef == pr.Base.Ref && intent.HeadRef == pr.Head.Ref && (!opened || (intent.BaseSHA == pr.Base.SHA && intent.HeadSHA == pr.Head.SHA))
 }

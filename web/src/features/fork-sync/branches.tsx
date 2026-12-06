@@ -122,7 +122,7 @@ export function BranchSummary({ row, busy, blocked, action, showRun }: {
           <small>{strategies[mapping.strategy ?? row.strategy]}{mapping.strategy ? " · 策略覆盖" : ""}</small>
           {mapping.last_result && <small>↑ {mapping.last_result.ahead ?? 0} · ↓ {mapping.last_result.behind ?? 0}</small>}
           <small>最近同步 {dateLabel(mapping.last_synced_at)}</small>
-          {mapping.enabled && mapping.open_pr && <>
+          {mapping.open_pr && <>
             {mapping.last_result?.status !== "pending_pr" && <Status value="pending_pr" />}
             <PullLink url={mapping.open_pr.url} number={mapping.open_pr.number} />
           </>}
@@ -131,14 +131,14 @@ export function BranchSummary({ row, busy, blocked, action, showRun }: {
             <button type="button" className="quiet-button" disabled={busy || blocked || !mapping.enabled} onClick={() => action("check", [id], mapping.id)}>检查映射</button>
             <button type="button" className="quiet-button" disabled={busy || blocked || !mapping.enabled} onClick={() => action("dry_run", [id], mapping.id)}>预演映射</button>
             <button type="button" className="quiet-button" disabled={busy || blocked || !mapping.enabled} onClick={() => action("sync", [id], mapping.id)}>同步映射</button>
-            <button type="button" className="quiet-button" disabled={blocked} aria-expanded={history === mapping.id} onClick={() => setHistory(history === mapping.id ? undefined : mapping.id)}>映射历史</button>
+            <button type="button" className="quiet-button" aria-expanded={history === mapping.id} onClick={() => setHistory(history === mapping.id ? undefined : mapping.id)}>映射历史</button>
           </div>
-          {!blocked && history === mapping.id && <MappingHistory id={id} mappingID={mapping.id} showRun={showRun} />}
+          {history === mapping.id && <MappingHistory id={id} mappingID={mapping.id} showRun={showRun} />}
         </details>
       )) : <>
         <small className="fork-mono">默认 · {row.parent_default_branch || "—"} → {row.default_branch || "—"}</small>
-        <button type="button" className="quiet-button" disabled={blocked} aria-expanded={history === "default"} onClick={() => setHistory(history ? undefined : "default")}>默认分支历史</button>
-        {!blocked && history === "default" && <MappingHistory id={id} mappingID="default" showRun={showRun} />}
+        <button type="button" className="quiet-button" aria-expanded={history === "default"} onClick={() => setHistory(history ? undefined : "default")}>默认分支历史</button>
+        {history === "default" && <MappingHistory id={id} mappingID="default" showRun={showRun} />}
       </>}
     </div>
   );
