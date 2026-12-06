@@ -62,14 +62,34 @@ export default defineConfig({
   ],
   projects: [
     {
-      name: "chromium-desktop",
+      name: "chromium-desktop-setup",
+      testMatch: /auth\.spec\.ts/,
       use: {
         ...devices["Desktop Chrome"],
         baseURL: `http://127.0.0.1:${desktopPort}`,
       },
     },
     {
+      name: "chromium-desktop",
+      dependencies: ["chromium-desktop-setup"],
+      testIgnore: /auth\.spec\.ts/,
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: `http://127.0.0.1:${desktopPort}`,
+      },
+    },
+    {
+      name: "chromium-mobile-setup",
+      testMatch: /auth\.spec\.ts/,
+      use: {
+        ...devices["Pixel 7"],
+        baseURL: `http://127.0.0.1:${mobilePort}`,
+      },
+    },
+    {
       name: "chromium-mobile",
+      dependencies: ["chromium-mobile-setup"],
+      testIgnore: /auth\.spec\.ts/,
       use: {
         ...devices["Pixel 7"],
         baseURL: `http://127.0.0.1:${mobilePort}`,

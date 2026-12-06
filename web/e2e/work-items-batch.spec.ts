@@ -62,24 +62,26 @@ test.describe("工作项批量操作与实时事件流", () => {
 
     await page.goto("/issues");
 
-    // 1. 验证工作项渲染
-    await expect(page.getByText("#101 bug: memory leak in worker goroutine")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText("#102 feature: support batch ignore")).toBeVisible();
+    // 1. 验证工作项渲染（Issues 页面已重构为 DataTable，编号与标题分列于同一行内）
+    const row101 = page.locator("table.issues-table tbody tr").filter({ hasText: "#101" });
+    const row102 = page.locator("table.issues-table tbody tr").filter({ hasText: "#102" });
+    await expect(row101.getByText("bug: memory leak in worker goroutine")).toBeVisible({ timeout: 15_000 });
+    await expect(row102.getByText("feature: support batch ignore")).toBeVisible();
 
-    // 2. 初始状态下无批量操作栏
-    const actionBar = page.getByRole("region", { name: "批量操作栏" });
+    // 2. 初始状态下无批量操作栏（重构后复用公共 BatchActionBar：.rs-batch-bar）
+    const actionBar = page.locator(".rs-batch-bar");
     await expect(actionBar).not.toBeVisible();
 
     // 3. 勾选第 1 个工作项
     const checkbox1 = page.getByRole("checkbox", { name: "选择 #101" });
     await checkbox1.click();
     await expect(actionBar).toBeVisible();
-    await expect(actionBar.getByText("已选择 1 项")).toBeVisible();
+    await expect(actionBar.getByText("已选 1 项")).toBeVisible();
 
     // 4. 勾选第 2 个工作项
     const checkbox2 = page.getByRole("checkbox", { name: "选择 #102" });
     await checkbox2.click();
-    await expect(actionBar.getByText("已选择 2 项")).toBeVisible();
+    await expect(actionBar.getByText("已选 2 项")).toBeVisible();
 
     // 5. 点击取消选择：操作栏消失且勾选框复位
     await actionBar.getByRole("button", { name: "取消选择" }).click();
@@ -90,7 +92,7 @@ test.describe("工作项批量操作与实时事件流", () => {
     // 6. 重新勾选并触发批量归档（收件箱分诊流：Ignored 对用户呈现为「归档」）
     await checkbox1.click();
     await checkbox2.click();
-    await expect(actionBar.getByText("已选择 2 项")).toBeVisible();
+    await expect(actionBar.getByText("已选 2 项")).toBeVisible();
 
     await actionBar.getByRole("button", { name: "批量归档" }).click();
 

@@ -74,8 +74,8 @@ test("投递记录筛选为空时空态提供「清除筛选」并可点击", as
   await page.reload();
 
   await expect(page.getByRole("heading", { name: "没有投递记录" })).toBeVisible();
-  // 空态操作区内的「清除筛选」（工具栏另有同名按钮，strict mode 需锚定容器）。
-  const clear = page.locator(".empty-state").getByRole("button", { name: "清除当前所有筛选条件" });
+  // 空态操作区内的「清空筛选」（工具栏另有同名按钮，strict mode 需锚定空态 region）。
+  const clear = page.getByRole("region", { name: "没有投递记录" }).getByRole("button", { name: "清空筛选" });
   await expect(clear).toBeVisible();
   await clear.click();
   await expect(page).toHaveURL(/\/notifications\/outbox$/);
