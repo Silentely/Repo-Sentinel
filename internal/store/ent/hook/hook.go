@@ -117,6 +117,18 @@ func (f GitHubInstallationFunc) Mutate(ctx context.Context, m ent.Mutation) (ent
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.GitHubInstallationMutation", m)
 }
 
+// The ModuleCapabilityPolicyFunc type is an adapter to allow the use of ordinary
+// function as ModuleCapabilityPolicy mutator.
+type ModuleCapabilityPolicyFunc func(context.Context, *ent.ModuleCapabilityPolicyMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ModuleCapabilityPolicyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ModuleCapabilityPolicyMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ModuleCapabilityPolicyMutation", m)
+}
+
 // The NotificationChannelFunc type is an adapter to allow the use of ordinary
 // function as NotificationChannel mutator.
 type NotificationChannelFunc func(context.Context, *ent.NotificationChannelMutation) (ent.Value, error)

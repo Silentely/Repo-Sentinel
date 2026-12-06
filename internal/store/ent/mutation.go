@@ -4,7 +4,7 @@ package ent
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"sync"
@@ -21,6 +21,7 @@ import (
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncrunitem"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncstate"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/githubinstallation"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/modulecapabilitypolicy"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/notificationchannel"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/notificationoutbox"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/predicate"
@@ -45,27 +46,28 @@ const (
 	OpUpdateOne = ent.OpUpdateOne
 
 	// Node types.
-	TypeAdminAccount          = "AdminAccount"
-	TypeAdminSession          = "AdminSession"
-	TypeAuditLog              = "AuditLog"
-	TypeEvent                 = "Event"
-	TypeForkSyncBranchMapping = "ForkSyncBranchMapping"
-	TypeForkSyncRun           = "ForkSyncRun"
-	TypeForkSyncRunItem       = "ForkSyncRunItem"
-	TypeForkSyncState         = "ForkSyncState"
-	TypeGitHubInstallation    = "GitHubInstallation"
-	TypeNotificationChannel   = "NotificationChannel"
-	TypeNotificationOutbox    = "NotificationOutbox"
-	TypeRepoStatSnapshot      = "RepoStatSnapshot"
-	TypeRepository            = "Repository"
-	TypeSecurityAlert         = "SecurityAlert"
-	TypeStarredRepoTracker    = "StarredRepoTracker"
-	TypeSyncCursor            = "SyncCursor"
-	TypeSystemLease           = "SystemLease"
-	TypeSystemSetting         = "SystemSetting"
-	TypeWebhookDelivery       = "WebhookDelivery"
-	TypeWorkItem              = "WorkItem"
-	TypeWorkflowRun           = "WorkflowRun"
+	TypeAdminAccount           = "AdminAccount"
+	TypeAdminSession           = "AdminSession"
+	TypeAuditLog               = "AuditLog"
+	TypeEvent                  = "Event"
+	TypeForkSyncBranchMapping  = "ForkSyncBranchMapping"
+	TypeForkSyncRun            = "ForkSyncRun"
+	TypeForkSyncRunItem        = "ForkSyncRunItem"
+	TypeForkSyncState          = "ForkSyncState"
+	TypeGitHubInstallation     = "GitHubInstallation"
+	TypeModuleCapabilityPolicy = "ModuleCapabilityPolicy"
+	TypeNotificationChannel    = "NotificationChannel"
+	TypeNotificationOutbox     = "NotificationOutbox"
+	TypeRepoStatSnapshot       = "RepoStatSnapshot"
+	TypeRepository             = "Repository"
+	TypeSecurityAlert          = "SecurityAlert"
+	TypeStarredRepoTracker     = "StarredRepoTracker"
+	TypeSyncCursor             = "SyncCursor"
+	TypeSystemLease            = "SystemLease"
+	TypeSystemSetting          = "SystemSetting"
+	TypeWebhookDelivery        = "WebhookDelivery"
+	TypeWorkItem               = "WorkItem"
+	TypeWorkflowRun            = "WorkflowRun"
 )
 
 // AdminAccountMutation represents an operation that mutates the AdminAccount nodes in the graph.
@@ -1628,8 +1630,8 @@ type AuditLogMutation struct {
 	actor_id            *string
 	target_type         *string
 	target_id           *string
-	metadata_json       *json.RawMessage
-	appendmetadata_json json.RawMessage
+	metadata_json       *jsontext.Value
+	appendmetadata_json jsontext.Value
 	ip_address          *string
 	created_at          *time.Time
 	clearedFields       map[string]struct{}
@@ -1923,13 +1925,13 @@ func (m *AuditLogMutation) ResetTargetID() {
 }
 
 // SetMetadataJSON sets the "metadata_json" field.
-func (m *AuditLogMutation) SetMetadataJSON(jm json.RawMessage) {
-	m.metadata_json = &jm
+func (m *AuditLogMutation) SetMetadataJSON(j jsontext.Value) {
+	m.metadata_json = &j
 	m.appendmetadata_json = nil
 }
 
 // MetadataJSON returns the value of the "metadata_json" field in the mutation.
-func (m *AuditLogMutation) MetadataJSON() (r json.RawMessage, exists bool) {
+func (m *AuditLogMutation) MetadataJSON() (r jsontext.Value, exists bool) {
 	v := m.metadata_json
 	if v == nil {
 		return
@@ -1940,7 +1942,7 @@ func (m *AuditLogMutation) MetadataJSON() (r json.RawMessage, exists bool) {
 // OldMetadataJSON returns the old "metadata_json" field's value of the AuditLog entity.
 // If the AuditLog object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *AuditLogMutation) OldMetadataJSON(ctx context.Context) (v json.RawMessage, err error) {
+func (m *AuditLogMutation) OldMetadataJSON(ctx context.Context) (v jsontext.Value, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldMetadataJSON is only allowed on UpdateOne operations")
 	}
@@ -1954,13 +1956,13 @@ func (m *AuditLogMutation) OldMetadataJSON(ctx context.Context) (v json.RawMessa
 	return oldValue.MetadataJSON, nil
 }
 
-// AppendMetadataJSON adds jm to the "metadata_json" field.
-func (m *AuditLogMutation) AppendMetadataJSON(jm json.RawMessage) {
-	m.appendmetadata_json = append(m.appendmetadata_json, jm...)
+// AppendMetadataJSON adds j to the "metadata_json" field.
+func (m *AuditLogMutation) AppendMetadataJSON(j jsontext.Value) {
+	m.appendmetadata_json = append(m.appendmetadata_json, j...)
 }
 
 // AppendedMetadataJSON returns the list of values that were appended to the "metadata_json" field in this mutation.
-func (m *AuditLogMutation) AppendedMetadataJSON() (json.RawMessage, bool) {
+func (m *AuditLogMutation) AppendedMetadataJSON() (jsontext.Value, bool) {
 	if len(m.appendmetadata_json) == 0 {
 		return nil, false
 	}
@@ -2198,7 +2200,7 @@ func (m *AuditLogMutation) SetField(name string, value ent.Value) error {
 		m.SetTargetID(v)
 		return nil
 	case auditlog.FieldMetadataJSON:
-		v, ok := value.(json.RawMessage)
+		v, ok := value.(jsontext.Value)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
@@ -3833,8 +3835,8 @@ type ForkSyncBranchMappingMutation struct {
 	period_minutes     *int
 	addperiod_minutes  *int
 	config_version     *string
-	last_result        *json.RawMessage
-	appendlast_result  json.RawMessage
+	last_result        *jsontext.Value
+	appendlast_result  jsontext.Value
 	last_synced_at     *time.Time
 	created_at         *time.Time
 	updated_at         *time.Time
@@ -4297,13 +4299,13 @@ func (m *ForkSyncBranchMappingMutation) ResetConfigVersion() {
 }
 
 // SetLastResult sets the "last_result" field.
-func (m *ForkSyncBranchMappingMutation) SetLastResult(jm json.RawMessage) {
-	m.last_result = &jm
+func (m *ForkSyncBranchMappingMutation) SetLastResult(j jsontext.Value) {
+	m.last_result = &j
 	m.appendlast_result = nil
 }
 
 // LastResult returns the value of the "last_result" field in the mutation.
-func (m *ForkSyncBranchMappingMutation) LastResult() (r json.RawMessage, exists bool) {
+func (m *ForkSyncBranchMappingMutation) LastResult() (r jsontext.Value, exists bool) {
 	v := m.last_result
 	if v == nil {
 		return
@@ -4314,7 +4316,7 @@ func (m *ForkSyncBranchMappingMutation) LastResult() (r json.RawMessage, exists 
 // OldLastResult returns the old "last_result" field's value of the ForkSyncBranchMapping entity.
 // If the ForkSyncBranchMapping object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ForkSyncBranchMappingMutation) OldLastResult(ctx context.Context) (v json.RawMessage, err error) {
+func (m *ForkSyncBranchMappingMutation) OldLastResult(ctx context.Context) (v jsontext.Value, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldLastResult is only allowed on UpdateOne operations")
 	}
@@ -4328,13 +4330,13 @@ func (m *ForkSyncBranchMappingMutation) OldLastResult(ctx context.Context) (v js
 	return oldValue.LastResult, nil
 }
 
-// AppendLastResult adds jm to the "last_result" field.
-func (m *ForkSyncBranchMappingMutation) AppendLastResult(jm json.RawMessage) {
-	m.appendlast_result = append(m.appendlast_result, jm...)
+// AppendLastResult adds j to the "last_result" field.
+func (m *ForkSyncBranchMappingMutation) AppendLastResult(j jsontext.Value) {
+	m.appendlast_result = append(m.appendlast_result, j...)
 }
 
 // AppendedLastResult returns the list of values that were appended to the "last_result" field in this mutation.
-func (m *ForkSyncBranchMappingMutation) AppendedLastResult() (json.RawMessage, bool) {
+func (m *ForkSyncBranchMappingMutation) AppendedLastResult() (jsontext.Value, bool) {
 	if len(m.appendlast_result) == 0 {
 		return nil, false
 	}
@@ -4684,7 +4686,7 @@ func (m *ForkSyncBranchMappingMutation) SetField(name string, value ent.Value) e
 		m.SetConfigVersion(v)
 		return nil
 	case forksyncbranchmapping.FieldLastResult:
-		v, ok := value.(json.RawMessage)
+		v, ok := value.(jsontext.Value)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
@@ -4908,8 +4910,8 @@ type ForkSyncRunMutation struct {
 	op                  Op
 	typ                 string
 	id                  *string
-	_config             *json.RawMessage
-	append_config       json.RawMessage
+	_config             *jsontext.Value
+	append_config       jsontext.Value
 	trigger             *string
 	mode                *string
 	status              *string
@@ -5034,13 +5036,13 @@ func (m *ForkSyncRunMutation) IDs(ctx context.Context) ([]string, error) {
 }
 
 // SetConfig sets the "config" field.
-func (m *ForkSyncRunMutation) SetConfig(jm json.RawMessage) {
-	m._config = &jm
+func (m *ForkSyncRunMutation) SetConfig(j jsontext.Value) {
+	m._config = &j
 	m.append_config = nil
 }
 
 // Config returns the value of the "config" field in the mutation.
-func (m *ForkSyncRunMutation) Config() (r json.RawMessage, exists bool) {
+func (m *ForkSyncRunMutation) Config() (r jsontext.Value, exists bool) {
 	v := m._config
 	if v == nil {
 		return
@@ -5051,7 +5053,7 @@ func (m *ForkSyncRunMutation) Config() (r json.RawMessage, exists bool) {
 // OldConfig returns the old "config" field's value of the ForkSyncRun entity.
 // If the ForkSyncRun object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ForkSyncRunMutation) OldConfig(ctx context.Context) (v json.RawMessage, err error) {
+func (m *ForkSyncRunMutation) OldConfig(ctx context.Context) (v jsontext.Value, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldConfig is only allowed on UpdateOne operations")
 	}
@@ -5065,13 +5067,13 @@ func (m *ForkSyncRunMutation) OldConfig(ctx context.Context) (v json.RawMessage,
 	return oldValue.Config, nil
 }
 
-// AppendConfig adds jm to the "config" field.
-func (m *ForkSyncRunMutation) AppendConfig(jm json.RawMessage) {
-	m.append_config = append(m.append_config, jm...)
+// AppendConfig adds j to the "config" field.
+func (m *ForkSyncRunMutation) AppendConfig(j jsontext.Value) {
+	m.append_config = append(m.append_config, j...)
 }
 
 // AppendedConfig returns the list of values that were appended to the "config" field in this mutation.
-func (m *ForkSyncRunMutation) AppendedConfig() (json.RawMessage, bool) {
+func (m *ForkSyncRunMutation) AppendedConfig() (jsontext.Value, bool) {
 	if len(m.append_config) == 0 {
 		return nil, false
 	}
@@ -5676,7 +5678,7 @@ func (m *ForkSyncRunMutation) OldField(ctx context.Context, name string) (ent.Va
 func (m *ForkSyncRunMutation) SetField(name string, value ent.Value) error {
 	switch name {
 	case forksyncrun.FieldConfig:
-		v, ok := value.(json.RawMessage)
+		v, ok := value.(jsontext.Value)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
@@ -5967,8 +5969,8 @@ type ForkSyncRunItemMutation struct {
 	pr_url                *string
 	attempts              *int
 	addattempts           *int
-	attempt_history       *json.RawMessage
-	appendattempt_history json.RawMessage
+	attempt_history       *jsontext.Value
+	appendattempt_history jsontext.Value
 	ahead                 *int
 	addahead              *int
 	behind                *int
@@ -6744,13 +6746,13 @@ func (m *ForkSyncRunItemMutation) ResetAttempts() {
 }
 
 // SetAttemptHistory sets the "attempt_history" field.
-func (m *ForkSyncRunItemMutation) SetAttemptHistory(jm json.RawMessage) {
-	m.attempt_history = &jm
+func (m *ForkSyncRunItemMutation) SetAttemptHistory(j jsontext.Value) {
+	m.attempt_history = &j
 	m.appendattempt_history = nil
 }
 
 // AttemptHistory returns the value of the "attempt_history" field in the mutation.
-func (m *ForkSyncRunItemMutation) AttemptHistory() (r json.RawMessage, exists bool) {
+func (m *ForkSyncRunItemMutation) AttemptHistory() (r jsontext.Value, exists bool) {
 	v := m.attempt_history
 	if v == nil {
 		return
@@ -6761,7 +6763,7 @@ func (m *ForkSyncRunItemMutation) AttemptHistory() (r json.RawMessage, exists bo
 // OldAttemptHistory returns the old "attempt_history" field's value of the ForkSyncRunItem entity.
 // If the ForkSyncRunItem object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ForkSyncRunItemMutation) OldAttemptHistory(ctx context.Context) (v json.RawMessage, err error) {
+func (m *ForkSyncRunItemMutation) OldAttemptHistory(ctx context.Context) (v jsontext.Value, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldAttemptHistory is only allowed on UpdateOne operations")
 	}
@@ -6775,13 +6777,13 @@ func (m *ForkSyncRunItemMutation) OldAttemptHistory(ctx context.Context) (v json
 	return oldValue.AttemptHistory, nil
 }
 
-// AppendAttemptHistory adds jm to the "attempt_history" field.
-func (m *ForkSyncRunItemMutation) AppendAttemptHistory(jm json.RawMessage) {
-	m.appendattempt_history = append(m.appendattempt_history, jm...)
+// AppendAttemptHistory adds j to the "attempt_history" field.
+func (m *ForkSyncRunItemMutation) AppendAttemptHistory(j jsontext.Value) {
+	m.appendattempt_history = append(m.appendattempt_history, j...)
 }
 
 // AppendedAttemptHistory returns the list of values that were appended to the "attempt_history" field in this mutation.
-func (m *ForkSyncRunItemMutation) AppendedAttemptHistory() (json.RawMessage, bool) {
+func (m *ForkSyncRunItemMutation) AppendedAttemptHistory() (jsontext.Value, bool) {
 	if len(m.appendattempt_history) == 0 {
 		return nil, false
 	}
@@ -7529,7 +7531,7 @@ func (m *ForkSyncRunItemMutation) SetField(name string, value ent.Value) error {
 		m.SetAttempts(v)
 		return nil
 	case forksyncrunitem.FieldAttemptHistory:
-		v, ok := value.(json.RawMessage)
+		v, ok := value.(jsontext.Value)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
@@ -11079,6 +11081,860 @@ func (m *GitHubInstallationMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *GitHubInstallationMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown GitHubInstallation edge %s", name)
+}
+
+// ModuleCapabilityPolicyMutation represents an operation that mutates the ModuleCapabilityPolicy nodes in the graph.
+type ModuleCapabilityPolicyMutation struct {
+	config
+	op                  Op
+	typ                 string
+	id                  *string
+	account_id          *int64
+	addaccount_id       *int64
+	repository_id       *string
+	module              *string
+	enabled             *bool
+	auto_enabled        *bool
+	manual_read_enabled *bool
+	write_enabled       *bool
+	updated_by          *string
+	created_at          *time.Time
+	updated_at          *time.Time
+	clearedFields       map[string]struct{}
+	done                bool
+	oldValue            func(context.Context) (*ModuleCapabilityPolicy, error)
+	predicates          []predicate.ModuleCapabilityPolicy
+}
+
+var _ ent.Mutation = (*ModuleCapabilityPolicyMutation)(nil)
+
+// modulecapabilitypolicyOption allows management of the mutation configuration using functional options.
+type modulecapabilitypolicyOption func(*ModuleCapabilityPolicyMutation)
+
+// newModuleCapabilityPolicyMutation creates new mutation for the ModuleCapabilityPolicy entity.
+func newModuleCapabilityPolicyMutation(c config, op Op, opts ...modulecapabilitypolicyOption) *ModuleCapabilityPolicyMutation {
+	m := &ModuleCapabilityPolicyMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeModuleCapabilityPolicy,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withModuleCapabilityPolicyID sets the ID field of the mutation.
+func withModuleCapabilityPolicyID(id string) modulecapabilitypolicyOption {
+	return func(m *ModuleCapabilityPolicyMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *ModuleCapabilityPolicy
+		)
+		m.oldValue = func(ctx context.Context) (*ModuleCapabilityPolicy, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().ModuleCapabilityPolicy.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withModuleCapabilityPolicy sets the old ModuleCapabilityPolicy of the mutation.
+func withModuleCapabilityPolicy(node *ModuleCapabilityPolicy) modulecapabilitypolicyOption {
+	return func(m *ModuleCapabilityPolicyMutation) {
+		m.oldValue = func(context.Context) (*ModuleCapabilityPolicy, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ModuleCapabilityPolicyMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ModuleCapabilityPolicyMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of ModuleCapabilityPolicy entities.
+func (m *ModuleCapabilityPolicyMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ModuleCapabilityPolicyMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ModuleCapabilityPolicyMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().ModuleCapabilityPolicy.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetAccountID sets the "account_id" field.
+func (m *ModuleCapabilityPolicyMutation) SetAccountID(i int64) {
+	m.account_id = &i
+	m.addaccount_id = nil
+}
+
+// AccountID returns the value of the "account_id" field in the mutation.
+func (m *ModuleCapabilityPolicyMutation) AccountID() (r int64, exists bool) {
+	v := m.account_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccountID returns the old "account_id" field's value of the ModuleCapabilityPolicy entity.
+// If the ModuleCapabilityPolicy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ModuleCapabilityPolicyMutation) OldAccountID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccountID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccountID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccountID: %w", err)
+	}
+	return oldValue.AccountID, nil
+}
+
+// AddAccountID adds i to the "account_id" field.
+func (m *ModuleCapabilityPolicyMutation) AddAccountID(i int64) {
+	if m.addaccount_id != nil {
+		*m.addaccount_id += i
+	} else {
+		m.addaccount_id = &i
+	}
+}
+
+// AddedAccountID returns the value that was added to the "account_id" field in this mutation.
+func (m *ModuleCapabilityPolicyMutation) AddedAccountID() (r int64, exists bool) {
+	v := m.addaccount_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAccountID resets all changes to the "account_id" field.
+func (m *ModuleCapabilityPolicyMutation) ResetAccountID() {
+	m.account_id = nil
+	m.addaccount_id = nil
+}
+
+// SetRepositoryID sets the "repository_id" field.
+func (m *ModuleCapabilityPolicyMutation) SetRepositoryID(s string) {
+	m.repository_id = &s
+}
+
+// RepositoryID returns the value of the "repository_id" field in the mutation.
+func (m *ModuleCapabilityPolicyMutation) RepositoryID() (r string, exists bool) {
+	v := m.repository_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRepositoryID returns the old "repository_id" field's value of the ModuleCapabilityPolicy entity.
+// If the ModuleCapabilityPolicy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ModuleCapabilityPolicyMutation) OldRepositoryID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRepositoryID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRepositoryID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRepositoryID: %w", err)
+	}
+	return oldValue.RepositoryID, nil
+}
+
+// ResetRepositoryID resets all changes to the "repository_id" field.
+func (m *ModuleCapabilityPolicyMutation) ResetRepositoryID() {
+	m.repository_id = nil
+}
+
+// SetModule sets the "module" field.
+func (m *ModuleCapabilityPolicyMutation) SetModule(s string) {
+	m.module = &s
+}
+
+// Module returns the value of the "module" field in the mutation.
+func (m *ModuleCapabilityPolicyMutation) Module() (r string, exists bool) {
+	v := m.module
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModule returns the old "module" field's value of the ModuleCapabilityPolicy entity.
+// If the ModuleCapabilityPolicy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ModuleCapabilityPolicyMutation) OldModule(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModule is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModule requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModule: %w", err)
+	}
+	return oldValue.Module, nil
+}
+
+// ResetModule resets all changes to the "module" field.
+func (m *ModuleCapabilityPolicyMutation) ResetModule() {
+	m.module = nil
+}
+
+// SetEnabled sets the "enabled" field.
+func (m *ModuleCapabilityPolicyMutation) SetEnabled(b bool) {
+	m.enabled = &b
+}
+
+// Enabled returns the value of the "enabled" field in the mutation.
+func (m *ModuleCapabilityPolicyMutation) Enabled() (r bool, exists bool) {
+	v := m.enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnabled returns the old "enabled" field's value of the ModuleCapabilityPolicy entity.
+// If the ModuleCapabilityPolicy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ModuleCapabilityPolicyMutation) OldEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnabled: %w", err)
+	}
+	return oldValue.Enabled, nil
+}
+
+// ResetEnabled resets all changes to the "enabled" field.
+func (m *ModuleCapabilityPolicyMutation) ResetEnabled() {
+	m.enabled = nil
+}
+
+// SetAutoEnabled sets the "auto_enabled" field.
+func (m *ModuleCapabilityPolicyMutation) SetAutoEnabled(b bool) {
+	m.auto_enabled = &b
+}
+
+// AutoEnabled returns the value of the "auto_enabled" field in the mutation.
+func (m *ModuleCapabilityPolicyMutation) AutoEnabled() (r bool, exists bool) {
+	v := m.auto_enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAutoEnabled returns the old "auto_enabled" field's value of the ModuleCapabilityPolicy entity.
+// If the ModuleCapabilityPolicy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ModuleCapabilityPolicyMutation) OldAutoEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAutoEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAutoEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAutoEnabled: %w", err)
+	}
+	return oldValue.AutoEnabled, nil
+}
+
+// ResetAutoEnabled resets all changes to the "auto_enabled" field.
+func (m *ModuleCapabilityPolicyMutation) ResetAutoEnabled() {
+	m.auto_enabled = nil
+}
+
+// SetManualReadEnabled sets the "manual_read_enabled" field.
+func (m *ModuleCapabilityPolicyMutation) SetManualReadEnabled(b bool) {
+	m.manual_read_enabled = &b
+}
+
+// ManualReadEnabled returns the value of the "manual_read_enabled" field in the mutation.
+func (m *ModuleCapabilityPolicyMutation) ManualReadEnabled() (r bool, exists bool) {
+	v := m.manual_read_enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldManualReadEnabled returns the old "manual_read_enabled" field's value of the ModuleCapabilityPolicy entity.
+// If the ModuleCapabilityPolicy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ModuleCapabilityPolicyMutation) OldManualReadEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldManualReadEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldManualReadEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldManualReadEnabled: %w", err)
+	}
+	return oldValue.ManualReadEnabled, nil
+}
+
+// ResetManualReadEnabled resets all changes to the "manual_read_enabled" field.
+func (m *ModuleCapabilityPolicyMutation) ResetManualReadEnabled() {
+	m.manual_read_enabled = nil
+}
+
+// SetWriteEnabled sets the "write_enabled" field.
+func (m *ModuleCapabilityPolicyMutation) SetWriteEnabled(b bool) {
+	m.write_enabled = &b
+}
+
+// WriteEnabled returns the value of the "write_enabled" field in the mutation.
+func (m *ModuleCapabilityPolicyMutation) WriteEnabled() (r bool, exists bool) {
+	v := m.write_enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWriteEnabled returns the old "write_enabled" field's value of the ModuleCapabilityPolicy entity.
+// If the ModuleCapabilityPolicy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ModuleCapabilityPolicyMutation) OldWriteEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWriteEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWriteEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWriteEnabled: %w", err)
+	}
+	return oldValue.WriteEnabled, nil
+}
+
+// ResetWriteEnabled resets all changes to the "write_enabled" field.
+func (m *ModuleCapabilityPolicyMutation) ResetWriteEnabled() {
+	m.write_enabled = nil
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *ModuleCapabilityPolicyMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *ModuleCapabilityPolicyMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the ModuleCapabilityPolicy entity.
+// If the ModuleCapabilityPolicy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ModuleCapabilityPolicyMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *ModuleCapabilityPolicyMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *ModuleCapabilityPolicyMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *ModuleCapabilityPolicyMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the ModuleCapabilityPolicy entity.
+// If the ModuleCapabilityPolicy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ModuleCapabilityPolicyMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *ModuleCapabilityPolicyMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *ModuleCapabilityPolicyMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *ModuleCapabilityPolicyMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the ModuleCapabilityPolicy entity.
+// If the ModuleCapabilityPolicy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ModuleCapabilityPolicyMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *ModuleCapabilityPolicyMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// Where appends a list predicates to the ModuleCapabilityPolicyMutation builder.
+func (m *ModuleCapabilityPolicyMutation) Where(ps ...predicate.ModuleCapabilityPolicy) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ModuleCapabilityPolicyMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ModuleCapabilityPolicyMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.ModuleCapabilityPolicy, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ModuleCapabilityPolicyMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ModuleCapabilityPolicyMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (ModuleCapabilityPolicy).
+func (m *ModuleCapabilityPolicyMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ModuleCapabilityPolicyMutation) Fields() []string {
+	fields := make([]string, 0, 10)
+	if m.account_id != nil {
+		fields = append(fields, modulecapabilitypolicy.FieldAccountID)
+	}
+	if m.repository_id != nil {
+		fields = append(fields, modulecapabilitypolicy.FieldRepositoryID)
+	}
+	if m.module != nil {
+		fields = append(fields, modulecapabilitypolicy.FieldModule)
+	}
+	if m.enabled != nil {
+		fields = append(fields, modulecapabilitypolicy.FieldEnabled)
+	}
+	if m.auto_enabled != nil {
+		fields = append(fields, modulecapabilitypolicy.FieldAutoEnabled)
+	}
+	if m.manual_read_enabled != nil {
+		fields = append(fields, modulecapabilitypolicy.FieldManualReadEnabled)
+	}
+	if m.write_enabled != nil {
+		fields = append(fields, modulecapabilitypolicy.FieldWriteEnabled)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, modulecapabilitypolicy.FieldUpdatedBy)
+	}
+	if m.created_at != nil {
+		fields = append(fields, modulecapabilitypolicy.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, modulecapabilitypolicy.FieldUpdatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ModuleCapabilityPolicyMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case modulecapabilitypolicy.FieldAccountID:
+		return m.AccountID()
+	case modulecapabilitypolicy.FieldRepositoryID:
+		return m.RepositoryID()
+	case modulecapabilitypolicy.FieldModule:
+		return m.Module()
+	case modulecapabilitypolicy.FieldEnabled:
+		return m.Enabled()
+	case modulecapabilitypolicy.FieldAutoEnabled:
+		return m.AutoEnabled()
+	case modulecapabilitypolicy.FieldManualReadEnabled:
+		return m.ManualReadEnabled()
+	case modulecapabilitypolicy.FieldWriteEnabled:
+		return m.WriteEnabled()
+	case modulecapabilitypolicy.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case modulecapabilitypolicy.FieldCreatedAt:
+		return m.CreatedAt()
+	case modulecapabilitypolicy.FieldUpdatedAt:
+		return m.UpdatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ModuleCapabilityPolicyMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case modulecapabilitypolicy.FieldAccountID:
+		return m.OldAccountID(ctx)
+	case modulecapabilitypolicy.FieldRepositoryID:
+		return m.OldRepositoryID(ctx)
+	case modulecapabilitypolicy.FieldModule:
+		return m.OldModule(ctx)
+	case modulecapabilitypolicy.FieldEnabled:
+		return m.OldEnabled(ctx)
+	case modulecapabilitypolicy.FieldAutoEnabled:
+		return m.OldAutoEnabled(ctx)
+	case modulecapabilitypolicy.FieldManualReadEnabled:
+		return m.OldManualReadEnabled(ctx)
+	case modulecapabilitypolicy.FieldWriteEnabled:
+		return m.OldWriteEnabled(ctx)
+	case modulecapabilitypolicy.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case modulecapabilitypolicy.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case modulecapabilitypolicy.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown ModuleCapabilityPolicy field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ModuleCapabilityPolicyMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case modulecapabilitypolicy.FieldAccountID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccountID(v)
+		return nil
+	case modulecapabilitypolicy.FieldRepositoryID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRepositoryID(v)
+		return nil
+	case modulecapabilitypolicy.FieldModule:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModule(v)
+		return nil
+	case modulecapabilitypolicy.FieldEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnabled(v)
+		return nil
+	case modulecapabilitypolicy.FieldAutoEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAutoEnabled(v)
+		return nil
+	case modulecapabilitypolicy.FieldManualReadEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetManualReadEnabled(v)
+		return nil
+	case modulecapabilitypolicy.FieldWriteEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWriteEnabled(v)
+		return nil
+	case modulecapabilitypolicy.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case modulecapabilitypolicy.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case modulecapabilitypolicy.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ModuleCapabilityPolicy field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ModuleCapabilityPolicyMutation) AddedFields() []string {
+	var fields []string
+	if m.addaccount_id != nil {
+		fields = append(fields, modulecapabilitypolicy.FieldAccountID)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ModuleCapabilityPolicyMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case modulecapabilitypolicy.FieldAccountID:
+		return m.AddedAccountID()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ModuleCapabilityPolicyMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case modulecapabilitypolicy.FieldAccountID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAccountID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ModuleCapabilityPolicy numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ModuleCapabilityPolicyMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ModuleCapabilityPolicyMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ModuleCapabilityPolicyMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown ModuleCapabilityPolicy nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ModuleCapabilityPolicyMutation) ResetField(name string) error {
+	switch name {
+	case modulecapabilitypolicy.FieldAccountID:
+		m.ResetAccountID()
+		return nil
+	case modulecapabilitypolicy.FieldRepositoryID:
+		m.ResetRepositoryID()
+		return nil
+	case modulecapabilitypolicy.FieldModule:
+		m.ResetModule()
+		return nil
+	case modulecapabilitypolicy.FieldEnabled:
+		m.ResetEnabled()
+		return nil
+	case modulecapabilitypolicy.FieldAutoEnabled:
+		m.ResetAutoEnabled()
+		return nil
+	case modulecapabilitypolicy.FieldManualReadEnabled:
+		m.ResetManualReadEnabled()
+		return nil
+	case modulecapabilitypolicy.FieldWriteEnabled:
+		m.ResetWriteEnabled()
+		return nil
+	case modulecapabilitypolicy.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case modulecapabilitypolicy.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case modulecapabilitypolicy.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown ModuleCapabilityPolicy field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ModuleCapabilityPolicyMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ModuleCapabilityPolicyMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ModuleCapabilityPolicyMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ModuleCapabilityPolicyMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ModuleCapabilityPolicyMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ModuleCapabilityPolicyMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ModuleCapabilityPolicyMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown ModuleCapabilityPolicy unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ModuleCapabilityPolicyMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown ModuleCapabilityPolicy edge %s", name)
 }
 
 // NotificationChannelMutation represents an operation that mutates the NotificationChannel nodes in the graph.
@@ -19698,8 +20554,8 @@ type SystemSettingMutation struct {
 	typ              string
 	id               *string
 	key              *string
-	value_json       *json.RawMessage
-	appendvalue_json json.RawMessage
+	value_json       *jsontext.Value
+	appendvalue_json jsontext.Value
 	updated_at       *time.Time
 	updated_by       *string
 	clearedFields    map[string]struct{}
@@ -19849,13 +20705,13 @@ func (m *SystemSettingMutation) ResetKey() {
 }
 
 // SetValueJSON sets the "value_json" field.
-func (m *SystemSettingMutation) SetValueJSON(jm json.RawMessage) {
-	m.value_json = &jm
+func (m *SystemSettingMutation) SetValueJSON(j jsontext.Value) {
+	m.value_json = &j
 	m.appendvalue_json = nil
 }
 
 // ValueJSON returns the value of the "value_json" field in the mutation.
-func (m *SystemSettingMutation) ValueJSON() (r json.RawMessage, exists bool) {
+func (m *SystemSettingMutation) ValueJSON() (r jsontext.Value, exists bool) {
 	v := m.value_json
 	if v == nil {
 		return
@@ -19866,7 +20722,7 @@ func (m *SystemSettingMutation) ValueJSON() (r json.RawMessage, exists bool) {
 // OldValueJSON returns the old "value_json" field's value of the SystemSetting entity.
 // If the SystemSetting object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SystemSettingMutation) OldValueJSON(ctx context.Context) (v json.RawMessage, err error) {
+func (m *SystemSettingMutation) OldValueJSON(ctx context.Context) (v jsontext.Value, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldValueJSON is only allowed on UpdateOne operations")
 	}
@@ -19880,13 +20736,13 @@ func (m *SystemSettingMutation) OldValueJSON(ctx context.Context) (v json.RawMes
 	return oldValue.ValueJSON, nil
 }
 
-// AppendValueJSON adds jm to the "value_json" field.
-func (m *SystemSettingMutation) AppendValueJSON(jm json.RawMessage) {
-	m.appendvalue_json = append(m.appendvalue_json, jm...)
+// AppendValueJSON adds j to the "value_json" field.
+func (m *SystemSettingMutation) AppendValueJSON(j jsontext.Value) {
+	m.appendvalue_json = append(m.appendvalue_json, j...)
 }
 
 // AppendedValueJSON returns the list of values that were appended to the "value_json" field in this mutation.
-func (m *SystemSettingMutation) AppendedValueJSON() (json.RawMessage, bool) {
+func (m *SystemSettingMutation) AppendedValueJSON() (jsontext.Value, bool) {
 	if len(m.appendvalue_json) == 0 {
 		return nil, false
 	}
@@ -20068,7 +20924,7 @@ func (m *SystemSettingMutation) SetField(name string, value ent.Value) error {
 		m.SetKey(v)
 		return nil
 	case systemsetting.FieldValueJSON:
-		v, ok := value.(json.RawMessage)
+		v, ok := value.(jsontext.Value)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}

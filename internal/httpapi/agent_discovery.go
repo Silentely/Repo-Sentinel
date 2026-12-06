@@ -889,6 +889,22 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 				"responses":   map[string]any{"204": map[string]any{"description": "已保存"}},
 			},
 		},
+		"/api/v1/github/installations/{id}/capabilities": map[string]any{
+			"get": map[string]any{
+				"summary":     "获取 GitHub App 账户模块能力矩阵（含继承来源与五层语义）",
+				"operationId": "getInstallationCapabilities",
+				"security":    []any{authed},
+				"parameters":  []any{map[string]any{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "integer", "format": "int64"}}},
+				"responses":   map[string]any{"200": jsonResponse("账户模块能力矩阵", map[string]any{"type": "object"})},
+			},
+			"put": map[string]any{
+				"summary":     "更新 GitHub App 账户模块能力策略（带审计）",
+				"operationId": "putInstallationCapabilities",
+				"security":    []any{authed},
+				"parameters":  []any{map[string]any{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "integer", "format": "int64"}}},
+				"responses":   map[string]any{"200": jsonResponse("更新后的模块能力解析结果", map[string]any{"type": "object"})},
+			},
+		},
 		"/api/v1/github/monitor-cleanup": map[string]any{
 			"get": map[string]any{
 				"summary":     "列出组织值守清理范围和归属未确认的历史仓库",

@@ -4,7 +4,7 @@ package ent
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"time"
@@ -23,7 +23,7 @@ type ForkSyncRunCreate struct {
 }
 
 // SetConfig sets the "config" field.
-func (_c *ForkSyncRunCreate) SetConfig(v json.RawMessage) *ForkSyncRunCreate {
+func (_c *ForkSyncRunCreate) SetConfig(v jsontext.Value) *ForkSyncRunCreate {
 	_c.mutation.SetConfig(v)
 	return _c
 }

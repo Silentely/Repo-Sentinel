@@ -4,6 +4,7 @@ package ent
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"strings"
 	"time"
@@ -35,7 +36,7 @@ type ForkSyncBranchMapping struct {
 	// ConfigVersion holds the value of the "config_version" field.
 	ConfigVersion string `json:"config_version,omitempty"`
 	// LastResult holds the value of the "last_result" field.
-	LastResult json.RawMessage `json:"last_result,omitempty"`
+	LastResult jsontext.Value `json:"last_result,omitempty"`
 	// LastSyncedAt holds the value of the "last_synced_at" field.
 	LastSyncedAt *time.Time `json:"last_synced_at,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.

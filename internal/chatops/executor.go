@@ -68,6 +68,14 @@ func (e *GitHubChatOpsExecutor) ExecuteWithOutcome(ctx context.Context, action A
 		err := errors.New("installation monitor scope disabled or unavailable")
 		return &Outcome{Status: StatusGuardrailDenied, Action: action.Action, Message: "目标安装未启用仓库值守", Err: err}, err
 	}
+	targetModule := store.ModuleIssues
+	if strings.Contains(strings.ToLower(string(action.Action)), "pr") || strings.Contains(strings.ToLower(string(action.Action)), "merge") {
+		targetModule = store.ModulePullRequests
+	}
+	if !store.RepositoryAllowsModuleWrite(ctx, e.Store, repo, targetModule) {
+		err := errors.New("module write capability disabled")
+		return &Outcome{Status: StatusGuardrailDenied, Action: action.Action, Message: "目标模块未开启写操作权限", Err: err}, err
+	}
 	parts := strings.SplitN(repo.FullName, "/", 2)
 	if len(parts) != 2 {
 		return &Outcome{

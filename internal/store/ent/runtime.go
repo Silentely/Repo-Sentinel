@@ -10,6 +10,7 @@ import (
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncrunitem"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncstate"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/githubinstallation"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/modulecapabilitypolicy"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/notificationchannel"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/notificationoutbox"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/repository"
@@ -321,6 +322,32 @@ func init() {
 	githubinstallationDescSuspended := githubinstallationFields[10].Descriptor()
 	// githubinstallation.DefaultSuspended holds the default value on creation for the suspended field.
 	githubinstallation.DefaultSuspended = githubinstallationDescSuspended.Default.(string)
+	modulecapabilitypolicyFields := schema.ModuleCapabilityPolicy{}.Fields()
+	_ = modulecapabilitypolicyFields
+	// modulecapabilitypolicyDescRepositoryID is the schema descriptor for repository_id field.
+	modulecapabilitypolicyDescRepositoryID := modulecapabilitypolicyFields[2].Descriptor()
+	// modulecapabilitypolicy.DefaultRepositoryID holds the default value on creation for the repository_id field.
+	modulecapabilitypolicy.DefaultRepositoryID = modulecapabilitypolicyDescRepositoryID.Default.(string)
+	// modulecapabilitypolicyDescEnabled is the schema descriptor for enabled field.
+	modulecapabilitypolicyDescEnabled := modulecapabilitypolicyFields[4].Descriptor()
+	// modulecapabilitypolicy.DefaultEnabled holds the default value on creation for the enabled field.
+	modulecapabilitypolicy.DefaultEnabled = modulecapabilitypolicyDescEnabled.Default.(bool)
+	// modulecapabilitypolicyDescAutoEnabled is the schema descriptor for auto_enabled field.
+	modulecapabilitypolicyDescAutoEnabled := modulecapabilitypolicyFields[5].Descriptor()
+	// modulecapabilitypolicy.DefaultAutoEnabled holds the default value on creation for the auto_enabled field.
+	modulecapabilitypolicy.DefaultAutoEnabled = modulecapabilitypolicyDescAutoEnabled.Default.(bool)
+	// modulecapabilitypolicyDescManualReadEnabled is the schema descriptor for manual_read_enabled field.
+	modulecapabilitypolicyDescManualReadEnabled := modulecapabilitypolicyFields[6].Descriptor()
+	// modulecapabilitypolicy.DefaultManualReadEnabled holds the default value on creation for the manual_read_enabled field.
+	modulecapabilitypolicy.DefaultManualReadEnabled = modulecapabilitypolicyDescManualReadEnabled.Default.(bool)
+	// modulecapabilitypolicyDescWriteEnabled is the schema descriptor for write_enabled field.
+	modulecapabilitypolicyDescWriteEnabled := modulecapabilitypolicyFields[7].Descriptor()
+	// modulecapabilitypolicy.DefaultWriteEnabled holds the default value on creation for the write_enabled field.
+	modulecapabilitypolicy.DefaultWriteEnabled = modulecapabilitypolicyDescWriteEnabled.Default.(bool)
+	// modulecapabilitypolicyDescUpdatedBy is the schema descriptor for updated_by field.
+	modulecapabilitypolicyDescUpdatedBy := modulecapabilitypolicyFields[8].Descriptor()
+	// modulecapabilitypolicy.DefaultUpdatedBy holds the default value on creation for the updated_by field.
+	modulecapabilitypolicy.DefaultUpdatedBy = modulecapabilitypolicyDescUpdatedBy.Default.(string)
 	notificationchannelFields := schema.NotificationChannel{}.Fields()
 	_ = notificationchannelFields
 	// notificationchannelDescName is the schema descriptor for name field.

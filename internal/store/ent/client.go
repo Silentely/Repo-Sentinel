@@ -24,6 +24,7 @@ import (
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncrunitem"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/forksyncstate"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/githubinstallation"
+	"github.com/Silentely/Repo-Sentinel/internal/store/ent/modulecapabilitypolicy"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/notificationchannel"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/notificationoutbox"
 	"github.com/Silentely/Repo-Sentinel/internal/store/ent/repository"
@@ -61,6 +62,8 @@ type Client struct {
 	ForkSyncState *ForkSyncStateClient
 	// GitHubInstallation is the client for interacting with the GitHubInstallation builders.
 	GitHubInstallation *GitHubInstallationClient
+	// ModuleCapabilityPolicy is the client for interacting with the ModuleCapabilityPolicy builders.
+	ModuleCapabilityPolicy *ModuleCapabilityPolicyClient
 	// NotificationChannel is the client for interacting with the NotificationChannel builders.
 	NotificationChannel *NotificationChannelClient
 	// NotificationOutbox is the client for interacting with the NotificationOutbox builders.
@@ -105,6 +108,7 @@ func (c *Client) init() {
 	c.ForkSyncRunItem = NewForkSyncRunItemClient(c.config)
 	c.ForkSyncState = NewForkSyncStateClient(c.config)
 	c.GitHubInstallation = NewGitHubInstallationClient(c.config)
+	c.ModuleCapabilityPolicy = NewModuleCapabilityPolicyClient(c.config)
 	c.NotificationChannel = NewNotificationChannelClient(c.config)
 	c.NotificationOutbox = NewNotificationOutboxClient(c.config)
 	c.RepoStatSnapshot = NewRepoStatSnapshotClient(c.config)
@@ -207,29 +211,30 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	cfg := c.config
 	cfg.driver = tx
 	return &Tx{
-		ctx:                   ctx,
-		config:                cfg,
-		AdminAccount:          NewAdminAccountClient(cfg),
-		AdminSession:          NewAdminSessionClient(cfg),
-		AuditLog:              NewAuditLogClient(cfg),
-		Event:                 NewEventClient(cfg),
-		ForkSyncBranchMapping: NewForkSyncBranchMappingClient(cfg),
-		ForkSyncRun:           NewForkSyncRunClient(cfg),
-		ForkSyncRunItem:       NewForkSyncRunItemClient(cfg),
-		ForkSyncState:         NewForkSyncStateClient(cfg),
-		GitHubInstallation:    NewGitHubInstallationClient(cfg),
-		NotificationChannel:   NewNotificationChannelClient(cfg),
-		NotificationOutbox:    NewNotificationOutboxClient(cfg),
-		RepoStatSnapshot:      NewRepoStatSnapshotClient(cfg),
-		Repository:            NewRepositoryClient(cfg),
-		SecurityAlert:         NewSecurityAlertClient(cfg),
-		StarredRepoTracker:    NewStarredRepoTrackerClient(cfg),
-		SyncCursor:            NewSyncCursorClient(cfg),
-		SystemLease:           NewSystemLeaseClient(cfg),
-		SystemSetting:         NewSystemSettingClient(cfg),
-		WebhookDelivery:       NewWebhookDeliveryClient(cfg),
-		WorkItem:              NewWorkItemClient(cfg),
-		WorkflowRun:           NewWorkflowRunClient(cfg),
+		ctx:                    ctx,
+		config:                 cfg,
+		AdminAccount:           NewAdminAccountClient(cfg),
+		AdminSession:           NewAdminSessionClient(cfg),
+		AuditLog:               NewAuditLogClient(cfg),
+		Event:                  NewEventClient(cfg),
+		ForkSyncBranchMapping:  NewForkSyncBranchMappingClient(cfg),
+		ForkSyncRun:            NewForkSyncRunClient(cfg),
+		ForkSyncRunItem:        NewForkSyncRunItemClient(cfg),
+		ForkSyncState:          NewForkSyncStateClient(cfg),
+		GitHubInstallation:     NewGitHubInstallationClient(cfg),
+		ModuleCapabilityPolicy: NewModuleCapabilityPolicyClient(cfg),
+		NotificationChannel:    NewNotificationChannelClient(cfg),
+		NotificationOutbox:     NewNotificationOutboxClient(cfg),
+		RepoStatSnapshot:       NewRepoStatSnapshotClient(cfg),
+		Repository:             NewRepositoryClient(cfg),
+		SecurityAlert:          NewSecurityAlertClient(cfg),
+		StarredRepoTracker:     NewStarredRepoTrackerClient(cfg),
+		SyncCursor:             NewSyncCursorClient(cfg),
+		SystemLease:            NewSystemLeaseClient(cfg),
+		SystemSetting:          NewSystemSettingClient(cfg),
+		WebhookDelivery:        NewWebhookDeliveryClient(cfg),
+		WorkItem:               NewWorkItemClient(cfg),
+		WorkflowRun:            NewWorkflowRunClient(cfg),
 	}, nil
 }
 
@@ -247,29 +252,30 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	cfg := c.config
 	cfg.driver = &txDriver{tx: tx, drv: c.driver}
 	return &Tx{
-		ctx:                   ctx,
-		config:                cfg,
-		AdminAccount:          NewAdminAccountClient(cfg),
-		AdminSession:          NewAdminSessionClient(cfg),
-		AuditLog:              NewAuditLogClient(cfg),
-		Event:                 NewEventClient(cfg),
-		ForkSyncBranchMapping: NewForkSyncBranchMappingClient(cfg),
-		ForkSyncRun:           NewForkSyncRunClient(cfg),
-		ForkSyncRunItem:       NewForkSyncRunItemClient(cfg),
-		ForkSyncState:         NewForkSyncStateClient(cfg),
-		GitHubInstallation:    NewGitHubInstallationClient(cfg),
-		NotificationChannel:   NewNotificationChannelClient(cfg),
-		NotificationOutbox:    NewNotificationOutboxClient(cfg),
-		RepoStatSnapshot:      NewRepoStatSnapshotClient(cfg),
-		Repository:            NewRepositoryClient(cfg),
-		SecurityAlert:         NewSecurityAlertClient(cfg),
-		StarredRepoTracker:    NewStarredRepoTrackerClient(cfg),
-		SyncCursor:            NewSyncCursorClient(cfg),
-		SystemLease:           NewSystemLeaseClient(cfg),
-		SystemSetting:         NewSystemSettingClient(cfg),
-		WebhookDelivery:       NewWebhookDeliveryClient(cfg),
-		WorkItem:              NewWorkItemClient(cfg),
-		WorkflowRun:           NewWorkflowRunClient(cfg),
+		ctx:                    ctx,
+		config:                 cfg,
+		AdminAccount:           NewAdminAccountClient(cfg),
+		AdminSession:           NewAdminSessionClient(cfg),
+		AuditLog:               NewAuditLogClient(cfg),
+		Event:                  NewEventClient(cfg),
+		ForkSyncBranchMapping:  NewForkSyncBranchMappingClient(cfg),
+		ForkSyncRun:            NewForkSyncRunClient(cfg),
+		ForkSyncRunItem:        NewForkSyncRunItemClient(cfg),
+		ForkSyncState:          NewForkSyncStateClient(cfg),
+		GitHubInstallation:     NewGitHubInstallationClient(cfg),
+		ModuleCapabilityPolicy: NewModuleCapabilityPolicyClient(cfg),
+		NotificationChannel:    NewNotificationChannelClient(cfg),
+		NotificationOutbox:     NewNotificationOutboxClient(cfg),
+		RepoStatSnapshot:       NewRepoStatSnapshotClient(cfg),
+		Repository:             NewRepositoryClient(cfg),
+		SecurityAlert:          NewSecurityAlertClient(cfg),
+		StarredRepoTracker:     NewStarredRepoTrackerClient(cfg),
+		SyncCursor:             NewSyncCursorClient(cfg),
+		SystemLease:            NewSystemLeaseClient(cfg),
+		SystemSetting:          NewSystemSettingClient(cfg),
+		WebhookDelivery:        NewWebhookDeliveryClient(cfg),
+		WorkItem:               NewWorkItemClient(cfg),
+		WorkflowRun:            NewWorkflowRunClient(cfg),
 	}, nil
 }
 
@@ -301,9 +307,10 @@ func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.AdminAccount, c.AdminSession, c.AuditLog, c.Event, c.ForkSyncBranchMapping,
 		c.ForkSyncRun, c.ForkSyncRunItem, c.ForkSyncState, c.GitHubInstallation,
-		c.NotificationChannel, c.NotificationOutbox, c.RepoStatSnapshot, c.Repository,
-		c.SecurityAlert, c.StarredRepoTracker, c.SyncCursor, c.SystemLease,
-		c.SystemSetting, c.WebhookDelivery, c.WorkItem, c.WorkflowRun,
+		c.ModuleCapabilityPolicy, c.NotificationChannel, c.NotificationOutbox,
+		c.RepoStatSnapshot, c.Repository, c.SecurityAlert, c.StarredRepoTracker,
+		c.SyncCursor, c.SystemLease, c.SystemSetting, c.WebhookDelivery, c.WorkItem,
+		c.WorkflowRun,
 	} {
 		n.Use(hooks...)
 	}
@@ -315,9 +322,10 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.AdminAccount, c.AdminSession, c.AuditLog, c.Event, c.ForkSyncBranchMapping,
 		c.ForkSyncRun, c.ForkSyncRunItem, c.ForkSyncState, c.GitHubInstallation,
-		c.NotificationChannel, c.NotificationOutbox, c.RepoStatSnapshot, c.Repository,
-		c.SecurityAlert, c.StarredRepoTracker, c.SyncCursor, c.SystemLease,
-		c.SystemSetting, c.WebhookDelivery, c.WorkItem, c.WorkflowRun,
+		c.ModuleCapabilityPolicy, c.NotificationChannel, c.NotificationOutbox,
+		c.RepoStatSnapshot, c.Repository, c.SecurityAlert, c.StarredRepoTracker,
+		c.SyncCursor, c.SystemLease, c.SystemSetting, c.WebhookDelivery, c.WorkItem,
+		c.WorkflowRun,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -344,6 +352,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.ForkSyncState.mutate(ctx, m)
 	case *GitHubInstallationMutation:
 		return c.GitHubInstallation.mutate(ctx, m)
+	case *ModuleCapabilityPolicyMutation:
+		return c.ModuleCapabilityPolicy.mutate(ctx, m)
 	case *NotificationChannelMutation:
 		return c.NotificationChannel.mutate(ctx, m)
 	case *NotificationOutboxMutation:
@@ -1631,6 +1641,139 @@ func (c *GitHubInstallationClient) mutate(ctx context.Context, m *GitHubInstalla
 		return (&GitHubInstallationDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown GitHubInstallation mutation op: %q", m.Op())
+	}
+}
+
+// ModuleCapabilityPolicyClient is a client for the ModuleCapabilityPolicy schema.
+type ModuleCapabilityPolicyClient struct {
+	config
+}
+
+// NewModuleCapabilityPolicyClient returns a client for the ModuleCapabilityPolicy from the given config.
+func NewModuleCapabilityPolicyClient(c config) *ModuleCapabilityPolicyClient {
+	return &ModuleCapabilityPolicyClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `modulecapabilitypolicy.Hooks(f(g(h())))`.
+func (c *ModuleCapabilityPolicyClient) Use(hooks ...Hook) {
+	c.hooks.ModuleCapabilityPolicy = append(c.hooks.ModuleCapabilityPolicy, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `modulecapabilitypolicy.Intercept(f(g(h())))`.
+func (c *ModuleCapabilityPolicyClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ModuleCapabilityPolicy = append(c.inters.ModuleCapabilityPolicy, interceptors...)
+}
+
+// Create returns a builder for creating a ModuleCapabilityPolicy entity.
+func (c *ModuleCapabilityPolicyClient) Create() *ModuleCapabilityPolicyCreate {
+	mutation := newModuleCapabilityPolicyMutation(c.config, OpCreate)
+	return &ModuleCapabilityPolicyCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ModuleCapabilityPolicy entities.
+func (c *ModuleCapabilityPolicyClient) CreateBulk(builders ...*ModuleCapabilityPolicyCreate) *ModuleCapabilityPolicyCreateBulk {
+	return &ModuleCapabilityPolicyCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ModuleCapabilityPolicyClient) MapCreateBulk(slice any, setFunc func(*ModuleCapabilityPolicyCreate, int)) *ModuleCapabilityPolicyCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ModuleCapabilityPolicyCreateBulk{err: fmt.Errorf("calling to ModuleCapabilityPolicyClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ModuleCapabilityPolicyCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ModuleCapabilityPolicyCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ModuleCapabilityPolicy.
+func (c *ModuleCapabilityPolicyClient) Update() *ModuleCapabilityPolicyUpdate {
+	mutation := newModuleCapabilityPolicyMutation(c.config, OpUpdate)
+	return &ModuleCapabilityPolicyUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ModuleCapabilityPolicyClient) UpdateOne(_m *ModuleCapabilityPolicy) *ModuleCapabilityPolicyUpdateOne {
+	mutation := newModuleCapabilityPolicyMutation(c.config, OpUpdateOne, withModuleCapabilityPolicy(_m))
+	return &ModuleCapabilityPolicyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ModuleCapabilityPolicyClient) UpdateOneID(id string) *ModuleCapabilityPolicyUpdateOne {
+	mutation := newModuleCapabilityPolicyMutation(c.config, OpUpdateOne, withModuleCapabilityPolicyID(id))
+	return &ModuleCapabilityPolicyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ModuleCapabilityPolicy.
+func (c *ModuleCapabilityPolicyClient) Delete() *ModuleCapabilityPolicyDelete {
+	mutation := newModuleCapabilityPolicyMutation(c.config, OpDelete)
+	return &ModuleCapabilityPolicyDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ModuleCapabilityPolicyClient) DeleteOne(_m *ModuleCapabilityPolicy) *ModuleCapabilityPolicyDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ModuleCapabilityPolicyClient) DeleteOneID(id string) *ModuleCapabilityPolicyDeleteOne {
+	builder := c.Delete().Where(modulecapabilitypolicy.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ModuleCapabilityPolicyDeleteOne{builder}
+}
+
+// Query returns a query builder for ModuleCapabilityPolicy.
+func (c *ModuleCapabilityPolicyClient) Query() *ModuleCapabilityPolicyQuery {
+	return &ModuleCapabilityPolicyQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeModuleCapabilityPolicy},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ModuleCapabilityPolicy entity by its id.
+func (c *ModuleCapabilityPolicyClient) Get(ctx context.Context, id string) (*ModuleCapabilityPolicy, error) {
+	return c.Query().Where(modulecapabilitypolicy.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ModuleCapabilityPolicyClient) GetX(ctx context.Context, id string) *ModuleCapabilityPolicy {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *ModuleCapabilityPolicyClient) Hooks() []Hook {
+	return c.hooks.ModuleCapabilityPolicy
+}
+
+// Interceptors returns the client interceptors.
+func (c *ModuleCapabilityPolicyClient) Interceptors() []Interceptor {
+	return c.inters.ModuleCapabilityPolicy
+}
+
+func (c *ModuleCapabilityPolicyClient) mutate(ctx context.Context, m *ModuleCapabilityPolicyMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ModuleCapabilityPolicyCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ModuleCapabilityPolicyUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ModuleCapabilityPolicyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ModuleCapabilityPolicyDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ModuleCapabilityPolicy mutation op: %q", m.Op())
 	}
 }
 
@@ -3234,16 +3377,16 @@ func (c *WorkflowRunClient) mutate(ctx context.Context, m *WorkflowRunMutation) 
 type (
 	hooks struct {
 		AdminAccount, AdminSession, AuditLog, Event, ForkSyncBranchMapping, ForkSyncRun,
-		ForkSyncRunItem, ForkSyncState, GitHubInstallation, NotificationChannel,
-		NotificationOutbox, RepoStatSnapshot, Repository, SecurityAlert,
-		StarredRepoTracker, SyncCursor, SystemLease, SystemSetting, WebhookDelivery,
-		WorkItem, WorkflowRun []ent.Hook
+		ForkSyncRunItem, ForkSyncState, GitHubInstallation, ModuleCapabilityPolicy,
+		NotificationChannel, NotificationOutbox, RepoStatSnapshot, Repository,
+		SecurityAlert, StarredRepoTracker, SyncCursor, SystemLease, SystemSetting,
+		WebhookDelivery, WorkItem, WorkflowRun []ent.Hook
 	}
 	inters struct {
 		AdminAccount, AdminSession, AuditLog, Event, ForkSyncBranchMapping, ForkSyncRun,
-		ForkSyncRunItem, ForkSyncState, GitHubInstallation, NotificationChannel,
-		NotificationOutbox, RepoStatSnapshot, Repository, SecurityAlert,
-		StarredRepoTracker, SyncCursor, SystemLease, SystemSetting, WebhookDelivery,
-		WorkItem, WorkflowRun []ent.Interceptor
+		ForkSyncRunItem, ForkSyncState, GitHubInstallation, ModuleCapabilityPolicy,
+		NotificationChannel, NotificationOutbox, RepoStatSnapshot, Repository,
+		SecurityAlert, StarredRepoTracker, SyncCursor, SystemLease, SystemSetting,
+		WebhookDelivery, WorkItem, WorkflowRun []ent.Interceptor
 	}
 )

@@ -500,8 +500,13 @@ func allowsEventKind(ctx context.Context, st store.Store, repo *store.Repository
 	if st != nil && !store.KindFeatureEnabled(ctx, st.Settings(), kind) {
 		return false
 	}
-	if st != nil && repo != nil && !store.RepositoryInMonitorScope(ctx, st.Installations(), *repo) {
-		return false
+	if st != nil && repo != nil {
+		if !store.RepositoryInMonitorScope(ctx, st.Installations(), *repo) {
+			return false
+		}
+		if module := store.ModuleForKind(kind); module != "" && !store.RepositoryAllowsModule(ctx, st, *repo, module) {
+			return false
+		}
 	}
 	return store.RepoAllowsKind(repo, kind)
 }

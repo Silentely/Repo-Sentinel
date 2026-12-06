@@ -299,7 +299,7 @@ func (_q *ForkSyncRunQuery) WithItems(opts ...func(*ForkSyncRunItemQuery)) *Fork
 // Example:
 //
 //	var v []struct {
-//		Config json.RawMessage `json:"config,omitempty"`
+//		Config jsontext.Value `json:"config,omitempty"`
 //		Count int `json:"count,omitempty"`
 //	}
 //
@@ -322,7 +322,7 @@ func (_q *ForkSyncRunQuery) GroupBy(field string, fields ...string) *ForkSyncRun
 // Example:
 //
 //	var v []struct {
-//		Config json.RawMessage `json:"config,omitempty"`
+//		Config jsontext.Value `json:"config,omitempty"`
 //	}
 //
 //	client.ForkSyncRun.Query().
