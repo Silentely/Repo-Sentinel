@@ -1609,6 +1609,27 @@ func (s *server) openAPISpec(r *http.Request) map[string]any {
 		entry[endpoint.method] = operation
 	}
 
+	paths["/api/v1/tasks"] = map[string]any{
+		"get": map[string]any{
+			"operationId": "listTasks",
+			"summary":     "聚合查询后台任务真实运行状态",
+			"description": "只读聚合 fork_sync、reconcile、external_poll、starred_poll、release_poll、notification_delivery 的真实运行状态，需管理员 Cookie 会话。",
+			"parameters": []any{
+				map[string]any{"name": "module", "in": "query", "schema": map[string]any{"type": "string"}, "description": "按模块筛选（支持逗号分隔）"},
+				map[string]any{"name": "status", "in": "query", "schema": map[string]any{"type": "string"}, "description": "按状态筛选（支持逗号分隔）"},
+				map[string]any{"name": "from", "in": "query", "schema": map[string]any{"type": "string", "format": "date-time"}, "description": "起始时间（RFC3339）"},
+				map[string]any{"name": "to", "in": "query", "schema": map[string]any{"type": "string", "format": "date-time"}, "description": "截止时间（RFC3339）"},
+				map[string]any{"name": "page", "in": "query", "schema": map[string]any{"type": "integer", "minimum": 1}},
+				map[string]any{"name": "page_size", "in": "query", "schema": map[string]any{"type": "integer", "minimum": 1, "maximum": 100}},
+			},
+			"responses": map[string]any{
+				"200": jsonResponse("后台任务运行状态分页列表", map[string]any{"type": "object"}),
+				"400": jsonResponse("参数校验失败", map[string]any{"type": "object"}),
+				"403": jsonResponse("仅管理员会话可访问", map[string]any{"type": "object"}),
+			},
+		},
+	}
+
 	return map[string]any{
 		"openapi": "3.1.0",
 		"info": map[string]any{

@@ -298,6 +298,7 @@ func buildWithDependencies(ctx context.Context, cfg config.Config, dependencies 
 		AI:             aiClient,
 		AIRuntime:      aiRuntime,
 		StarredPoller:  starred,
+		Scheduler:      scheduler,
 		WebhookService: webhookService,
 		SSEHub:         sseHub,
 		JevRuntime:     jevRuntime,

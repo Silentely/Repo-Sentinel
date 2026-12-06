@@ -11,6 +11,7 @@ import (
 
 	"github.com/Silentely/Repo-Sentinel/internal/digest"
 	"github.com/Silentely/Repo-Sentinel/internal/store"
+	"github.com/oklog/ulid/v2"
 )
 
 // jitteredDuration 返回 base 的 ±10% 随机偏移（下限 1ms，避免测试毫秒级周期 jitter 为负），
@@ -31,6 +32,19 @@ const (
 	startupDelayBase = 45 * time.Second
 	startupJitterMax = 30 * time.Second
 )
+
+// TaskRunSnapshot 记录调度器最近一次执行某后台任务的只读快照。
+type TaskRunSnapshot struct {
+	TaskName     string     `json:"task_name"`
+	RunID        string     `json:"run_id"`
+	Trigger      string     `json:"trigger"`
+	Status       string     `json:"status"`
+	StartedAt    *time.Time `json:"started_at,omitempty"`
+	FinishedAt   *time.Time `json:"finished_at,omitempty"`
+	DurationMS   *int64     `json:"duration_ms,omitempty"`
+	ErrorCode    string     `json:"error_code,omitempty"`
+	ErrorMessage string     `json:"error_message,omitempty"`
+}
 
 // Scheduler 驱动对账、外部轮询与每日摘要。
 type Scheduler struct {
@@ -54,6 +68,35 @@ type Scheduler struct {
 	externalBusy  atomic.Bool
 	starredBusy   atomic.Bool
 	digestBusy    atomic.Bool
+
+	runMu    sync.RWMutex
+	lastRuns map[string]TaskRunSnapshot
+}
+
+// TaskSnapshot 返回指定调度任务最近一次执行的只读快照。
+func (s *Scheduler) TaskSnapshot(taskName string) (TaskRunSnapshot, bool) {
+	if s == nil {
+		return TaskRunSnapshot{}, false
+	}
+	s.runMu.RLock()
+	defer s.runMu.RUnlock()
+	if s.lastRuns == nil {
+		return TaskRunSnapshot{}, false
+	}
+	snap, ok := s.lastRuns[taskName]
+	return snap, ok
+}
+
+func (s *Scheduler) setTaskSnapshot(snap TaskRunSnapshot) {
+	if s == nil || snap.TaskName == "" {
+		return
+	}
+	s.runMu.Lock()
+	defer s.runMu.Unlock()
+	if s.lastRuns == nil {
+		s.lastRuns = make(map[string]TaskRunSnapshot)
+	}
+	s.lastRuns[snap.TaskName] = snap
 }
 
 // scheduledTaskTimeout 单次调度任务超时上限：任务挂死（外部依赖慢）时释放 select
@@ -66,16 +109,45 @@ const scheduledTaskTimeout = 30 * time.Minute
 func (s *Scheduler) runScheduledTask(ctx context.Context, task, message, errorCode string, run func(context.Context) error) {
 	taskCtx, cancel := context.WithTimeout(ctx, scheduledTaskTimeout)
 	defer cancel()
-	startedAt := time.Now()
+	runID := ulid.Make().String()
+	startedAt := time.Now().UTC()
+	s.setTaskSnapshot(TaskRunSnapshot{
+		TaskName:  task,
+		RunID:     runID,
+		Trigger:   "scheduled",
+		Status:    "running",
+		StartedAt: &startedAt,
+	})
 	err := run(taskCtx)
-	durationMs := time.Since(startedAt).Milliseconds()
+	finishedAt := time.Now().UTC()
+	durationMs := finishedAt.Sub(startedAt).Milliseconds()
 	if err != nil {
 		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+			s.setTaskSnapshot(TaskRunSnapshot{
+				TaskName:   task,
+				RunID:      runID,
+				Trigger:    "scheduled",
+				Status:     "cancelled",
+				StartedAt:  &startedAt,
+				FinishedAt: &finishedAt,
+				DurationMS: &durationMs,
+			})
 			if s.Logger != nil {
 				s.Logger.Debug("scheduled task stopped on shutdown", "task", task)
 			}
 			return
 		}
+		s.setTaskSnapshot(TaskRunSnapshot{
+			TaskName:     task,
+			RunID:        runID,
+			Trigger:      "scheduled",
+			Status:       "failed",
+			StartedAt:    &startedAt,
+			FinishedAt:   &finishedAt,
+			DurationMS:   &durationMs,
+			ErrorCode:    errorCode,
+			ErrorMessage: err.Error(),
+		})
 		if s.Logger != nil {
 			s.Logger.Error(
 				message,
@@ -87,6 +159,15 @@ func (s *Scheduler) runScheduledTask(ctx context.Context, task, message, errorCo
 		}
 		return
 	}
+	s.setTaskSnapshot(TaskRunSnapshot{
+		TaskName:   task,
+		RunID:      runID,
+		Trigger:    "scheduled",
+		Status:     "succeeded",
+		StartedAt:  &startedAt,
+		FinishedAt: &finishedAt,
+		DurationMS: &durationMs,
+	})
 	if s.Logger != nil {
 		s.Logger.Debug("scheduled task ok", "task", task, "duration_ms", durationMs)
 	}

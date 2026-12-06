@@ -94,6 +94,8 @@ type Dependencies struct {
 	JevHTTPClient *http.Client
 	// StarredPoller 可选；star 仓库 release 追踪轮询（配置保存/立即同步触发）。
 	StarredPoller *syncx.StarredReleasePoller
+	// Scheduler 可选；后台调度器只读运行快照（供统一任务中心聚合）。
+	Scheduler *syncx.Scheduler
 	// WebhookService 可选；由 App 持有时可在关闭前等待异步 PR 审查任务排空。
 	WebhookService *webhooksvc.Service
 	// SSEHub 可选；用于实时事件推流（若未传则在 New 中自动创建）。
@@ -463,6 +465,7 @@ func New(dependencies Dependencies) http.Handler {
 				protected.Get("/digest/history", s.handleListDigestHistory)
 				protected.Get("/widget/status", s.handleWidgetStatus)
 				protected.Route("/fork-sync", s.forkSyncRoutes)
+				protected.With(s.forkSyncAdminSession).Get("/tasks", s.handleListTasks)
 				protected.Get("/github/installations", s.handleListInstallations)
 				protected.With(s.forkSyncAdminSession, s.csrfMiddleware).Put("/github/installations/{id}/scope", s.handleInstallationScope)
 				protected.With(s.forkSyncAdminSession).Get("/github/installations/{id}/capabilities", s.handleGetInstallationCapabilities)
