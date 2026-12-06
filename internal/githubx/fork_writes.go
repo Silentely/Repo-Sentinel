@@ -58,6 +58,30 @@ func (c *AppClient) UpdateBranchFastForward(ctx context.Context, token, reposito
 	return err
 }
 
+// MergeUpstreamResult captures GitHub's response from POST /repos/{owner}/{repo}/merge-upstream.
+type MergeUpstreamResult struct {
+	Message    string `json:"message"`
+	MergeType  string `json:"merge_type"`
+	BaseBranch string `json:"base_branch"`
+}
+
+// MergeUpstream syncs a fork branch with the same-named upstream branch using
+// GitHub's official merge-upstream endpoint (equivalent to the "Sync fork" UI action).
+// It performs a fast-forward when possible or creates a clean merge commit when
+// the fork has diverged without conflicts. Conflicts return HTTP 409.
+func (c *AppClient) MergeUpstream(ctx context.Context, token, repository, branch string) (MergeUpstreamResult, error) {
+	if token == "" || !validRepositoryFullName(repository) || !validForkBranch(branch) {
+		return MergeUpstreamResult{}, errors.New("invalid GitHub merge-upstream request")
+	}
+	input := struct {
+		Branch string `json:"branch"`
+	}{Branch: branch}
+	path := "/repos/" + repository + "/merge-upstream"
+	var result MergeUpstreamResult
+	_, _, _, err := c.doJSONWithBody(ctx, http.MethodPost, path, token, "", input, &result)
+	return result, err
+}
+
 type BranchRule struct {
 	Type string `json:"type"`
 }

@@ -24,7 +24,7 @@ const statuses: Record<string, [string, string?]> = {
   queued: ["排队中", "info"], pending: ["排队中", "info"], running: ["运行中", "info"],
   cancelling: ["正在取消", "warning"], cancel_requested: ["正在取消", "warning"],
   dry_run: ["已预演", "info"], would_open_pr: ["预演：将创建同步 PR", "info"],
-  would_fast_forward: ["预演：将快进", "info"], timed_out: ["已超时", "danger"], checked: ["已检查", "success"],
+  would_fast_forward: ["预演：将快进", "info"], would_merge_upstream: ["预演：将合并上游", "info"], timed_out: ["已超时", "danger"], checked: ["已检查", "success"],
 };
 
 export function Status({ value }: { value: string }) {

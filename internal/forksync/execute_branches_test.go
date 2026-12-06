@@ -145,3 +145,88 @@ func TestExecuteUsesConfiguredBranches(t *testing.T) {
 		})
 	}
 }
+
+func TestExecuteDivergedMergeUpstream(t *testing.T) {
+	forkSHA := strings.Repeat("a", 40)
+	upstreamSHA := strings.Repeat("b", 40)
+	mergedSHA := strings.Repeat("d", 40)
+
+	for _, tc := range []struct {
+		name, source, target, mode, want string
+		protected, conflict              bool
+		wantMergeCalls, wantPRCalls      int
+	}{
+		{name: "same branch clean merge", source: "main", target: "main", mode: "sync", want: "synced", wantMergeCalls: 1},
+		{name: "same branch conflict falls back to PR", source: "main", target: "main", mode: "sync", conflict: true, want: "conflict", wantMergeCalls: 1, wantPRCalls: 1},
+		{name: "same branch dry run", source: "main", target: "main", mode: "dry_run", want: "would_merge_upstream"},
+		{name: "same branch protected falls back to PR", source: "main", target: "main", mode: "sync", protected: true, want: "pending_pr", wantPRCalls: 1},
+		{name: "different branch names falls back to PR", source: "canary", target: "main", mode: "sync", want: "pending_pr", wantPRCalls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mergeCalls, prCalls, merged := 0, 0, false
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/fork/repo/branches/"+tc.target:
+					sha := forkSHA
+					if merged {
+						sha = mergedSHA
+					}
+					fmt.Fprintf(w, `{"commit":{"sha":%q},"protected":%t}`, sha, tc.protected)
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/parent/repo/branches/"+tc.source:
+					fmt.Fprintf(w, `{"commit":{"sha":%q}}`, upstreamSHA)
+				case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/repos/fork/repo/compare/"):
+					fmt.Fprint(w, `{"status":"diverged","ahead_by":3,"behind_by":2}`)
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/fork/repo/rules/branches/"+tc.target:
+					fmt.Fprint(w, `[]`)
+				case r.Method == http.MethodPost && r.URL.Path == "/repos/fork/repo/merge-upstream":
+					mergeCalls++
+					var input struct {
+						Branch string `json:"branch"`
+					}
+					if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Branch != tc.target {
+						t.Errorf("unexpected merge-upstream body: %+v %v", input, err)
+					}
+					if tc.conflict {
+						w.WriteHeader(http.StatusConflict)
+						fmt.Fprint(w, `{"message":"Merge conflict"}`)
+						return
+					}
+					merged = true
+					fmt.Fprint(w, `{"message":"Successfully fetched and merged","merge_type":"merge","base_branch":"parent:main"}`)
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/fork/repo/pulls":
+					fmt.Fprint(w, `[]`)
+				case r.Method == http.MethodPost && r.URL.Path == "/repos/fork/repo/pulls":
+					prCalls++
+					mergeable := !tc.conflict
+					fmt.Fprintf(w, `{"number":9,"html_url":"https://github.com/fork/repo/pull/9","mergeable":%t}`, mergeable)
+				default:
+					t.Errorf("unexpected %s %s", r.Method, r.URL)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			client := &githubx.AppClient{HTTP: server.Client(), BaseURL: server.URL}
+			fork := githubx.ForkDetails{
+				Fork: true, RepositoryIdentity: githubx.RepositoryIdentity{ID: 1, FullName: "fork/repo", DefaultBranch: "main"},
+				Parent: &githubx.RepositoryIdentity{ID: 2, FullName: "parent/repo", DefaultBranch: "main"},
+			}
+			out, err := execute(t.Context(), client, "read", fork, branchPair{Source: tc.source, Target: tc.target}, Direct, tc.mode,
+				func(context.Context, string) (string, error) { return "write", nil },
+				func(context.Context) error { return nil },
+				func(context.Context, githubx.ForkDetails, Inspection) (string, error) { return "<!-- fixture -->", nil },
+				nil)
+			if err != nil {
+				t.Fatalf("execute failed: %v", err)
+			}
+			if out.Result != tc.want {
+				t.Fatalf("got result %q, want %q", out.Result, tc.want)
+			}
+			if mergeCalls != tc.wantMergeCalls || prCalls != tc.wantPRCalls {
+				t.Fatalf("calls merge=%d (want %d), pr=%d (want %d)", mergeCalls, tc.wantMergeCalls, prCalls, tc.wantPRCalls)
+			}
+			if tc.want == "synced" && out.AfterSHA != mergedSHA {
+				t.Fatalf("got AfterSHA %q, want %q", out.AfterSHA, mergedSHA)
+			}
+		})
+	}
+}

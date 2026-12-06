@@ -39,19 +39,25 @@ func execute(ctx context.Context, client *githubx.AppClient, readToken string, f
 		return out, nil
 	}
 
-	direct := strategy == Direct && inspection.Status == Behind && inspection.ProtectionKnown && !inspection.Protected
+	directFastForward := strategy == Direct && inspection.Status == Behind && inspection.ProtectionKnown && !inspection.Protected
+	directMergeUpstream := strategy == Direct && inspection.Status == Diverged && branches.Source == branches.Target && inspection.ProtectionKnown && !inspection.Protected
+	direct := directFastForward || directMergeUpstream
 	if direct {
 		rules, err := client.GetEffectiveBranchRules(ctx, readToken, fork.FullName, branches.Target)
 		var limit *githubx.RateLimitError
 		if errors.As(err, &limit) || ctx.Err() != nil {
 			return out, err
 		}
-		direct = err == nil && len(rules) == 0
+		if err != nil || len(rules) != 0 {
+			direct, directFastForward, directMergeUpstream = false, false, false
+		}
 	}
 	if mode == "dry_run" {
 		out.Result = "would_open_pr"
-		if direct {
+		if directFastForward {
 			out.Result = "would_fast_forward"
+		} else if directMergeUpstream {
+			out.Result = "would_merge_upstream"
 		}
 		return out, nil
 	}
@@ -84,13 +90,28 @@ func execute(ctx context.Context, client *githubx.AppClient, readToken string, f
 			if err := beforeWrite(ctx); err != nil {
 				return out, err
 			}
-			err = client.UpdateBranchFastForward(ctx, token, fork.FullName, branches.Target, inspection.ParentSHA)
-			if err == nil {
-				out.Result, out.AfterSHA = "synced", inspection.ParentSHA
-				return out, nil
+			if directMergeUpstream {
+				_, err = client.MergeUpstream(ctx, token, fork.FullName, branches.Target)
+				if err == nil {
+					afterSHA := inspection.ParentSHA
+					if head, headErr := client.GetBranchHead(ctx, readToken, fork.FullName, branches.Target); headErr == nil && head.Commit.SHA != "" {
+						afterSHA = head.Commit.SHA
+					}
+					out.Result, out.AfterSHA = "synced", afterSHA
+					return out, nil
+				}
+			} else {
+				err = client.UpdateBranchFastForward(ctx, token, fork.FullName, branches.Target, inspection.ParentSHA)
+				if err == nil {
+					out.Result, out.AfterSHA = "synced", inspection.ParentSHA
+					return out, nil
+				}
 			}
 			var status *githubx.HTTPStatusError
 			if !errors.As(err, &status) || (status.StatusCode != http.StatusConflict && status.StatusCode != http.StatusUnprocessableEntity && status.StatusCode != http.StatusForbidden) {
+				if directMergeUpstream {
+					return out, fmt.Errorf("merge upstream branch: %w", err)
+				}
 				return out, fmt.Errorf("update fork ref: %w", err)
 			}
 		}
