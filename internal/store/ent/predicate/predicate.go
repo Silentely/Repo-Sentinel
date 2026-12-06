@@ -33,6 +33,9 @@ type ForkSyncState func(*sql.Selector)
 // GitHubInstallation is the predicate function for githubinstallation builders.
 type GitHubInstallation func(*sql.Selector)
 
+// ModuleCapabilityPolicy is the predicate function for modulecapabilitypolicy builders.
+type ModuleCapabilityPolicy func(*sql.Selector)
+
 // NotificationChannel is the predicate function for notificationchannel builders.
 type NotificationChannel func(*sql.Selector)
 

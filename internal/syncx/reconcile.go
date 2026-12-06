@@ -98,10 +98,10 @@ func (r *Reconciler) reconcileRepositoryInternal(ctx context.Context, repo store
 	features := store.LoadFeatureFlags(ctx, r.Store.Settings())
 	r.syncStarSnapshot(ctx, token, repo, features)
 
-	wantIssues := features.Issues && repo.IssuesEnabled
-	wantPRs := features.PullRequests && repo.PrEnabled
-	wantActions := features.Actions && repo.ActionsEnabled
-	wantAlerts := features.SecurityAlerts && repo.AlertsEnabled
+	wantIssues := features.Issues && repo.IssuesEnabled && store.RepositoryAllowsModuleAuto(ctx, r.Store, repo, store.ModuleIssues)
+	wantPRs := features.PullRequests && repo.PrEnabled && store.RepositoryAllowsModuleAuto(ctx, r.Store, repo, store.ModulePullRequests)
+	wantActions := features.Actions && repo.ActionsEnabled && store.RepositoryAllowsModuleAuto(ctx, r.Store, repo, store.ModuleActions)
+	wantAlerts := features.SecurityAlerts && repo.AlertsEnabled && store.RepositoryAllowsModuleAuto(ctx, r.Store, repo, store.ModuleSecurity)
 
 	// Issues 与 PR 共用 GitHub Issues API：任一仍开启才需要拉取。
 	issuesSynced := false

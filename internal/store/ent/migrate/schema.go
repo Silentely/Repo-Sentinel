@@ -377,6 +377,38 @@ var (
 			},
 		},
 	}
+	// ModuleCapabilityPoliciesColumns holds the columns for the "module_capability_policies" table.
+	ModuleCapabilityPoliciesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString},
+		{Name: "account_id", Type: field.TypeInt64},
+		{Name: "repository_id", Type: field.TypeString, Default: ""},
+		{Name: "module", Type: field.TypeString},
+		{Name: "enabled", Type: field.TypeBool, Default: true},
+		{Name: "auto_enabled", Type: field.TypeBool, Default: true},
+		{Name: "manual_read_enabled", Type: field.TypeBool, Default: true},
+		{Name: "write_enabled", Type: field.TypeBool, Default: false},
+		{Name: "updated_by", Type: field.TypeString, Default: ""},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// ModuleCapabilityPoliciesTable holds the schema information for the "module_capability_policies" table.
+	ModuleCapabilityPoliciesTable = &schema.Table{
+		Name:       "module_capability_policies",
+		Columns:    ModuleCapabilityPoliciesColumns,
+		PrimaryKey: []*schema.Column{ModuleCapabilityPoliciesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "modulecapabilitypolicy_account_id_repository_id_module",
+				Unique:  true,
+				Columns: []*schema.Column{ModuleCapabilityPoliciesColumns[1], ModuleCapabilityPoliciesColumns[2], ModuleCapabilityPoliciesColumns[3]},
+			},
+			{
+				Name:    "modulecapabilitypolicy_account_id_module",
+				Unique:  false,
+				Columns: []*schema.Column{ModuleCapabilityPoliciesColumns[1], ModuleCapabilityPoliciesColumns[3]},
+			},
+		},
+	}
 	// NotificationChannelsColumns holds the columns for the "notification_channels" table.
 	NotificationChannelsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString},
@@ -904,6 +936,7 @@ var (
 		ForkSyncRunItemsTable,
 		ForkSyncStatesTable,
 		GithubInstallationsTable,
+		ModuleCapabilityPoliciesTable,
 		NotificationChannelsTable,
 		NotificationOutboxTable,
 		RepoStatSnapshotsTable,
@@ -941,6 +974,9 @@ func init() {
 	*ForkSyncStatesTable.Annotation.Incremental = false
 	GithubInstallationsTable.Annotation = &entsql.Annotation{
 		Table: "github_installations",
+	}
+	ModuleCapabilityPoliciesTable.Annotation = &entsql.Annotation{
+		Table: "module_capability_policies",
 	}
 	NotificationChannelsTable.Annotation = &entsql.Annotation{
 		Table: "notification_channels",

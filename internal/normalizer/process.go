@@ -1076,6 +1076,11 @@ func (p *Processor) ingestGate(ctx context.Context, repo store.Repository, kind 
 	if !store.RepoAllowsKind(&repo, kind) {
 		return false, "capability_off"
 	}
+	if p.Store != nil {
+		if module := store.ModuleForKind(kind); module != "" && !store.RepositoryAllowsModuleAuto(ctx, p.Store, repo, module) {
+			return false, "module_capability_off"
+		}
+	}
 	return true, ""
 }
 

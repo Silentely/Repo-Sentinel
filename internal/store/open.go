@@ -332,6 +332,9 @@ func (s *storeImpl) Audits() AuditStore {
 func (s *storeImpl) Installations() InstallationStore {
 	return &installationStore{client: s.client, invalidate: s.invalidateInstallationViews}
 }
+func (s *storeImpl) ModuleCapabilities() ModuleCapabilityStore {
+	return &moduleCapabilityStore{client: s.client, invalidate: s.invalidateInstallationViews}
+}
 
 func (s *storeImpl) invalidateInstallationViews() {
 	if s.txParent != nil && s.txHooks != nil {

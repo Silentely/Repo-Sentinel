@@ -143,6 +143,9 @@ func (s *Service) maybeTriggerAICodeReview(res normalizer.Result, body []byte) {
 	lookupCtx, cancelLookup := context.WithTimeout(s.baseContext(), 5*time.Second)
 	repository, itemID := s.lookupReviewTarget(lookupCtx, fullName, prNum)
 	allowed, scopeErr := store.MonitorScopeAt(lookupCtx, s.Store, repository, started)
+	if scopeErr == nil && allowed {
+		allowed = store.RepositoryAllowsModuleAuto(lookupCtx, s.Store, repository, store.ModuleAIReview)
+	}
 	cancelLookup()
 	if itemID == "" || scopeErr != nil || !allowed {
 		if s.Logger != nil {
@@ -520,7 +523,8 @@ func (s *Service) commentOnPR(ctx context.Context, req prReviewRequest, token st
 		return
 	}
 	repo, err := s.Store.Repositories().GetByFullName(ctx, req.fullName)
-	if err != nil || !store.RepositoryInMonitorScope(ctx, s.Store.Installations(), repo) {
+	if err != nil || !store.RepositoryInMonitorScope(ctx, s.Store.Installations(), repo) ||
+		!store.RepositoryAllowsModuleWrite(ctx, s.Store, repo, store.ModuleAIReview) {
 		return
 	}
 	installation, err := s.Store.Installations().GetByInstallationID(ctx, req.installationID)

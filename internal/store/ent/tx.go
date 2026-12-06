@@ -30,6 +30,8 @@ type Tx struct {
 	ForkSyncState *ForkSyncStateClient
 	// GitHubInstallation is the client for interacting with the GitHubInstallation builders.
 	GitHubInstallation *GitHubInstallationClient
+	// ModuleCapabilityPolicy is the client for interacting with the ModuleCapabilityPolicy builders.
+	ModuleCapabilityPolicy *ModuleCapabilityPolicyClient
 	// NotificationChannel is the client for interacting with the NotificationChannel builders.
 	NotificationChannel *NotificationChannelClient
 	// NotificationOutbox is the client for interacting with the NotificationOutbox builders.
@@ -194,6 +196,7 @@ func (tx *Tx) init() {
 	tx.ForkSyncRunItem = NewForkSyncRunItemClient(tx.config)
 	tx.ForkSyncState = NewForkSyncStateClient(tx.config)
 	tx.GitHubInstallation = NewGitHubInstallationClient(tx.config)
+	tx.ModuleCapabilityPolicy = NewModuleCapabilityPolicyClient(tx.config)
 	tx.NotificationChannel = NewNotificationChannelClient(tx.config)
 	tx.NotificationOutbox = NewNotificationOutboxClient(tx.config)
 	tx.RepoStatSnapshot = NewRepoStatSnapshotClient(tx.config)

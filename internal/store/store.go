@@ -59,6 +59,7 @@ type Store interface {
 	Settings() SettingsStore
 	Audits() AuditStore
 	Installations() InstallationStore
+	ModuleCapabilities() ModuleCapabilityStore
 	Repositories() RepositoryStore
 	ForkSyncStates() ForkSyncStateStore
 	ForkSyncRuns() ForkSyncRunStore
