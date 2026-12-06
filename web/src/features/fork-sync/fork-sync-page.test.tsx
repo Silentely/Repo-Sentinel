@@ -4,6 +4,9 @@ import { expect, it, vi } from "vitest";
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("../../lib/api/client", () => ({ apiRequest: request }));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ to, children, ...props }: { to: string; children: React.ReactNode }) => <a href={to} {...props}>{children}</a>,
+}));
 
 import { ForkSyncPage } from "./fork-sync-page";
 
@@ -64,4 +67,57 @@ it("refreshes the overview when polling finds a run already finished", async () 
   finished = true;
   await client.refetchQueries({ queryKey: ["fork-sync", "runs", 1], exact: true });
   await waitFor(() => expect(metric.nextElementSibling).toHaveTextContent("7"));
+});
+
+it("defaults to enabled repositories, opens policy drawer, and allows manual branch mapping input", async () => {
+  request.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path.endsWith("/settings")) return { enabled: false };
+    if (path.endsWith("/installations")) {
+      return { items: [{ installation_id: 99, account_login: "acme-org", account_type: "Organization", fork_sync_enabled: false }] };
+    }
+    if (path.includes("/repositories/42/mappings")) {
+      if (init?.method === "PUT") return { revision: "rev-2", mappings: [{ id: "m-1", source_branch: "release/v2", target_branch: "main", enabled: true }] };
+      return { revision: "rev-1", mappings: [] };
+    }
+    if (path.includes("/repositories")) {
+      return {
+        items: [{ github_repo_id: 42, installation_id: 1, full_name: "team/widget", default_branch: "main", parent_full_name: "upstream/widget", parent_default_branch: "main", authorized: true, status: "behind", strategy: "monitor" }],
+        total: 1,
+        page: 1,
+        page_size: 20,
+      };
+    }
+    return { items: [], total: 0, page: 1, page_size: 20 };
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><ForkSyncPage /></QueryClientProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Fork 仓库" }));
+
+  // Default filter requests status=enabled
+  await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("status=enabled"), expect.anything()));
+
+  // Open policy drawer
+  fireEvent.click(await screen.findByRole("button", { name: "策略" }));
+  const dialog = await screen.findByRole("dialog", { name: "仓库策略 · team/widget" });
+  expect(dialog).toBeInTheDocument();
+
+  // Switch to custom branch mapping and manually type branch names
+  fireEvent.change(await screen.findByLabelText("同步分支模式"), { target: { value: "custom" } });
+  fireEvent.click(screen.getByRole("button", { name: "添加映射" }));
+  fireEvent.change(screen.getByLabelText("上游源分支"), { target: { value: "release/v2" } });
+  fireEvent.change(screen.getByLabelText("Fork 目标分支"), { target: { value: "main" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存分支配置" }));
+
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      "/api/v1/fork-sync/repositories/42/mappings",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({
+          mappings: [{ source_branch: "release/v2", target_branch: "main", enabled: true }],
+          revision: "rev-1",
+        }),
+      }),
+    ),
+  );
 });
