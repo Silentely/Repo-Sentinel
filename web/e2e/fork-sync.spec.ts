@@ -84,8 +84,10 @@ test("按账户筛选并管理自定义分支映射", async ({ page }, testInfo)
   await expect(editor.getByText("同一目标分支只能启用一条映射。")).toBeVisible();
   await second.getByLabel("启用映射").uncheck();
   await editor.getByRole("button", { name: "保存分支配置" }).click();
+  await expect(editor).toHaveCount(0);
   await expect(row.getByText("release/next → upstream/next", { exact: true })).toBeVisible();
   await expect.poll(() => mappings.map(({ enabled }) => enabled)).toEqual([true, false]);
+  await row.getByRole("button", { name: "策略", exact: true }).click();
   await second.getByRole("button", { name: "删除映射" }).click();
   version++;
   await editor.getByRole("button", { name: "保存分支配置" }).click();

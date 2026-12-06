@@ -470,7 +470,7 @@ function PolicyDrawer({
             </div>
           </form>
 
-          {liveEditingRow && <BranchEditor row={liveEditingRow} />}
+          {liveEditingRow && <BranchEditor row={liveEditingRow} onSaved={onClose} />}
         </div>
       </div>
     </div>

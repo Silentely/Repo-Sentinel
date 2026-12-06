@@ -120,4 +120,5 @@ it("defaults to enabled repositories, opens policy drawer, and allows manual bra
       }),
     ),
   );
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "仓库策略 · team/widget" })).not.toBeInTheDocument());
 });

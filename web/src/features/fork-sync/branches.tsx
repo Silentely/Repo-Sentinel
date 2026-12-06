@@ -7,7 +7,7 @@ import { ApiError } from "../../lib/api/errors";
 import { forkQueryKey, getMappingHistory, getMappings, saveMappings, type BranchMapping, type BranchMappingDraft, type ForkRepository, type RunMode, type Strategy } from "./api";
 import { dateLabel, Failure, Pagination, PullLink, Status, strategies } from "./display";
 
-export function BranchEditor({ row }: { row: ForkRepository }) {
+export function BranchEditor({ row, onSaved }: { row: ForkRepository; onSaved?: () => void }) {
   const mappings = useQuery({
     queryKey: [...forkQueryKey, "mappings", row.github_repo_id],
     queryFn: ({ signal }) => getMappings(row.github_repo_id, signal),
@@ -29,6 +29,7 @@ export function BranchEditor({ row }: { row: ForkRepository }) {
             reload={() => void mappings.refetch()}
             row={row}
             initial={mappings.data.mappings ?? []}
+            onSaved={onSaved}
           />
         )}
       </QueryGate>
@@ -36,16 +37,17 @@ export function BranchEditor({ row }: { row: ForkRepository }) {
   );
 }
 
-function MappingForm({ row, initial, revision, refreshing, reload }: { row: ForkRepository; initial: BranchMapping[]; revision: string; refreshing: boolean; reload: () => void }) {
+function MappingForm({ row, initial, revision, refreshing, reload, onSaved }: { row: ForkRepository; initial: BranchMapping[]; revision: string; refreshing: boolean; reload: () => void; onSaved?: () => void }) {
   const client = useQueryClient();
   const [custom, setCustom] = useState(initial.length > 0);
   const [drafts, setDrafts] = useState(() => initial.map((mapping, index) => ({ key: index, mapping } as { key: number; mapping: BranchMappingDraft })));
   const [nextKey, setNextKey] = useState(initial.length);
   const save = useMutation({
     mutationFn: (mappings: BranchMappingDraft[]) => saveMappings(row.github_repo_id, mappings, revision),
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       client.setQueryData([...forkQueryKey, "mappings", row.github_repo_id], data);
-      return client.invalidateQueries({ queryKey: [...forkQueryKey, "repositories"] });
+      await client.invalidateQueries({ queryKey: [...forkQueryKey, "repositories"] });
+      onSaved?.();
     },
   });
   const conflict = save.error instanceof ApiError && save.error.errorCode === "fork_sync_mapping_conflict";
