@@ -241,6 +241,20 @@
   box-shadow: var(--shadow-sm);
 }
 
+.fork-metric-clickable {
+  cursor: pointer;
+}
+
+.fork-metric-clickable:hover {
+  border-color: var(--accent) !important;
+  background: var(--bg-panel-warm-light);
+}
+
+.fork-metric-clickable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .fork-metrics > div[data-rail]::before {
   content: "";
   position: absolute;

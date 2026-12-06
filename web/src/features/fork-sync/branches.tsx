@@ -168,7 +168,7 @@ function MappingForm({ row, initial, revision, refreshing, reload, onSaved }: { 
           className="primary-button"
           disabled={save.isPending || refreshing || conflict || (custom && (!mappings.length || duplicateTarget || duplicatePair || mappings.some((mapping) => !mapping.source_branch || !mapping.target_branch)))}
         >
-          保存分支配置
+          {save.isPending ? "正在保存…" : "保存分支配置"}
         </button>
       </div>
     </form>

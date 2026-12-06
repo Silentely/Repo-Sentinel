@@ -22,6 +22,7 @@ function runSummary(run: ForkRun) {
 export function ForkSyncPage() {
   const client = useQueryClient();
   const [view, setView] = useState<View>("overview");
+  const [repoStatusFilter, setRepoStatusFilter] = useState("enabled");
   const [selectedRun, setSelectedRun] = useState<string>();
   const [historyPage, setHistoryPage] = useState(1);
   const [confirmation, setConfirmation] = useState<{ ids?: number[]; mappingID?: string; cancelRun?: string }>();
@@ -129,8 +130,17 @@ export function ForkSyncPage() {
       {(launch.error || updateRun.error) && <Failure error={launch.error || updateRun.error} />}
 
       <div className="fork-surface">
-        {view === "overview" && <Overview settings={settings.data} showRun={showRun} />}
-        {view === "repositories" && <Repositories action={perform} busy={busy} showRun={showRun} />}
+        {view === "overview" && (
+          <Overview
+            settings={settings.data}
+            showRun={showRun}
+            onInspectStatus={(nextStatus) => {
+              setRepoStatusFilter(nextStatus);
+              setView("repositories");
+            }}
+          />
+        )}
+        {view === "repositories" && <Repositories action={perform} busy={busy} showRun={showRun} status={repoStatusFilter} setStatus={setRepoStatusFilter} />}
         {view === "history" && (
           <History
             page={historyPage} setPage={setHistoryPage} selected={selectedRun} select={setSelectedRun}
@@ -157,11 +167,16 @@ function isActiveRun(run: ForkRun) {
 }
 
 const metrics = [
-  ["total", "启用的 Fork"], ["current", "已与上游同步"], ["disabled", "已停用"],
-  ["behind", "落后"], ["diverged", "已分歧"], ["pending_pr", "待审核 PR"], ["failed", "失败"],
+  ["total", "启用的 Fork", "enabled"],
+  ["current", "已与上游同步", "already_current"],
+  ["disabled", "已停用", "user_disabled"],
+  ["behind", "落后", "behind"],
+  ["diverged", "已分歧", "diverged"],
+  ["pending_pr", "待审核 PR", "pending_pr"],
+  ["failed", "失败", "sync_failed"],
 ] as const;
 
-function Overview({ settings, showRun }: { settings?: ForkSettings; showRun: (id: string) => void }) {
+function Overview({ settings, showRun, onInspectStatus }: { settings?: ForkSettings; showRun: (id: string) => void; onInspectStatus: (status: string) => void }) {
   const overview = useQuery({
     queryKey: [...forkQueryKey, "overview"],
     queryFn: ({ signal }) => getOverview(signal),
@@ -187,7 +202,7 @@ function Overview({ settings, showRun }: { settings?: ForkSettings; showRun: (id
     <section className="fork-stack" aria-label="总览">
       <QueryGate query={overview} isEmpty={false} emptyState={null}>
         <dl className="fork-metrics">
-          {metrics.map(([status, label]) => {
+          {metrics.map(([status, label, targetFilter]) => {
             const count = overview.data?.[status];
             const numeric = typeof count === "number" ? count : 0;
             const rail = status === "total" ? "accent"
@@ -196,7 +211,20 @@ function Overview({ settings, showRun }: { settings?: ForkSettings; showRun: (id
               : status === "pending_pr" && numeric > 0 ? "info"
               : undefined;
             return (
-              <div key={status} data-rail={rail}>
+              <div
+                key={status}
+                data-rail={rail}
+                className="fork-metric-clickable"
+                role="button"
+                tabIndex={0}
+                onClick={() => onInspectStatus(targetFilter)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onInspectStatus(targetFilter);
+                  }
+                }}
+              >
                 <dt>{label}</dt>
                 <dd>{count ?? "—"}</dd>
               </div>
@@ -313,7 +341,15 @@ function History({ page, setPage, selected, select, busy, retry, cancel }: Histo
                       const seconds = elapsed(item.started_at, item.finished_at);
                       return (
                         <li key={item.id}>
-                          <div className="fork-detail-header"><div><strong>{item.repository}</strong><small className="fork-muted">上游 {item.parent_full_name || "—"}</small>
+                          <div className="fork-detail-header"><div>
+                            {/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(item.repository)
+                              ? <a className="fork-repo-link" href={`https://github.com/${item.repository}`} target="_blank" rel="noreferrer">{item.repository}</a>
+                              : <strong>{item.repository}</strong>}
+                            <small className="fork-muted">
+                              上游 {item.parent_full_name && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(item.parent_full_name)
+                                ? <a className="fork-upstream-link" href={`https://github.com/${item.parent_full_name}`} target="_blank" rel="noreferrer">{item.parent_full_name}</a>
+                                : (item.parent_full_name || "—")}
+                            </small>
                             {item.source_branch && item.target_branch && <small className="fork-mono">{item.source_branch} → {item.target_branch}</small>}
                           </div>
                             <Status value={item.status} />

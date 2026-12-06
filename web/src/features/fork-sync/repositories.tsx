@@ -27,18 +27,62 @@ const filters = [
 
 type EditingState = { ids: number[]; strategy: Strategy; period?: number; row?: ForkRepository };
 
-export function Repositories({ action, busy, showRun }: { action: (mode: RunMode, ids: number[], mappingID?: string) => void; busy: boolean; showRun: (id: string) => void }) {
+const VIEW_STORAGE_KEY = "reposentinel-fork-view";
+
+function loadViewMode(): "list" | "cards" {
+  try {
+    return localStorage.getItem(VIEW_STORAGE_KEY) === "cards" ? "cards" : "list";
+  } catch {
+    return "list";
+  }
+}
+
+export function Repositories({
+  action,
+  busy,
+  showRun,
+  status: controlledStatus,
+  setStatus: setControlledStatus,
+}: {
+  action: (mode: RunMode, ids: number[], mappingID?: string) => void;
+  busy: boolean;
+  showRun: (id: string) => void;
+  status?: string;
+  setStatus?: (next: string) => void;
+}) {
   const client = useQueryClient();
   const [search, setSearch] = useState("");
   const query = useDeferredValue(search);
-  const [status, setStatus] = useState("enabled");
+  const [localStatus, setLocalStatus] = useState("enabled");
+  const status = controlledStatus ?? localStatus;
+  const setStatus = setControlledStatus ?? setLocalStatus;
   const [sort, setSort] = useState("name");
   const [account, setAccount] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<number[]>([]);
-  const [viewMode, setViewMode] = useState<"list" | "cards">("list");
+  const [viewMode, setViewModeState] = useState<"list" | "cards">(loadViewMode);
   const [expanded, setExpanded] = useState<Record<number, boolean>>({});
   const [editing, setEditing] = useState<EditingState>();
+
+  function setViewMode(next: "list" | "cards") {
+    setViewModeState(next);
+    try {
+      localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors in restricted environments
+    }
+  }
+
+  const hasActiveFilters = Boolean(search || account || status !== "enabled" || sort !== "name");
+
+  function resetFilters() {
+    setSearch("");
+    setAccount("");
+    setStatus("enabled");
+    setSort("name");
+    setSelected([]);
+    setPage(1);
+  }
   const installations = useQuery({ queryKey: [...forkQueryKey, "installations"], queryFn: ({ signal }) => getForkInstallations(signal) });
   const repos = useQuery({
     queryKey: [...forkQueryKey, "repositories", page, query, status, sort],
@@ -133,6 +177,9 @@ export function Repositories({ action, busy, showRun }: { action: (mode: RunMode
           <option value="behind">按落后提交数</option>
           <option value="last_checked_at">按最近检查</option>
         </select>
+        {hasActiveFilters && (
+          <button type="button" className="quiet-button fork-mini-btn" onClick={resetFilters}>重置筛选</button>
+        )}
         <div className="fork-view-switch" role="group" aria-label="视图切换">
           <button type="button" aria-pressed={viewMode === "list"} onClick={() => setViewMode("list")}><List size={14} aria-hidden="true" /> 列表</button>
           <button type="button" aria-pressed={viewMode === "cards"} onClick={() => setViewMode("cards")}><LayoutGrid size={14} aria-hidden="true" /> 卡片</button>
@@ -470,7 +517,7 @@ function PolicyDrawer({
             {error ? <Failure error={error} /> : null}
             <div className="fork-toolbar fork-drawer-actions">
               <button type="button" className="quiet-button" disabled={pending} onClick={onClose}>取消编辑</button>
-              <button type="submit" className="primary-button" disabled={pending}>保存策略</button>
+              <button type="submit" className="primary-button" disabled={pending}>{pending ? "正在保存…" : "保存策略"}</button>
             </div>
           </form>
 
