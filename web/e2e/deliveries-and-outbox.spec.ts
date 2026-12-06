@@ -75,8 +75,8 @@ test.describe("投递记录 (Outbox) 与 Webhook 检查回放", () => {
     await channelSelect.selectOption("telegram");
     await expect(page).toHaveURL(/channel=telegram/);
 
-    // 4. 验证投递失败记录渲染
-    const itemCard = page.locator("ul.event-list li").first();
+    // 4. 验证投递失败记录渲染（新 UI 使用公共 DataTable 表格呈现）
+    const itemCard = page.locator("table tbody tr").first();
     await expect(itemCard).toBeVisible();
     await expect(itemCard).toContainText("生产环境登录异常告警");
     await expect(itemCard).toContainText("投递失败");

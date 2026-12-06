@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 export interface SegmentedActionItem {
   key: string;
   label: string;
+  ariaLabel?: string;
   icon?: ReactNode;
   accent?: boolean;
   disabled?: boolean;
@@ -25,6 +26,7 @@ export function SegmentedActions({ items, className }: SegmentedActionsProps) {
           type="button"
           className={item.accent ? "rs-seg-btn rs-seg-btn--accent" : "rs-seg-btn"}
           title={item.title}
+          aria-label={item.ariaLabel}
           disabled={item.disabled}
           onClick={item.onClick}
         >

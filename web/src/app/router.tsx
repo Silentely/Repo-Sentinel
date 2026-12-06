@@ -24,8 +24,8 @@ const LoginPage = lazy(() => import("../features/auth/login-page").then((m) => (
 const SetupPage = lazy(() => import("../features/auth/setup-page").then((m) => ({ default: m.SetupPage })));
 const ForkSyncPage = lazyRouteComponent(() => import("../features/fork-sync/fork-sync-page"), "ForkSyncPage");
 const DashboardPage = lazyRouteComponent(() => import("../features/monitor/dashboard-page"), "DashboardPage");
-const NotifyPage = lazyRouteComponent(() => import("../features/monitor/notify-page"), "NotifyPage");
-const OutboxPage = lazyRouteComponent(() => import("../features/monitor/outbox-page"), "OutboxPage");
+const NotifyPage = lazyRouteComponent(() => import("../features/notifications/notifications-page"), "NotificationsPage");
+const OutboxPage = lazyRouteComponent(() => import("../features/notifications/outbox-page"), "OutboxPage");
 const IssuesPage = lazyRouteComponent(() => import("../features/monitor/list-pages"), "IssuesPage");
 const PullRequestsPage = lazyRouteComponent(() => import("../features/monitor/list-pages"), "PullRequestsPage");
 const ReposPage = lazyRouteComponent(() => import("../features/monitor/list-pages"), "ReposPage");
