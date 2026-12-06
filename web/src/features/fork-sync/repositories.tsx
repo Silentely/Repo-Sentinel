@@ -189,10 +189,12 @@ export function Repositories({ action, busy, showRun }: { action: (mode: RunMode
                       <input type="checkbox" aria-label={`选择 ${row.full_name}`} checked={selected.includes(row.github_repo_id)} onChange={() => toggle(row.github_repo_id)} />
                       <div>
                         <div className="fork-repo-name">
-                          <strong>{row.full_name}</strong>
+                          <RepoLink fullName={row.full_name} />
                           {row.visibility && <span className="fork-vis-badge">{row.visibility === "private" ? "私有" : row.visibility === "public" ? "公开" : row.visibility}</span>}
                         </div>
-                        <small className="fork-mono fork-muted">上游 {row.parent_full_name || "—"}{row.parent_default_branch ? ` · ${row.parent_default_branch}` : ""}</small>
+                        <small className="fork-mono fork-muted">
+                          上游 {row.parent_full_name ? <RepoLink fullName={row.parent_full_name} subtle /> : "—"}{row.parent_default_branch ? ` · ${row.parent_default_branch}` : ""}
+                        </small>
                       </div>
                     </div>
                     <button
@@ -278,10 +280,12 @@ export function Repositories({ action, busy, showRun }: { action: (mode: RunMode
                       </td>
                       <th scope="row" className="fork-cell-repo">
                         <div className="fork-repo-name">
-                          <strong>{row.full_name}</strong>
+                          <RepoLink fullName={row.full_name} />
                           {row.visibility && <span className="fork-vis-badge">{row.visibility === "private" ? "私有" : row.visibility === "public" ? "公开" : row.visibility}</span>}
                         </div>
-                        <small className="fork-mono">上游 {row.parent_full_name || "—"}{row.parent_default_branch ? ` · ${row.parent_default_branch}` : ""}</small>
+                        <small className="fork-mono">
+                          上游 {row.parent_full_name ? <RepoLink fullName={row.parent_full_name} subtle /> : "—"}{row.parent_default_branch ? ` · ${row.parent_default_branch}` : ""}
+                        </small>
                         {row.authorized && (
                           <small className="fork-perm-line">
                             Contents {permissionLevel(row.contents_read, row.contents_write)} · PR {permissionLevel(row.pull_requests_read, row.pull_requests_write)} · Workflows {permissionLevel(row.workflows_read, row.workflows_write)}
@@ -474,6 +478,22 @@ function PolicyDrawer({
         </div>
       </div>
     </div>
+  );
+}
+
+function RepoLink({ fullName, subtle = false }: { fullName: string; subtle?: boolean }) {
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(fullName)) {
+    return subtle ? <span>{fullName}</span> : <strong>{fullName}</strong>;
+  }
+  return (
+    <a
+      className={subtle ? "fork-upstream-link" : "fork-repo-link"}
+      href={`https://github.com/${fullName}`}
+      target="_blank"
+      rel="noreferrer"
+    >
+      {fullName}
+    </a>
   );
 }
 

@@ -621,6 +621,30 @@
   flex-wrap: wrap;
 }
 
+.fork-repo-link {
+  color: var(--info);
+  font-weight: 650;
+  text-decoration: none;
+  transition: color 140ms ease, text-decoration-color 140ms ease;
+}
+
+.fork-repo-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fork-upstream-link {
+  color: var(--info);
+  text-decoration: none;
+  opacity: .88;
+}
+
+.fork-upstream-link:hover {
+  opacity: 1;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .fork-vis-badge {
   display: inline-flex;
   align-items: center;
