@@ -147,4 +147,55 @@ test.describe("设置与安全防护", () => {
     await cleanupSection.getByRole("button", { name: "确认关闭" }).click({ force: true });
     await expect(cleanupSection.getByText("未开启")).toBeVisible();
   });
+
+  test("系统设置分组导航、分块保存反馈、亮暗主题与桌面/移动端零横向溢出", async ({ page }) => {
+    await ensureAuthenticated(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/settings");
+    await page.waitForLoadState("networkidle");
+
+    await expect(page.getByRole("heading", { name: "系统设置" })).toBeVisible();
+    const nav = page.getByRole("navigation", { name: "系统设置分组导航" });
+    await expect(nav).toBeVisible();
+    await expect(nav.getByRole("link", { name: "站点与运行偏好" })).toHaveAttribute("href", "#settings-general");
+    await expect(nav.getByRole("link", { name: "数据保留与清理" })).toHaveAttribute("href", "#settings-retention");
+    await expect(nav.getByRole("link", { name: "全局功能开关" })).toHaveAttribute("href", "#settings-features");
+    await expect(nav.getByRole("link", { name: "账号与安全" })).toHaveAttribute("href", "#settings-security");
+    await expect(nav.getByRole("link", { name: "模块专属配置" })).toHaveAttribute("href", "#settings-modules");
+
+    // 验证分块保存反馈（系统偏好 + 数据保留）
+    await page.getByRole("button", { name: "保存偏好" }).click();
+    await expect(page.getByText("系统偏好已保存。")).toBeVisible();
+    await page.getByRole("button", { name: "保存保留策略" }).click();
+    await expect(page.getByText("数据保留策略已保存。")).toBeVisible();
+
+    // 验证已迁移模块兼容跳转入口
+    const modulesSection = page.locator("#settings-modules");
+    await expect(modulesSection.getByRole("link", { name: /前往仓库管理/ })).toHaveAttribute("href", "/repos");
+    await expect(modulesSection.getByRole("link", { name: /前往 GitHub 配置/ })).toHaveAttribute("href", "/github");
+    await expect(modulesSection.getByRole("link", { name: /前往 AI 审查与配置/ })).toHaveAttribute("href", "/ai");
+    await expect(modulesSection.getByRole("link", { name: /前往通知管理/ })).toHaveAttribute("href", "/notifications");
+    await expect(modulesSection.getByRole("link", { name: /前往 Fork 同步/ })).toHaveAttribute("href", "/fork-sync");
+
+    // 验证桌面 1440x900 与移动 390x844 在亮暗主题下均无横向溢出
+    for (const theme of ["light", "dark"] as const) {
+      await page.evaluate((mode) => localStorage.setItem("reposentinel-theme", mode), theme);
+      await page.reload();
+      await page.waitForLoadState("networkidle");
+      await expect
+        .poll(() => page.locator("html").evaluate((el) => el.classList.contains("dark")))
+        .toBe(theme === "dark");
+
+      for (const viewport of [
+        { width: 1440, height: 900 },
+        { width: 390, height: 844 },
+      ]) {
+        await page.setViewportSize(viewport);
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        );
+        expect(overflow, `${theme} ${viewport.width}x${viewport.height} 不应横向溢出`).toBe(false);
+      }
+    }
+  });
 });

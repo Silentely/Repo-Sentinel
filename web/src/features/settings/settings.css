@@ -1,0 +1,174 @@
+/* 系统设置模块局部样式：复用 design-system.css 中的语义变量与 rs-settings-section 体系。 */
+
+.rs-settings-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--rs-border, var(--line));
+  border-radius: var(--rs-radius-card, 10px);
+  background: var(--rs-surface, var(--surface));
+}
+
+.rs-settings-nav__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: var(--rs-radius-control, 6px);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--rs-ink-muted, var(--ink-muted));
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.rs-settings-nav__link:hover,
+.rs-settings-nav__link:focus-visible {
+  color: var(--rs-ink, var(--ink));
+  background: var(--rs-surface-muted, var(--surface-alt));
+  border-color: var(--rs-border, var(--line));
+}
+
+.rs-settings-anchor {
+  scroll-margin-top: 1.25rem;
+}
+
+.rs-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.85rem 1rem;
+  align-items: end;
+}
+
+.rs-settings-grid--narrow {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 280px));
+}
+
+.rs-settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.rs-settings-field > span {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--rs-ink, var(--ink));
+}
+
+.rs-settings-field input,
+.rs-settings-field select {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.rs-settings-switch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.6rem 1rem;
+}
+
+.rs-settings-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.9rem;
+  color: var(--rs-ink, var(--ink));
+  cursor: pointer;
+}
+
+.rs-settings-subfields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem 1.25rem;
+  padding-left: 1.5rem;
+}
+
+.rs-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding-top: 0.25rem;
+}
+
+.rs-settings-security-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.rs-settings-security-card {
+  margin: 0;
+  min-width: 0;
+}
+
+.rs-settings-module-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.75rem;
+}
+
+.rs-settings-module-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--rs-border, var(--line));
+  border-radius: var(--rs-radius-card, 10px);
+  background: var(--rs-surface-muted, var(--surface-alt));
+  min-width: 0;
+}
+
+.rs-settings-module-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.rs-settings-module-card__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--rs-ink, var(--ink));
+  margin: 0;
+}
+
+.rs-settings-module-card__desc {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--rs-ink-muted, var(--ink-muted));
+}
+
+.rs-settings-module-card__link {
+  align-self: flex-start;
+}
+
+@media (max-width: 640px) {
+  .rs-settings-grid,
+  .rs-settings-grid--narrow,
+  .rs-settings-switch-grid,
+  .rs-settings-security-grid,
+  .rs-settings-module-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rs-settings-subfields {
+    padding-left: 0.75rem;
+  }
+
+  .two-factor-verify-row input {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+}
