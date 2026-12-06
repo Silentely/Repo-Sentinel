@@ -27,6 +27,8 @@ export interface Repository {
   id: string;
   type: string;
   sync_status: string;
+  github_repo_id?: number;
+  installation_id?: string;
   full_name: string;
   owner: string;
   name: string;
