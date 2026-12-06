@@ -173,49 +173,103 @@ function MappingForm({ row, initial, revision, refreshing, reload }: { row: Fork
   );
 }
 
-export function BranchSummary({ row, busy, blocked, action, showRun }: {
-  row: ForkRepository; busy: boolean; blocked: boolean; action: (mode: RunMode, ids: number[], mappingID?: string) => void; showRun: (id: string) => void;
+export function BranchSummary({ row, expanded, onToggle }: {
+  row: ForkRepository;
+  expanded: boolean;
+  onToggle: (mappingID?: string) => void;
 }) {
-  const [history, setHistory] = useState<string>();
-  const id = row.github_repo_id;
   return (
     <div className="fork-branch-summary">
-      {row.mappings?.length ? row.mappings.map((mapping) => (
-        <details key={mapping.id} className="fork-branch-details">
-          <summary className="fork-mono">{mapping.source_branch} → {mapping.target_branch}</summary>
-          <div className="fork-branch-meta">
-            <Status value={mapping.enabled ? mapping.last_result?.status ?? "unchecked" : "user_disabled"} />
-            <small>{strategies[mapping.strategy ?? row.strategy]}{mapping.strategy ? " · 策略覆盖" : ""}</small>
-            {mapping.last_result && <small className="fork-mono">↑ {mapping.last_result.ahead ?? 0} · ↓ {mapping.last_result.behind ?? 0}</small>}
-            <small>最近同步 {dateLabel(mapping.last_synced_at)}</small>
-            {mapping.open_pr && <>
-              {mapping.last_result?.status !== "pending_pr" && <Status value="pending_pr" />}
-              <PullLink url={mapping.open_pr.url} number={mapping.open_pr.number} />
-            </>}
-            {mapping.last_result?.error_code && <small className="fork-error-text">{mapping.last_result.error_message || mapping.last_result.error_code}</small>}
-          </div>
-          <div className="fork-branch-actions">
-            <button type="button" className="quiet-button fork-mini-btn" disabled={busy || blocked || !mapping.enabled} onClick={() => action("check", [id], mapping.id)}>检查映射</button>
-            <button type="button" className="quiet-button fork-mini-btn" disabled={busy || blocked || !mapping.enabled} onClick={() => action("dry_run", [id], mapping.id)}>预演映射</button>
-            <button type="button" className="quiet-button fork-mini-btn" disabled={busy || blocked || !mapping.enabled} onClick={() => action("sync", [id], mapping.id)}>同步映射</button>
-            <button type="button" className="quiet-button fork-mini-btn" aria-expanded={history === mapping.id} onClick={() => setHistory(history === mapping.id ? undefined : mapping.id)}>映射历史</button>
-          </div>
-          {history === mapping.id && <MappingHistory id={id} mappingID={mapping.id} showRun={showRun} />}
-        </details>
-      )) : (
+      {row.mappings?.length ? (
+        <div className="fork-branch-triggers">
+          {row.mappings.map((mapping) => (
+            <button
+              key={mapping.id}
+              type="button"
+              className="fork-branch-trigger fork-mono"
+              aria-expanded={expanded}
+              onClick={() => onToggle(mapping.id)}
+            >
+              <span className="fork-branch-caret" data-open={expanded ? "true" : undefined} aria-hidden="true">▸</span>
+              <span>{mapping.source_branch} → {mapping.target_branch}</span>
+              {mapping.last_result?.status && (
+                <span className="fork-branch-dot" data-tone={mapping.last_result.status === "failed" ? "danger" : mapping.last_result.status === "synced" ? "success" : "info"} aria-hidden="true" />
+              )}
+            </button>
+          ))}
+        </div>
+      ) : (
         <div className="fork-default-branch-row">
           <small className="fork-mono">默认 · {row.parent_default_branch || "—"} → {row.default_branch || "—"}</small>
           <button
             type="button"
             className="quiet-button fork-mini-btn"
-            aria-expanded={history === "default"}
-            onClick={() => setHistory(history ? undefined : "default")}
+            aria-expanded={expanded}
+            onClick={() => onToggle("default")}
           >
-            <History size={13} aria-hidden="true" /> 默认分支历史
+            <History size={12} aria-hidden="true" /> 默认分支历史
           </button>
-          {history === "default" && <MappingHistory id={id} mappingID="default" showRun={showRun} />}
         </div>
       )}
+    </div>
+  );
+}
+
+export function ExpandedBranchPanel({ row, busy, blocked, action, showRun, initialHistory }: {
+  row: ForkRepository;
+  busy: boolean;
+  blocked: boolean;
+  action: (mode: RunMode, ids: number[], mappingID?: string) => void;
+  showRun: (id: string) => void;
+  initialHistory?: string;
+}) {
+  const [history, setHistory] = useState<string | undefined>(initialHistory);
+  const id = row.github_repo_id;
+
+  if (!row.mappings?.length) {
+    return (
+      <div className="fork-expand-panel" aria-label={`${row.full_name} 默认分支历史`}>
+        <div className="fork-expand-panel__head">
+          <span className="fork-mono">默认分支历史 · {row.parent_default_branch || "—"} → {row.default_branch || "—"}</span>
+        </div>
+        <MappingHistory id={id} mappingID="default" showRun={showRun} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="fork-expand-panel" aria-label={`${row.full_name} 分支映射详情`}>
+      {row.mappings.map((mapping) => (
+        <div key={mapping.id} className="fork-expand-item">
+          <div className="fork-expand-item__main">
+            <span className="fork-mono fork-expand-item__name">{mapping.source_branch} → {mapping.target_branch}</span>
+            <Status value={mapping.enabled ? mapping.last_result?.status ?? "unchecked" : "user_disabled"} />
+            <small className="fork-muted">{strategies[mapping.strategy ?? row.strategy]}{mapping.strategy ? " · 策略覆盖" : ""}</small>
+            {mapping.last_result && <small className="fork-mono fork-muted">↑ {mapping.last_result.ahead ?? 0} · ↓ {mapping.last_result.behind ?? 0}</small>}
+            <small className="fork-muted">最近同步 {dateLabel(mapping.last_synced_at)}</small>
+            {mapping.open_pr && (
+              <>
+                {mapping.last_result?.status !== "pending_pr" && <Status value="pending_pr" />}
+                <PullLink url={mapping.open_pr.url} number={mapping.open_pr.number} />
+              </>
+            )}
+            {mapping.last_result?.error_code && (
+              <small className="fork-error-inline">{mapping.last_result.error_message || mapping.last_result.error_code}</small>
+            )}
+          </div>
+          <div className="fork-expand-item__actions">
+            <button type="button" className="secondary-button fork-mini-btn" disabled={busy || blocked || !mapping.enabled} onClick={() => action("check", [id], mapping.id)}>检查映射</button>
+            <button type="button" className="secondary-button fork-mini-btn" disabled={busy || blocked || !mapping.enabled} onClick={() => action("dry_run", [id], mapping.id)}>预演映射</button>
+            <button type="button" className="secondary-button fork-mini-btn" disabled={busy || blocked || !mapping.enabled} onClick={() => action("sync", [id], mapping.id)}>同步映射</button>
+            <button type="button" className="quiet-button fork-mini-btn" aria-expanded={history === mapping.id} onClick={() => setHistory(history === mapping.id ? undefined : mapping.id)}>映射历史</button>
+          </div>
+          {history === mapping.id && (
+            <div className="fork-expand-item__history">
+              <MappingHistory id={id} mappingID={mapping.id} showRun={showRun} />
+            </div>
+          )}
+        </div>
+      ))}
     </div>
   );
 }
@@ -229,14 +283,14 @@ function MappingHistory({ id, mappingID, showRun }: { id: number; mappingID: str
   const rows = history.data?.items ?? [];
   return (
     <div className="fork-history-popover">
-      <QueryGate query={history} isEmpty={!rows.length} emptyState={<small>暂无运行记录</small>}>
+      <QueryGate query={history} isEmpty={!rows.length} emptyState={<small className="fork-muted">暂无运行记录</small>}>
         <ol className="fork-attempts">
           {rows.map((item) => (
             <li key={item.id}>
               <Status value={item.status} />
               <small className="fork-mono">{dateLabel(item.finished_at || item.started_at)}</small>
               <PullLink url={item.pr_url} number={item.pr_number} />
-              {(item.error_message || item.error_code) && <small className="fork-error-text">{item.error_message || item.error_code}</small>}
+              {(item.error_message || item.error_code) && <small className="fork-error-inline">{item.error_message || item.error_code}</small>}
               {item.run_id && <button type="button" className="quiet-button fork-mini-btn" onClick={() => showRun(item.run_id!)}>查看运行</button>}
             </li>
           ))}

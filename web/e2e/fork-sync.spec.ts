@@ -102,14 +102,15 @@ test("按账户筛选并管理自定义分支映射", async ({ page }, testInfo)
     await openRepositories();
     await expect.poll(() => page.locator("html").evaluate((el) => el.classList.contains("dark"))).toBe(theme === "dark");
     await row.getByText("release/next → upstream/next", { exact: true }).click();
-    await expect(row.getByText("目标分支不存在")).toBeVisible();
-    await expect(row.getByRole("link", { name: "PR #7" })).toBeVisible();
-    await row.getByRole("button", { name: "映射历史" }).click();
-    await expect(row.getByText("已同步", { exact: true })).toBeVisible();
+    const panel = page.getByLabel("team/widget 分支映射详情");
+    await expect(panel.getByText("目标分支不存在")).toBeVisible();
+    await expect(panel.getByRole("link", { name: "PR #7" })).toBeVisible();
+    await panel.getByRole("button", { name: "映射历史" }).click();
+    await expect(panel.getByText("已同步", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`branch-mapping-${theme}.png`), fullPage: true });
   }
-  await row.getByRole("button", { name: "预演映射" }).click();
+  await page.getByLabel("team/widget 分支映射详情").getByRole("button", { name: "预演映射" }).click();
   await expect.poll(() => submittedRun).toEqual({ mode: "dry_run", repository_ids: [42], mapping_id: "mapping-0" });
   await expect(page.getByText("运行详情")).toBeVisible();
   await openRepositories();
@@ -162,7 +163,7 @@ test("停用和恢复 Fork 后更新仓库状态", async ({ page }) => {
   await expect(editor).toHaveCount(0);
   await row.getByRole("button", { name: "停用", exact: true }).click();
   await row.getByRole("button", { name: "默认分支历史" }).click();
-  await expect(row.getByText("已同步", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("example/widget 默认分支历史").getByText("已同步", { exact: true })).toBeVisible();
   await expect(row.getByText("已停用", { exact: true }).first()).toBeVisible();
   await expect(row.getByRole("button", { name: "恢复", exact: true })).toBeVisible();
   await row.getByRole("button", { name: "恢复", exact: true }).click();

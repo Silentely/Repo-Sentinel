@@ -1,13 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info, PauseCircle, Play, PlayCircle, RefreshCw, ScanSearch, SlidersHorizontal, X } from "lucide-react";
-import { useDeferredValue, useState, type FormEvent } from "react";
+import { Fragment, useDeferredValue, useState, type FormEvent } from "react";
 
 import { EmptyState } from "../../components/empty-state";
 import { QueryGate } from "../../components/query-gate";
 import { useModalLayer } from "../../lib/use-modal-layer";
 import { forkQueryKey, getAccountRepositories, getForkInstallations, getRepositories, restoreRepositories, savePolicy, setRepositoriesDisabled, type ForkRepository, type RunMode, type Strategy } from "./api";
-import { BranchEditor, BranchSummary } from "./branches";
+import { BranchEditor, BranchSummary, ExpandedBranchPanel } from "./branches";
 import { dateLabel, Failure, Pagination, PullLink, Status, strategies } from "./display";
 
 const filters = [
@@ -36,6 +36,7 @@ export function Repositories({ action, busy, showRun }: { action: (mode: RunMode
   const [account, setAccount] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<number[]>([]);
+  const [expanded, setExpanded] = useState<Record<number, boolean>>({});
   const [editing, setEditing] = useState<EditingState>();
   const installations = useQuery({ queryKey: [...forkQueryKey, "installations"], queryFn: ({ signal }) => getForkInstallations(signal) });
   const repos = useQuery({
@@ -186,90 +187,112 @@ export function Repositories({ action, busy, showRun }: { action: (mode: RunMode
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <tr key={row.github_repo_id} data-disabled={row.user_disabled ? "true" : undefined}>
-                  <td className="fork-cell-select">
-                    <input type="checkbox" aria-label={`选择 ${row.full_name}`} checked={selected.includes(row.github_repo_id)} onChange={() => toggle(row.github_repo_id)} />
-                  </td>
-                  <th scope="row" className="fork-cell-repo">
-                    <div className="fork-repo-name">
-                      <strong>{row.full_name}</strong>
-                      {row.visibility && <span className="fork-vis-badge">{row.visibility === "private" ? "私有" : row.visibility === "public" ? "公开" : row.visibility}</span>}
-                    </div>
-                    <small className="fork-mono">上游 {row.parent_full_name || "—"}{row.parent_default_branch ? ` · ${row.parent_default_branch}` : ""}</small>
-                    {row.authorized && (
-                      <small className="fork-perm-line">
-                        Contents {permissionLevel(row.contents_read, row.contents_write)} · PR {permissionLevel(row.pull_requests_read, row.pull_requests_write)} · Workflows {permissionLevel(row.workflows_read, row.workflows_write)}
-                      </small>
-                    )}
-                  </th>
-                  <td data-label="所属账户">
-                    <span>{owners.get(row.installation_id)?.account_login ?? row.full_name.split("/")[0]}</span>
-                    {owners.has(row.installation_id) && <small>{owners.get(row.installation_id)?.account_type === "Organization" ? "组织" : "个人"}</small>}
-                  </td>
-                  <td className="fork-mono fork-cell-diff" data-label="提交差异">
-                    <div className="fork-diff-badges">
-                      <span className="fork-diff-pill" data-ahead={row.ahead > 0 ? "true" : undefined} title="领先上游">↑ {row.ahead ?? 0}</span>
-                      <span className="fork-diff-pill" data-behind={row.behind > 0 ? "true" : undefined} title="落后上游">↓ {row.behind ?? 0}</span>
-                    </div>
-                  </td>
-                  <td data-label="策略 / 状态" className="fork-cell-status">
-                    <div className="fork-status-line">
-                      <Status value={row.status} />
-                      {row.has_pending_pr && row.status !== "pending_pr" && <Status value="pending_pr" />}
-                      <span className="fork-strategy-tag">{strategies[row.strategy] || "—"}</span>
-                      <PullLink url={row.pr_url} />
-                    </div>
-                    <PermissionNote row={row} />
-                    <BranchSummary row={row} busy={busy} blocked={!canOperate(row)} action={action} showRun={showRun} />
-                  </td>
-                  <td className="fork-mono fork-cell-time" data-label="最近检查 / 同步">
-                    <span>{dateLabel(row.last_checked_at)}</span>
-                    <small>{dateLabel(row.last_synced_at)}</small>
-                  </td>
-                  <td className="fork-cell-actions">
-                    <div className="fork-row-actions">
-                      {row.user_disabled ? (
-                        <button
-                          type="button"
-                          className="secondary-button fork-action-btn"
-                          disabled={toggleDisabled.isPending}
-                          onClick={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: false })}
-                        >
-                          <PlayCircle size={14} aria-hidden="true" /> 恢复
-                        </button>
-                      ) : (
-                        <>
-                          <div className="fork-action-group fork-segmented-group">
-                            <button type="button" className="fork-seg-btn" disabled={busy || !canOperate(row)} onClick={() => action("check", [row.github_repo_id])}>
-                              <ScanSearch size={13} aria-hidden="true" /> 检查
-                            </button>
-                            <button type="button" className="fork-seg-btn" disabled={busy || !canOperate(row)} onClick={() => action("dry_run", [row.github_repo_id])}>
-                              <Play size={13} aria-hidden="true" /> 预演
-                            </button>
-                            <button type="button" className="fork-seg-btn fork-seg-btn--sync" disabled={busy || !canOperate(row) || row.strategy === "disabled"} onClick={() => action("sync", [row.github_repo_id])}>
-                              <RefreshCw size={13} aria-hidden="true" /> 同步
-                            </button>
-                          </div>
-                          <div className="fork-action-group fork-action-group--secondary">
-                            <button type="button" className="quiet-button fork-action-btn fork-action-btn--policy" disabled={!canOperate(row)} onClick={() => edit([row.github_repo_id], row.strategy, row.period_minutes, row)}>
-                              <SlidersHorizontal size={13} aria-hidden="true" /> 策略
-                            </button>
+              {rows.map((row) => {
+                const isExpanded = Boolean(expanded[row.github_repo_id]);
+                return (
+                  <Fragment key={row.github_repo_id}>
+                    <tr data-disabled={row.user_disabled ? "true" : undefined} data-expanded={isExpanded ? "true" : undefined}>
+                      <td className="fork-cell-select">
+                        <input type="checkbox" aria-label={`选择 ${row.full_name}`} checked={selected.includes(row.github_repo_id)} onChange={() => toggle(row.github_repo_id)} />
+                      </td>
+                      <th scope="row" className="fork-cell-repo">
+                        <div className="fork-repo-name">
+                          <strong>{row.full_name}</strong>
+                          {row.visibility && <span className="fork-vis-badge">{row.visibility === "private" ? "私有" : row.visibility === "public" ? "公开" : row.visibility}</span>}
+                        </div>
+                        <small className="fork-mono">上游 {row.parent_full_name || "—"}{row.parent_default_branch ? ` · ${row.parent_default_branch}` : ""}</small>
+                        {row.authorized && (
+                          <small className="fork-perm-line">
+                            Contents {permissionLevel(row.contents_read, row.contents_write)} · PR {permissionLevel(row.pull_requests_read, row.pull_requests_write)} · Workflows {permissionLevel(row.workflows_read, row.workflows_write)}
+                          </small>
+                        )}
+                      </th>
+                      <td data-label="所属账户">
+                        <span>{owners.get(row.installation_id)?.account_login ?? row.full_name.split("/")[0]}</span>
+                        {owners.has(row.installation_id) && <small>{owners.get(row.installation_id)?.account_type === "Organization" ? "组织" : "个人"}</small>}
+                      </td>
+                      <td className="fork-mono fork-cell-diff" data-label="提交差异">
+                        <div className="fork-diff-badges">
+                          <span className="fork-diff-pill" data-ahead={row.ahead > 0 ? "true" : undefined} title="领先上游">↑ {row.ahead ?? 0}</span>
+                          <span className="fork-diff-pill" data-behind={row.behind > 0 ? "true" : undefined} title="落后上游">↓ {row.behind ?? 0}</span>
+                        </div>
+                      </td>
+                      <td data-label="策略 / 状态" className="fork-cell-status">
+                        <div className="fork-status-line">
+                          <Status value={row.status} />
+                          {row.has_pending_pr && row.status !== "pending_pr" && <Status value="pending_pr" />}
+                          <span className="fork-strategy-tag">{strategies[row.strategy] || "—"}</span>
+                          <PullLink url={row.pr_url} />
+                        </div>
+                        <PermissionNote row={row} />
+                        <BranchSummary
+                          row={row}
+                          expanded={isExpanded}
+                          onToggle={() => setExpanded((current) => ({ ...current, [row.github_repo_id]: !current[row.github_repo_id] }))}
+                        />
+                      </td>
+                      <td className="fork-mono fork-cell-time" data-label="最近检查 / 同步">
+                        <span>{dateLabel(row.last_checked_at)}</span>
+                        <small>{dateLabel(row.last_synced_at)}</small>
+                      </td>
+                      <td className="fork-cell-actions">
+                        <div className="fork-row-actions">
+                          {row.user_disabled ? (
                             <button
                               type="button"
-                              className="quiet-button fork-action-btn fork-icon-btn--danger"
+                              className="secondary-button fork-action-btn"
                               disabled={toggleDisabled.isPending}
-                              onClick={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: true })}
+                              onClick={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: false })}
                             >
-                              <PauseCircle size={13} aria-hidden="true" /> 停用
+                              <PlayCircle size={14} aria-hidden="true" /> 恢复
                             </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                          ) : (
+                            <>
+                              <div className="fork-action-group fork-segmented-group">
+                                <button type="button" className="fork-seg-btn" disabled={busy || !canOperate(row)} onClick={() => action("check", [row.github_repo_id])}>
+                                  <ScanSearch size={13} aria-hidden="true" /> 检查
+                                </button>
+                                <button type="button" className="fork-seg-btn" disabled={busy || !canOperate(row)} onClick={() => action("dry_run", [row.github_repo_id])}>
+                                  <Play size={13} aria-hidden="true" /> 预演
+                                </button>
+                                <button type="button" className="fork-seg-btn fork-seg-btn--sync" disabled={busy || !canOperate(row) || row.strategy === "disabled"} onClick={() => action("sync", [row.github_repo_id])}>
+                                  <RefreshCw size={13} aria-hidden="true" /> 同步
+                                </button>
+                              </div>
+                              <div className="fork-action-group fork-action-group--secondary">
+                                <button type="button" className="quiet-button fork-action-btn fork-action-btn--policy" disabled={!canOperate(row)} onClick={() => edit([row.github_repo_id], row.strategy, row.period_minutes, row)}>
+                                  <SlidersHorizontal size={13} aria-hidden="true" /> 策略
+                                </button>
+                                <button
+                                  type="button"
+                                  className="quiet-button fork-action-btn fork-icon-btn--danger"
+                                  disabled={toggleDisabled.isPending}
+                                  onClick={() => toggleDisabled.mutate({ ids: [row.github_repo_id], disabled: true })}
+                                >
+                                  <PauseCircle size={13} aria-hidden="true" /> 停用
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                    {isExpanded && (
+                      <tr className="fork-expand-row">
+                        <td colSpan={7}>
+                          <ExpandedBranchPanel
+                            row={row}
+                            busy={busy}
+                            blocked={!canOperate(row)}
+                            action={action}
+                            showRun={showRun}
+                          />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
