@@ -1,7 +1,7 @@
 {
   "name": "repo-sentinel",
   "private": true,
-  "packageManager": "pnpm@10.34.9",
+  "packageManager": "pnpm@10.34.10",
   "engines": {
     "node": ">=22"
   },
