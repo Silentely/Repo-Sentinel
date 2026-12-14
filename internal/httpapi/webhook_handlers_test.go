@@ -578,7 +578,7 @@ func TestWebhook规则评估失败标记rule_failed(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("创建渠道失败: %v", err)
 	}
-	aggregator := rules.NewAggregator(burstStore, time.Minute, 1, time.Minute)
+	aggregator := rules.NewAggregator(burstStore, 10*time.Millisecond, 1, time.Minute)
 
 	fixture := newWebhookTestFixture(t, webhookTestOptions{
 		runtimeSecret: webhookTestSecret,
@@ -595,7 +595,7 @@ func TestWebhook规则评估失败标记rule_failed(t *testing.T) {
 		t.Fatalf("预置仓库失败: %v", err)
 	}
 
-	// 首条 issue 事件：正常入桶（flush 定时器窗口内不触发），delivery 终态应为 processed。
+	// 首条 issue 事件等待聚合出桶，完成后 delivery 才进入 processed。
 	bodyOK := issueOpenedPayload(t, 101, time.Now().UTC())
 	respOK := fixture.postWebhook(t, bodyOK, signedHeaders(webhookTestSecret, "delivery-rule-ok", "issues", bodyOK))
 	if respOK.Code != http.StatusAccepted {
@@ -605,7 +605,7 @@ func TestWebhook规则评估失败标记rule_failed(t *testing.T) {
 		t.Fatalf("首条 delivery 终态=%q，期望 processed", got.Status)
 	}
 
-	// 首条入桶后关闭 burstStore，使第二条事件评估时因底层 Store 已关闭而返回错误
+	// 首条完成后关闭 burstStore，使第二条事件评估时因底层 Store 已关闭而返回错误。
 	_ = burstStore.Close()
 
 	// 第二条 issue 事件（同仓、BurstWindow 内）：触发 burst → Evaluate 返回错误 → rule_failed。
