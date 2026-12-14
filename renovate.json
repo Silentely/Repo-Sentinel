@@ -5,8 +5,8 @@
   ],
   "packageRules": [
     {
-      "description": "Ignore VitePress documentation overrides at root",
-      "matchFileNames": ["package.json"],
+      "description": "Keep VitePress documentation overrides on compatible versions",
+      "matchFileNames": ["docs/package.json"],
       "matchPackageNames": ["vite", "esbuild"],
       "enabled": false
     },
