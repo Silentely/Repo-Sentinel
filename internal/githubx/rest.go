@@ -17,15 +17,19 @@ import (
 type IssueItem struct {
 	Number    int       `json:"number"`
 	Title     string    `json:"title"`
+	Body      string    `json:"body"`
 	State     string    `json:"state"`
 	HTMLURL   string    `json:"html_url"`
+	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	ClosedAt  time.Time `json:"closed_at"`
 	User      struct {
 		Login string `json:"login"`
 		Type  string `json:"type"`
 	} `json:"user"`
 	PullRequest *struct {
-		URL string `json:"url"`
+		URL      string    `json:"url"`
+		MergedAt time.Time `json:"merged_at"`
 	} `json:"pull_request"`
 	Draft  bool `json:"draft"`
 	Labels []struct {

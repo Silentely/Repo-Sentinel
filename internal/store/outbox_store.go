@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"errors"
 	"fmt"
 	entclient "github.com/Silentely/Repo-Sentinel/internal/store/ent"
@@ -22,6 +23,17 @@ import (
 const outboxHTMLURLKey = "html_url"
 
 const MonitorScopeDisabledReason = "installation_monitor_scope_disabled"
+
+// CoversEvent checks whether a channel has already recorded an individual or merged delivery.
+func (s *outboxStore) CoversEvent(ctx context.Context, eventID, channelID string) (bool, error) {
+	covered, err := s.client.NotificationOutbox.Query().Where(
+		notificationoutbox.ChannelIDEQ(channelID),
+		notificationoutbox.Or(notificationoutbox.EventIDEQ(eventID), func(sel *entsql.Selector) {
+			sel.Where(sqljson.ValueContains(sel.C(notificationoutbox.FieldBodyJSON), eventID, sqljson.Path("event_ids")))
+		}),
+	).Exist(ctx)
+	return covered, mapStoreError(err)
+}
 
 func (s *outboxStore) HasActiveClaim(ctx context.Context, id, token string) (bool, error) {
 	ok, err := s.client.NotificationOutbox.Query().Where(notificationoutbox.IDEQ(id),

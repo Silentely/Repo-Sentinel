@@ -34,6 +34,43 @@ func TestPostgreSQL管理员与SessionStore契约(t *testing.T) {
 	runStoreContract(t, postgresFactory{url: url})
 }
 
+func TestOutboxAggregateEventCoverage(t *testing.T) {
+	factories := []ContractFactory{sqliteFactory{}}
+	if url := os.Getenv("REPOSENTINEL_TEST_POSTGRES_URL"); url != "" {
+		factories = append(factories, postgresFactory{url: url})
+	}
+	for _, factory := range factories {
+		t.Run(factory.Name(), func(t *testing.T) {
+			data := factory.Open(t)
+			rollback := errors.New("rollback outbox coverage fixture")
+			err := data.WithTx(t.Context(), func(tx store.Store) error {
+				anchor, member := ulid.Make().String(), ulid.Make().String()
+				channel := ulid.Make().String()
+				_, err := tx.Outbox().Create(t.Context(), store.NotificationOutbox{
+					ChannelID: channel, EventID: &anchor, BodyJSON: map[string]any{"event_ids": []string{anchor, member}},
+					IdempotencyKey: ulid.Make().String(), Status: store.OutboxPending, NextAttemptAt: time.Now(),
+				})
+				if err != nil {
+					return err
+				}
+				for _, probe := range []struct {
+					event, target string
+					want          bool
+				}{{anchor, channel, true}, {member, channel, true}, {member, "other", false}, {"missing", channel, false}} {
+					covered, err := tx.Outbox().CoversEvent(t.Context(), probe.event, probe.target)
+					if err != nil || covered != probe.want {
+						t.Errorf("coverage for event %s and channel %s = %v, %v; want %v", probe.event, probe.target, covered, err, probe.want)
+					}
+				}
+				return rollback
+			})
+			if !errors.Is(err, rollback) {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 // jsonRoundTripEqual 语义比较两份 JSON。
 // SQLite 按原文存取可做字节级比较；PostgreSQL jsonb 有自己的规范文本格式
 // （键重排、冒号后空格），往返后字节必然不同，只能按语义相等判定。

@@ -6,6 +6,7 @@ import (
 	"errors"
 	htmlpkg "html"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,15 +43,13 @@ type Aggregator struct {
 	mu sync.Mutex
 	// key: repoID|category
 	buckets map[string]*aggBucket
+	// flushing retains completion callbacks while a detached bucket writes to Outbox.
+	flushing map[string]*aggBucket
 	// burst: repoID|category -> 滑动窗口内的事件时间戳
 	bursts map[string][]time.Time
 	// burstNotified: repoID|category -> 最近一次已投递超频摘要的时间桶。
 	// 同桶内后续超频事件只计入窗口计数，不再重复写库与留痕。
 	burstNotified map[string]int64
-	// flushedVariants: 「窗口幂等变体」-> 该变体最近一次入队的时间桶。
-	// 用于区分「本进程同窗口的第二批事件」（必须补发，否则撞唯一约束丢失）
-	// 与「其他副本已入队」（保持原键，维持跨实例收敛）。
-	flushedVariants map[string]int64
 }
 
 func (a *Aggregator) resolveJev() (jev.Client, config.JevConfig) {
@@ -70,6 +69,7 @@ type aggBucket struct {
 	events   []*store.Event
 	prepared []preparedEvent
 	timer    *time.Timer
+	complete []func(error)
 }
 
 func (b *aggBucket) preparedItems() []preparedEvent {
@@ -106,40 +106,9 @@ func NewAggregator(st store.Store, window time.Duration, burstThreshold int, bur
 	return &Aggregator{
 		Store: st, Window: window, BurstThreshold: burstThreshold, BurstWindow: burstWindow,
 		buckets: make(map[string]*aggBucket), bursts: make(map[string][]time.Time),
-		burstNotified:   make(map[string]int64),
-		flushedVariants: make(map[string]int64),
+		burstNotified: make(map[string]int64),
+		flushing:      make(map[string]*aggBucket),
 	}
-}
-
-// maxTrackedFlushedVariants 内存登记表上限：超过后按时间桶清理旧条目，避免长期运行无界增长。
-const maxTrackedFlushedVariants = 4096
-
-// markVariantFlushed 登记一次「窗口幂等变体」入队；返回该变体在本进程是否已被入队过。
-// 同一窗口内第二次及以后的入队需要带批次指纹区分，否则会撞 Outbox 唯一约束被静默丢弃。
-func (a *Aggregator) markVariantFlushed(variant string, bucket int64) (alreadyFlushed bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.flushedVariants == nil {
-		a.flushedVariants = make(map[string]int64)
-	}
-	if _, ok := a.flushedVariants[variant]; ok {
-		a.flushedVariants[variant] = bucket
-		return true
-	}
-	if len(a.flushedVariants) >= maxTrackedFlushedVariants {
-		for k, v := range a.flushedVariants {
-			if v < bucket {
-				delete(a.flushedVariants, k)
-			}
-		}
-		if len(a.flushedVariants) >= maxTrackedFlushedVariants {
-			// 同一时间桶内变体数异常膨胀：整体清空，最坏结果是同窗口多一条合并通知，
-			// 也不会让登记表无界增长。
-			a.flushedVariants = make(map[string]int64, maxTrackedFlushedVariants)
-		}
-	}
-	a.flushedVariants[variant] = bucket
-	return false
 }
 
 // FlushAll 立即清空并提交所有暂存中的聚合桶（如优雅停机或即时刷新）。
@@ -237,25 +206,32 @@ func categoryOf(ev *store.Event) string {
 
 // Evaluate 带聚合的通知决策。
 func (a *Aggregator) Evaluate(ctx context.Context, res normalizer.Result, repoFullName string) error {
+	_, err := a.EvaluateWithCompletion(ctx, res, repoFullName, nil)
+	return err
+}
+
+// EvaluateWithCompletion reports the Outbox enqueue result via complete when deferred is true.
+// Synchronous decisions return directly without calling complete.
+func (a *Aggregator) EvaluateWithCompletion(ctx context.Context, res normalizer.Result, repoFullName string, complete func(error)) (deferred bool, err error) {
 	if a == nil || a.Store == nil {
-		return errors.New("rules: aggregator store is required")
+		return false, errors.New("rules: aggregator store is required")
 	}
 	if res.Event == nil || res.SuppressNotify || res.Event.SuppressNotification {
-		return nil
+		return false, nil
 	}
 	// 能力开关兜底：全局 + 仓库级；聚合窗口期间开关变化也不能漏拦。
 	if !allowsEventKind(ctx, a.Store, res.Repository, res.Event.Kind) {
-		return nil
+		return false, nil
 	}
 	if !shouldNotifyRealtime(res.Event) {
-		return nil
+		return false, nil
 	}
 
 	// 锁外统一准备通知：静态预检、Jev 裁决、active 抑制落库与路由
 	jevClient, jevCfg := a.resolveJev()
 	prep, err := PrepareNotification(ctx, res, repoFullName, jevClient, jevCfg, a.Store, a.Logger)
 	if err != nil {
-		return err
+		return false, err
 	}
 	// Suppress 则不计 burst、不入桶
 	if prep.Suppressed {
@@ -263,7 +239,7 @@ func (a *Aggregator) Evaluate(ctx context.Context, res normalizer.Result, repoFu
 			a.Logger.Debug("notification suppressed by jev in aggregator",
 				"event_id", res.Event.ID, "kind", res.Event.Kind, "repo", repoFullName)
 		}
-		return nil
+		return false, nil
 	}
 
 	ev := prep.InferredEvent
@@ -276,9 +252,28 @@ func (a *Aggregator) Evaluate(ctx context.Context, res normalizer.Result, repoFu
 		repoID = *ev.RepositoryID
 	}
 	cat := categoryOf(ev)
-	key := repoID + "|" + cat
+	scope := repoID
+	if scope == "" {
+		scope = repoFullName
+	}
+	key := scope + "|" + cat
 
 	a.mu.Lock()
+	if active := a.flushing[ev.ID]; active != nil && ev.ID != "" {
+		if complete != nil {
+			active.complete = append(active.complete, complete)
+		}
+		a.mu.Unlock()
+		return complete != nil, nil
+	}
+	b, ok := a.buckets[key]
+	if ok && ev.ID != "" && slices.ContainsFunc(b.events, func(event *store.Event) bool { return event.ID == ev.ID }) {
+		if complete != nil {
+			b.complete = append(b.complete, complete)
+		}
+		a.mu.Unlock()
+		return complete != nil, nil
+	}
 	now := time.Now()
 	times := a.bursts[key]
 	filtered := times[:0]
@@ -287,7 +282,9 @@ func (a *Aggregator) Evaluate(ctx context.Context, res normalizer.Result, repoFu
 			filtered = append(filtered, t)
 		}
 	}
-	filtered = append(filtered, now)
+	if len(prep.Channels) > 0 {
+		filtered = append(filtered, now)
+	}
 	a.bursts[key] = filtered
 	if len(a.bursts) > 100 {
 		for k, ts := range a.bursts {
@@ -298,10 +295,14 @@ func (a *Aggregator) Evaluate(ctx context.Context, res normalizer.Result, repoFu
 		}
 	}
 	if len(filtered) > a.BurstThreshold {
+		if len(prep.Channels) == 0 {
+			a.mu.Unlock()
+			return false, nil
+		}
 		bucket := timeBucket(now.UTC(), a.BurstWindow)
 		if a.burstNotified[key] == bucket {
 			a.mu.Unlock()
-			return nil
+			return false, nil
 		}
 		a.burstNotified[key] = bucket
 		sample := ev
@@ -314,7 +315,12 @@ func (a *Aggregator) Evaluate(ctx context.Context, res normalizer.Result, repoFu
 		a.mu.Unlock()
 		enqueued, skipReason, err := a.enqueueBurstSummary(ctx, repoID, repoFullName, cat, title, sample, targetChannels...)
 		if err != nil {
-			return err
+			a.mu.Lock()
+			if a.burstNotified[key] == bucket {
+				delete(a.burstNotified, key)
+			}
+			a.mu.Unlock()
+			return false, err
 		}
 		if a.Logger != nil {
 			if enqueued {
@@ -326,10 +332,9 @@ func (a *Aggregator) Evaluate(ctx context.Context, res normalizer.Result, repoFu
 					"reason", skipReason)
 			}
 		}
-		return nil
+		return false, nil
 	}
 
-	b, ok := a.buckets[key]
 	if !ok {
 		b = &aggBucket{
 			category: cat,
@@ -338,16 +343,22 @@ func (a *Aggregator) Evaluate(ctx context.Context, res normalizer.Result, repoFu
 			events:   []*store.Event{ev},
 			prepared: []preparedEvent{prep},
 		}
+		if complete != nil {
+			b.complete = append(b.complete, complete)
+		}
 		a.buckets[key] = b
 		bucketRef := b
 		b.timer = time.AfterFunc(a.Window, func() {
 			a.flush(key, bucketRef)
 		})
 		a.mu.Unlock()
-		return nil
+		return complete != nil, nil
 	}
 	b.events = append(b.events, ev)
 	b.prepared = append(b.prepared, prep)
+	if complete != nil {
+		b.complete = append(b.complete, complete)
+	}
 	const maxBucketBatch = 15
 	shouldEarlyFlush := len(b.prepared) >= maxBucketBatch
 	if shouldEarlyFlush && b.timer != nil {
@@ -358,18 +369,26 @@ func (a *Aggregator) Evaluate(ctx context.Context, res normalizer.Result, repoFu
 	if shouldEarlyFlush {
 		go a.flush(key, bucketRef)
 	}
-	return nil
+	return complete != nil, nil
 }
 
-// flushBudget 聚合 flush 单事件回放预算：下限 30s；AI 配置超时更高时按「超时+余量」放宽，
-// 与 webhook 直发路径同一语义（避免同一事件「直发有 AI 段落、聚合回放被 30s 硬顶截断」）。
-func (a *Aggregator) flushBudget() time.Duration {
+// flushBudget 为各条新 Issue 保留完整的 AI 请求时间，并给发件箱写入留出余量。
+func (a *Aggregator) flushBudget(items []preparedEvent) time.Duration {
 	const (
 		minBudget = 30 * time.Second
 		margin    = 10 * time.Second
 	)
 	if a.AI != nil {
-		if budget := a.AI.EffectiveTimeout() + margin; budget > minBudget {
+		requests := 0
+		if len(items) > 1 && a.AI.IsIssueTriageEnabled() {
+			for _, item := range items {
+				ev := item.Result.Event
+				if ev != nil && ev.Kind == store.WorkItemKindIssue && ev.Action == "opened" && len(item.Channels) > 0 {
+					requests++
+				}
+			}
+		}
+		if budget := a.AI.EffectiveTimeout()*time.Duration(max(requests, 1)) + margin; budget > minBudget {
 			return budget
 		}
 	}
@@ -380,7 +399,7 @@ func (a *Aggregator) flush(key string, expect *aggBucket) {
 	_ = a.flushWithContext(context.Background(), key, expect)
 }
 
-func (a *Aggregator) flushWithContext(parentCtx context.Context, key string, expect *aggBucket) error {
+func (a *Aggregator) flushWithContext(parentCtx context.Context, key string, expect *aggBucket) (err error) {
 	a.mu.Lock()
 	b, ok := a.buckets[key]
 	if !ok || (expect != nil && b != expect) {
@@ -388,13 +407,29 @@ func (a *Aggregator) flushWithContext(parentCtx context.Context, key string, exp
 		return nil
 	}
 	delete(a.buckets, key)
+	for _, event := range b.events {
+		if event.ID != "" {
+			a.flushing[event.ID] = b
+		}
+	}
 	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		for _, event := range b.events {
+			delete(a.flushing, event.ID)
+		}
+		callbacks := b.complete
+		a.mu.Unlock()
+		for _, complete := range callbacks {
+			complete(err)
+		}
+	}()
 
 	if parentCtx == nil {
 		parentCtx = context.Background()
 	}
 	items := b.preparedItems()
-	ctx, cancel := context.WithTimeout(parentCtx, a.flushBudget())
+	ctx, cancel := context.WithTimeout(parentCtx, a.flushBudget(items))
 	defer cancel()
 	if len(items) == 1 {
 		eng := &Engine{
@@ -442,37 +477,40 @@ func outboxPersistContext(ctx context.Context) (context.Context, context.CancelF
 
 // enqueueMerged 按渠道订阅过滤桶内事件子集，逐渠道构建合并消息。
 func (a *Aggregator) enqueueMerged(ctx context.Context, b *aggBucket) error {
-	channels, err := a.Store.Channels().List(ctx)
+	readCtx, readCancel := outboxPersistContext(ctx)
+	defer readCancel()
+	channels, err := a.Store.Channels().List(readCtx)
 	if err != nil {
 		return err
 	}
-	features := store.LoadFeatureFlags(ctx, a.Store.Settings())
+	features := store.LoadFeatureFlags(readCtx, a.Store.Settings())
+	isMuted, muteReason := CheckEmergencyMute(readCtx, a.Store, b.repoID)
+	var repo *store.Repository
+	if b.repoID != "" {
+		current, err := a.Store.Repositories().Get(readCtx, b.repoID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if err == nil {
+			repo = &current
+		}
+	}
+	a.mu.Lock()
 	bucket := timeBucket(time.Now().UTC(), a.Window)
+	a.mu.Unlock()
 	idScope := b.repoID
 	if idScope == "" {
 		idScope = b.repoName
 	}
 	items := b.preparedItems()
-	sampleEvents := make([]*store.Event, 0, len(items))
-	for _, p := range items {
-		ev := p.InferredEvent
-		if ev == nil {
-			ev = p.Result.Event
-		}
-		if ev != nil {
-			sampleEvents = append(sampleEvents, ev)
-		}
-	}
-	scopeVariant := "agg|" + idScope + "|" + b.category + "|" + strconv.FormatInt(bucket, 10)
-	variant := scopeVariant
-	if a.markVariantFlushed(scopeVariant, bucket) {
-		variant = scopeVariant + "|" + shortEventTag(sampleEvents)
-	}
+	eng := &Engine{Store: a.Store, AI: a.AI, Logger: a.Logger, GitHub: a.GitHub}
+	triaged := make(map[string]string)
 	for _, ch := range channels {
 		if !ch.Enabled {
 			continue
 		}
 		sub := make([]*store.Event, 0, len(items))
+		eventIDs := make([]string, 0, len(items))
 		for _, p := range items {
 			ev := p.InferredEvent
 			if ev == nil {
@@ -481,10 +519,16 @@ func (a *Aggregator) enqueueMerged(ctx context.Context, b *aggBucket) error {
 			if ev == nil {
 				continue
 			}
-			if !features.AllowsKind(ev.Kind) || ShouldSuppressBotEvent(ch, ev) {
+			if !features.AllowsKind(ev.Kind) || !store.RepoAllowsKind(repo, ev.Kind) || !matchesAggregateChannel(ch, ev, b.repoName) {
 				continue
 			}
-			if p.Channels != nil {
+			if repo != nil {
+				module := store.ModuleForKind(ev.Kind)
+				if module != "" && !store.RepositoryAllowsModule(readCtx, a.Store, *repo, module) {
+					continue
+				}
+			}
+			if len(b.prepared) > 0 {
 				matched := false
 				for _, pch := range p.Channels {
 					if pch.ID == ch.ID {
@@ -495,18 +539,25 @@ func (a *Aggregator) enqueueMerged(ctx context.Context, b *aggBucket) error {
 				if !matched {
 					continue
 				}
-			} else {
-				if !ch.AcceptsKind(ev.Kind) {
+			}
+			if ev.ID != "" {
+				covered, err := a.Store.Outbox().CoversEvent(readCtx, ev.ID, ch.ID)
+				if err != nil {
+					return err
+				}
+				if covered {
 					continue
 				}
 			}
 			sub = append(sub, ev)
+			eventIDs = append(eventIDs, ev.ID)
 		}
 		if len(sub) == 0 {
 			continue
 		}
 		title, body := renderMergedMessage(b.repoName, b.category, sub, time.Now().UTC())
-		idem := idempotencyKey(ch.ID, idScope, variant)
+		slices.Sort(eventIDs)
+		idem := idempotencyKey(ch.ID, idScope, "agg|"+b.category+"|"+strings.Join(eventIDs, ","))
 		eventID := sub[0].ID
 		nextAttempt := time.Now().UTC()
 		action, resumeAt := DecideQuietHoursForEvents(ch, sub, nextAttempt)
@@ -514,6 +565,9 @@ func (a *Aggregator) enqueueMerged(ctx context.Context, b *aggBucket) error {
 		if action == ActionDeferQuietHours {
 			nextAttempt = resumeAt
 			channelBody = channelBody + "\n<i>🌙 免打扰时段暂存，送达时刻 " + resumeAt.Format("15:04") + "</i>"
+		}
+		if !isMuted && b.category == "issue" && a.AI != nil && a.AI.IsIssueTriageEnabled() {
+			channelBody = appendAggregateIssueTriage(ctx, eng, channelBody, b.repoName, ch, sub, triaged)
 		}
 		var aggURL string
 		if b.repoName != "" {
@@ -531,14 +585,16 @@ func (a *Aggregator) enqueueMerged(ctx context.Context, b *aggBucket) error {
 				aggURL += "/security"
 			}
 		}
+		bodyJSON := map[string]any{"aggregate": true, "repository": b.repoName, "count": len(sub), "category": b.category, "bucket": bucket, "event_ids": eventIDs}
+		status, suppressedReason := aggregateMuteStatus(isMuted, muteReason, bodyJSON)
 		writeCtx, writeCancel := outboxPersistContext(ctx)
 		_, err := enqueueMonitorOutbox(writeCtx, a.Store, sub[0], nil, store.NotificationOutbox{
 			ID: ulid.Make().String(), ChannelID: ch.ID, EventID: &eventID,
 			AggregateKey: idScope + "|" + b.category, IdempotencyKey: idem,
-			Status: store.OutboxPending, NextAttemptAt: nextAttempt,
+			Status: status, SuppressedReason: suppressedReason, NextAttemptAt: nextAttempt,
 			Title: title, BodyText: channelBody, ParseMode: "HTML",
 			HTMLURL:  aggURL,
-			BodyJSON: map[string]any{"aggregate": true, "repository": b.repoName, "count": len(sub), "category": b.category, "bucket": bucket},
+			BodyJSON: bodyJSON,
 		})
 		writeCancel()
 		if err != nil {
@@ -556,24 +612,44 @@ func (a *Aggregator) enqueueMerged(ctx context.Context, b *aggBucket) error {
 	return nil
 }
 
-// shortEventTag 取批次首事件的稳定短标识（去重指纹优先，回退事件 ID），
-// 用于区分同一时间桶内的不同批次。长值取尾部 12 个字符：ULID 的随机位在尾部，
-// 取前缀会让同一毫秒内生成的事件落入同一个批次标识。
-func shortEventTag(events []*store.Event) string {
-	if len(events) == 0 || events[0] == nil {
-		return "empty"
+func appendAggregateIssueTriage(ctx context.Context, eng *Engine, body, repoName string, ch store.NotificationChannel, events []*store.Event, triaged map[string]string) string {
+	var out strings.Builder
+	out.WriteString(body)
+	for _, ev := range events {
+		if ev.Action != "opened" {
+			continue
+		}
+		analysis, ok := triaged[ev.ID]
+		if !ok {
+			if ctx.Err() != nil {
+				break
+			}
+			analysis, _ = eng.issueAnalysis(ctx, ev, repoName, []store.NotificationChannel{ch})
+			triaged[ev.ID] = analysis
+		}
+		if analysis != "" {
+			out.WriteString("\n────────────────\n🤖 Issue 智能分析与回复建议")
+			if ev.SubjectNumber != nil {
+				out.WriteString(" #" + strconv.FormatInt(*ev.SubjectNumber, 10))
+			}
+			out.WriteString("\n" + htmlpkg.EscapeString(analysis))
+		}
 	}
-	tag := events[0].DedupeFingerprint
-	if tag == "" {
-		tag = events[0].ID
+	return out.String()
+}
+
+func matchesAggregateChannel(ch store.NotificationChannel, ev *store.Event, repoName string) bool {
+	return ch.Enabled && ch.AcceptsKind(ev.Kind) && !ShouldSuppressBotEvent(ch, ev) &&
+		MatchChannelFilter(ch, ev, repoName, ExtractEventBranch(ev))
+}
+
+func aggregateMuteStatus(muted bool, reason string, bodyJSON map[string]any) (status, suppressedReason string) {
+	if !muted {
+		return store.OutboxPending, ""
 	}
-	if len(tag) > 12 {
-		tag = tag[len(tag)-12:]
-	}
-	if tag == "" {
-		return "empty"
-	}
-	return tag
+	bodyJSON["mute_reason"] = reason
+	bodyJSON["mute_reason_code"] = "emergency_mute"
+	return store.OutboxSuppressed, "emergency_mute"
 }
 
 // renderMergedMessage 由事件子集构建合并标题与正文（对 Telegram HTML 做转义）。
@@ -662,7 +738,7 @@ func (a *Aggregator) enqueueBurstSummary(
 	}
 	activeMap := make(map[string]store.NotificationChannel, len(channels))
 	for _, ch := range channels {
-		if ch.Enabled {
+		if matchesAggregateChannel(ch, sample, repoName) {
 			activeMap[ch.ID] = ch
 		}
 	}
@@ -674,14 +750,14 @@ func (a *Aggregator) enqueueBurstSummary(
 			}
 		}
 	} else {
-		for _, ch := range channels {
-			if ch.Enabled && ch.AcceptsKind(sample.Kind) && !ShouldSuppressBotEvent(ch, sample) {
-				eligibleChannels = append(eligibleChannels, ch)
-			}
+		for _, ch := range activeMap {
+			eligibleChannels = append(eligibleChannels, ch)
 		}
 	}
 
+	a.mu.Lock()
 	bucket := timeBucket(time.Now().UTC(), a.BurstWindow)
+	a.mu.Unlock()
 	categoryCN := categoryDisplayName(cat)
 	now := time.Now().UTC()
 	safeTitle := htmlpkg.EscapeString(title)
@@ -702,6 +778,7 @@ func (a *Aggregator) enqueueBurstSummary(
 	}
 	enqueued := false
 	duplicate := false
+	isMuted, muteReason := CheckEmergencyMute(ctx, a.Store, repoID)
 	for _, ch := range eligibleChannels {
 		idScope := repoID
 		if idScope == "" {
@@ -715,13 +792,16 @@ func (a *Aggregator) enqueueBurstSummary(
 		if action == ActionDeferQuietHours {
 			nextAttempt = resumeAt
 		}
+		bodyJSON := map[string]any{"repository": repoName}
+		status, suppressedReason := aggregateMuteStatus(isMuted, muteReason, bodyJSON)
 		writeCtx, writeCancel := outboxPersistContext(ctx)
 		_, err := enqueueMonitorOutbox(writeCtx, a.Store, sample, nil, store.NotificationOutbox{
 			ID: ulid.Make().String(), ChannelID: ch.ID, EventID: &eid,
 			AggregateKey: idScope + "|burst", IdempotencyKey: idem,
-			Status: store.OutboxPending, NextAttemptAt: nextAttempt,
+			Status: status, SuppressedReason: suppressedReason, NextAttemptAt: nextAttempt,
 			Title: title, BodyText: body, ParseMode: "HTML",
-			HTMLURL: burstURL,
+			HTMLURL:  burstURL,
+			BodyJSON: bodyJSON,
 		})
 		writeCancel()
 		if err != nil {

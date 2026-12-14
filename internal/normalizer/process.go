@@ -31,6 +31,7 @@ type Processor struct {
 // Result 描述单次规范化结果。
 type Result struct {
 	Event           *store.Event
+	ExistingEvent   *store.Event // 已入库的重复事件，供恢复通知阶段使用。
 	Repository      *store.Repository
 	Updated         bool
 	SuppressNotify  bool
@@ -129,6 +130,8 @@ type ghIssue struct {
 	HTMLURL     string    `json:"html_url"`
 	User        ghUser    `json:"user"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	CreatedAt   time.Time `json:"created_at"`
+	ClosedAt    time.Time `json:"closed_at"`
 	Draft       bool      `json:"draft"`
 	PullRequest *struct {
 		URL string `json:"url"`
@@ -146,11 +149,16 @@ type ghPullRequest struct {
 	HTMLURL   string       `json:"html_url"`
 	User      ghUser       `json:"user"`
 	UpdatedAt time.Time    `json:"updated_at"`
+	CreatedAt time.Time    `json:"created_at"`
+	ClosedAt  time.Time    `json:"closed_at"`
 	Draft     bool         `json:"draft"`
 	Merged    bool         `json:"merged"`
 	Labels    []ghLabel    `json:"labels"`
 	Assignees []ghUser     `json:"assignees"`
 	Milestone *ghMilestone `json:"milestone"`
+	Head      struct {
+		SHA string `json:"sha"`
+	} `json:"head"`
 }
 
 type ghWorkflowRun struct {
@@ -584,9 +592,9 @@ func (p *Processor) processStar(ctx context.Context, env envelope, deliveryID st
 	}
 	suppress := repo.SyncStatus == store.SyncStatusBaseline || repo.SyncStatus == store.SyncStatusArchived
 	fp := Fingerprint("webhook", repo.FullName, store.StarKind, ResourceIdentity(store.StarKind, 0, 0), action, fpTime, hash)
-	if _, err := p.Store.Events().GetByFingerprint(ctx, fp); err == nil {
+	if existing, err := p.Store.Events().GetByFingerprint(ctx, fp); err == nil {
 		p.eventDuplicate(repo, store.StarKind, action)
-		return Result{Repository: &repo, Updated: false, SuppressNotify: suppress}, nil
+		return Result{Repository: &repo, ExistingEvent: &existing, SuppressNotify: suppress}, nil
 	}
 	title := repo.FullName
 	ev := store.Event{
@@ -632,9 +640,9 @@ func (p *Processor) processWatch(ctx context.Context, env envelope, deliveryID s
 	hash := StateHash(actor, deliveryID, action)
 	suppress := repo.SyncStatus == store.SyncStatusBaseline || repo.SyncStatus == store.SyncStatusArchived
 	fp := Fingerprint("webhook", repo.FullName, store.WatchKind, ResourceIdentity(store.WatchKind, 0, 0), action, time.Time{}, hash)
-	if _, err := p.Store.Events().GetByFingerprint(ctx, fp); err == nil {
+	if existing, err := p.Store.Events().GetByFingerprint(ctx, fp); err == nil {
 		p.eventDuplicate(repo, store.WatchKind, action)
-		return Result{Repository: &repo, Updated: false, SuppressNotify: suppress}, nil
+		return Result{Repository: &repo, ExistingEvent: &existing, SuppressNotify: suppress}, nil
 	}
 	title := repo.FullName
 	ev := store.Event{
@@ -703,7 +711,7 @@ func (p *Processor) processIssue(ctx context.Context, env envelope) (Result, err
 	if trimmed := strings.TrimSpace(issue.Body); trimmed != "" {
 		extra = map[string]any{"body": textutil.TruncateUTF8Bytes(trimmed, textutil.MaxBodyTextBytes)}
 	}
-	return p.processWorkItem(ctx, repo, kind, item, env.Action, env.Sender, extra)
+	return p.processWorkItem(ctx, repo, item, env.Action, workItemOccurredAt(env.Action, updatedAt, issue.CreatedAt, issue.ClosedAt), env.Sender, extra)
 }
 
 func (p *Processor) processPullRequest(ctx context.Context, env envelope) (Result, error) {
@@ -741,7 +749,13 @@ func (p *Processor) processPullRequest(ctx context.Context, env envelope) (Resul
 	if trimmed := strings.TrimSpace(pr.Body); trimmed != "" {
 		extra = map[string]any{"body": textutil.TruncateUTF8Bytes(trimmed, textutil.MaxBodyTextBytes)}
 	}
-	res, err := p.processWorkItem(ctx, repo, store.WorkItemKindPR, item, env.Action, env.Sender, extra)
+	if env.Action == "synchronize" && pr.Head.SHA != "" {
+		if extra == nil {
+			extra = make(map[string]any)
+		}
+		extra["head_sha"] = pr.Head.SHA
+	}
+	res, err := p.processWorkItem(ctx, repo, item, env.Action, workItemOccurredAt(env.Action, updatedAt, pr.CreatedAt, pr.ClosedAt), env.Sender, extra)
 	if err != nil {
 		return res, err
 	}
@@ -756,9 +770,21 @@ func (p *Processor) processPullRequest(ctx context.Context, env envelope) (Resul
 	return res, nil
 }
 
+func workItemOccurredAt(action string, updatedAt, createdAt, closedAt time.Time) time.Time {
+	if action == "opened" && !createdAt.IsZero() {
+		return createdAt
+	}
+	if action == "closed" && !closedAt.IsZero() {
+		return closedAt
+	}
+	return updatedAt
+}
+
 // processWorkItem 处理 issue/PR 共用的落库与事件创建：
-// 能力门禁 → UpsertIfNewer → 指纹去重 → Event 落库。kind 由调用方按载荷形态判定。
-func (p *Processor) processWorkItem(ctx context.Context, repo store.Repository, kind string, item store.WorkItem, action string, sender ghUser, extraPayload ...map[string]any) (Result, error) {
+// 能力门禁 → UpsertIfNewer → 指纹去重 → Event 落库。
+func (p *Processor) processWorkItem(ctx context.Context, repo store.Repository, item store.WorkItem, action string, occurredAt time.Time, sender ghUser, extraPayload map[string]any) (Result, error) {
+	kind := item.Kind
+	action = normalizeAction(action)
 	// 能力门禁：对应类型开关关闭或仓库已归档时不再采集（不更新数据、不创建事件）。
 	if ok, reason := p.ingestGate(ctx, repo, kind); !ok {
 		p.logSkip(repo, kind, reason)
@@ -768,11 +794,16 @@ func (p *Processor) processWorkItem(ctx context.Context, repo store.Repository, 
 	if err != nil {
 		return Result{}, err
 	}
-	if !updated {
+	// 生命周期事件独立于工作项状态，工作项仍按时间防止倒退。
+	if !updated && !WorkItemLifecycleAction(action) && !(kind == store.WorkItemKindPR && action == "synchronize") {
 		return Result{Repository: &repo, StaleDiscarded: true}, nil
 	}
+	eventItem := saved
+	if !updated {
+		eventItem = item
+	}
 	senderIsBot := botutil.IsBotUser(sender.Login, sender.Type)
-	if saved.Ignored && !senderIsBot && isUnarchiveAction(action) {
+	if updated && saved.Ignored && !senderIsBot && isUnarchiveAction(action) {
 		if unerr := p.Store.WorkItems().SetIgnored(ctx, saved.ID, false); unerr != nil {
 			if p.Logger != nil {
 				p.Logger.Warn("failed to auto-unarchive work item",
@@ -789,30 +820,38 @@ func (p *Processor) processWorkItem(ctx context.Context, repo store.Repository, 
 	}
 	forkSyncOrigin := p.ForkSyncPullRequest && kind == store.WorkItemKindPR && action == "opened"
 	suppress := repo.SyncStatus == store.SyncStatusBaseline || repo.SyncStatus == store.SyncStatusArchived || forkSyncOrigin
-	fp := Fingerprint("webhook", repo.FullName, kind, ResourceIdentity(kind, int64(saved.Number), 0), action, saved.SourceUpdatedAt, item.StateHash)
-	if _, err := p.Store.Events().GetByFingerprint(ctx, fp); err == nil {
-		p.eventDuplicate(repo, kind, normalizeAction(action))
-		return Result{Repository: &repo, Updated: false, SuppressNotify: suppress}, nil
+	legacyFP := Fingerprint("webhook", repo.FullName, kind, ResourceIdentity(kind, int64(eventItem.Number), 0), action, eventItem.SourceUpdatedAt, item.StateHash)
+	fp := legacyFP
+	if WorkItemLifecycleAction(action) {
+		fp = WorkItemEventFingerprint(repo.ID, kind, int64(item.Number), action, occurredAt)
+	} else if sha, _ := extraPayload["head_sha"].(string); sha != "" {
+		fp = Fingerprint("webhook", repo.FullName, kind, ResourceIdentity(kind, int64(item.Number), 0), action, occurredAt, sha)
 	}
-	num := int64(saved.Number)
-	srcUpdated := saved.SourceUpdatedAt
+	existing, err := findWorkItemEvent(ctx, p.Store.Events(), item, action, fp, legacyFP)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return Result{}, err
+	}
+	if err == nil {
+		p.eventDuplicate(repo, kind, action)
+		return Result{Repository: &repo, ExistingEvent: &existing, Updated: updated, SuppressNotify: suppress}, nil
+	}
+	num := int64(eventItem.Number)
+	srcUpdated := eventItem.SourceUpdatedAt
 	payloadSummary := map[string]any{
-		"state": saved.State, "draft": saved.Draft,
+		"state": eventItem.State, "draft": eventItem.Draft,
 		"labels": item.LabelsJSON, "assignees": item.AssigneesJSON, "milestone": item.Milestone,
 	}
 	if forkSyncOrigin {
 		payloadSummary["automation_source"] = "fork_sync"
 	}
-	if len(extraPayload) > 0 && extraPayload[0] != nil {
-		for k, v := range extraPayload[0] {
-			payloadSummary[k] = v
-		}
+	for k, v := range extraPayload {
+		payloadSummary[k] = v
 	}
 	ev := store.Event{
-		ID: ulid.Make().String(), Source: "webhook", Kind: kind, Action: normalizeAction(action),
-		RepositoryID: &repo.ID, SubjectNumber: &num, Title: saved.Title, Actor: saved.Author,
+		ID: ulid.Make().String(), Source: "webhook", Kind: kind, Action: action,
+		RepositoryID: &repo.ID, SubjectNumber: &num, Title: eventItem.Title, Actor: eventItem.Author,
 		SenderIsBot: botutil.IsBotUser(sender.Login, sender.Type),
-		OccurredAt:  saved.SourceUpdatedAt, SourceUpdatedAt: &srcUpdated, HTMLURL: saved.HTMLURL,
+		OccurredAt:  occurredAt, SourceUpdatedAt: &srcUpdated, HTMLURL: eventItem.HTMLURL,
 		PayloadSummary:       payloadSummary,
 		SuppressNotification: suppress, DedupeFingerprint: fp, StateHash: item.StateHash,
 	}
@@ -824,7 +863,7 @@ func (p *Processor) processWorkItem(ctx context.Context, repo store.Repository, 
 		}
 		return Result{}, err
 	}
-	return Result{Event: &created, Repository: &repo, Updated: true, SuppressNotify: suppress}, nil
+	return Result{Event: &created, Repository: &repo, Updated: updated, SuppressNotify: suppress}, nil
 }
 
 func (p *Processor) processWorkflowRun(ctx context.Context, env envelope) (Result, error) {
@@ -861,18 +900,15 @@ func (p *Processor) processWorkflowRun(ctx context.Context, env envelope) (Resul
 	if err != nil {
 		return Result{}, fmt.Errorf("upsert workflow_run: %w", err)
 	}
-	if !updated {
-		return Result{Repository: &repo, StaleDiscarded: true}, nil
-	}
 	// 仅 completed 产生业务事件
 	if run.Status != "completed" || run.Conclusion == nil {
-		return Result{Repository: &repo, Updated: true, SuppressNotify: true}, nil
+		return Result{Repository: &repo, Updated: updated, StaleDiscarded: !updated, SuppressNotify: true}, nil
 	}
 	suppress := repo.SyncStatus == store.SyncStatusBaseline || repo.SyncStatus == store.SyncStatusArchived
 	fp := Fingerprint("webhook", repo.FullName, store.WorkflowRunKind, ResourceIdentity("workflow_run", 0, run.ID), *run.Conclusion, run.UpdatedAt, hash)
-	if _, err := p.Store.Events().GetByFingerprint(ctx, fp); err == nil {
+	if existing, err := p.Store.Events().GetByFingerprint(ctx, fp); err == nil {
 		p.eventDuplicate(repo, store.WorkflowRunKind, "completed")
-		return Result{Repository: &repo, Updated: false, SuppressNotify: suppress}, nil
+		return Result{Repository: &repo, ExistingEvent: &existing, Updated: updated, SuppressNotify: suppress}, nil
 	}
 	runID := run.ID
 	srcUpdated := run.UpdatedAt
@@ -897,7 +933,7 @@ func (p *Processor) processWorkflowRun(ctx context.Context, env envelope) (Resul
 		}
 	}
 	// 恢复检测：上一次 completed 运行为失败结论时，本次成功视为恢复。
-	if prevRun != nil && prevRun.GitHubRunID != run.ID && prevRun.Conclusion != nil && store.IsFailureConclusion(*prevRun.Conclusion) {
+	if prevRun != nil && prevRun.GitHubRunID != run.ID && !prevRun.RunUpdatedAt.After(run.UpdatedAt) && prevRun.Conclusion != nil && store.IsFailureConclusion(*prevRun.Conclusion) {
 		ev.Action = "recovered"
 		ev.PayloadSummary["previous_conclusion"] = *prevRun.Conclusion
 	}
@@ -909,7 +945,7 @@ func (p *Processor) processWorkflowRun(ctx context.Context, env envelope) (Resul
 		}
 		return Result{}, err
 	}
-	return Result{Event: &created, Repository: &repo, Updated: true, SuppressNotify: suppress}, nil
+	return Result{Event: &created, Repository: &repo, Updated: updated, SuppressNotify: suppress}, nil
 }
 
 // normalizeWorkflowRun 清洗 workflow_run 载荷并补默认值，构造入库模型与状态哈希。
@@ -1029,14 +1065,14 @@ func (p *Processor) processSecurityAlert(ctx context.Context, kind string, env e
 	if err != nil {
 		return Result{}, err
 	}
-	if !updated {
+	if !updated && strings.TrimSpace(env.Action) == "" {
 		return Result{Repository: &repo, StaleDiscarded: true}, nil
 	}
 	suppress := repo.SyncStatus == store.SyncStatusBaseline || repo.SyncStatus == store.SyncStatusArchived
 	fp := Fingerprint("webhook", repo.FullName, kind, ResourceIdentity(kind, int64(a.Number), 0), env.Action, updatedAt, hash)
-	if _, err := p.Store.Events().GetByFingerprint(ctx, fp); err == nil {
+	if existing, err := p.Store.Events().GetByFingerprint(ctx, fp); err == nil {
 		p.eventDuplicate(repo, kind, normalizeAction(env.Action))
-		return Result{Repository: &repo, Updated: false, SuppressNotify: suppress}, nil
+		return Result{Repository: &repo, ExistingEvent: &existing, Updated: updated, SuppressNotify: suppress}, nil
 	}
 	num := int64(a.Number)
 	srcUpdated := updatedAt
@@ -1056,7 +1092,7 @@ func (p *Processor) processSecurityAlert(ctx context.Context, kind string, env e
 		}
 		return Result{}, err
 	}
-	return Result{Event: &created, Repository: &repo, Updated: true, SuppressNotify: suppress}, nil
+	return Result{Event: &created, Repository: &repo, Updated: updated, SuppressNotify: suppress}, nil
 }
 
 // ingestGate 判定该仓库是否应继续采集指定类型数据，返回是否允许与拒绝原因。
@@ -1204,9 +1240,9 @@ func (p *Processor) processRelease(ctx context.Context, env envelope) (Result, e
 	)
 
 	suppress := repo.SyncStatus == store.SyncStatusBaseline || repo.SyncStatus == store.SyncStatusArchived
-	if _, err := p.Store.Events().GetByFingerprint(ctx, fp); err == nil {
+	if existing, err := p.Store.Events().GetByFingerprint(ctx, fp); err == nil {
 		p.eventDuplicate(repo, store.ReleaseKind, action)
-		return Result{Repository: &repo, Updated: false, SuppressNotify: suppress}, nil
+		return Result{Repository: &repo, ExistingEvent: &existing, SuppressNotify: suppress}, nil
 	}
 
 	title := strings.TrimSpace(rel.Name)
@@ -1342,9 +1378,9 @@ func (p *Processor) processPush(ctx context.Context, env envelope) (Result, erro
 	hash := StateHash("push", env.After, actor, strconv.FormatBool(env.Forced))
 	fp := Fingerprint("webhook", repo.FullName, store.PushKind, env.After, "direct_push", srcTime, hash)
 
-	if _, err := p.Store.Events().GetByFingerprint(ctx, fp); err == nil {
+	if existing, err := p.Store.Events().GetByFingerprint(ctx, fp); err == nil {
 		p.eventDuplicate(repo, store.PushKind, "direct_push")
-		return Result{Repository: &repo, Updated: false, SuppressNotify: true}, nil
+		return Result{Repository: &repo, ExistingEvent: &existing, SuppressNotify: true}, nil
 	}
 
 	summary := fmt.Sprintf("直接向 %s 分支提交了 %d 个 Commit", targetBranch, len(env.Commits))

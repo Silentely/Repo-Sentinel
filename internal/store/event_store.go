@@ -83,6 +83,18 @@ func (s *eventStore) GetByFingerprint(ctx context.Context, fp string) (Event, er
 	return eventFromEntity(entity), nil
 }
 
+func (s *eventStore) FindWorkItemEvent(ctx context.Context, repoID, kind string, number int64, action string, occurredAt time.Time) (Event, error) {
+	q := s.client.Event.Query().Where(event.RepositoryIDEQ(repoID), event.KindEQ(kind), event.SubjectNumberEQ(number), event.ActionEQ(action))
+	if !occurredAt.IsZero() {
+		q = q.Where(event.OccurredAtEQ(occurredAt))
+	}
+	entity, err := q.Order(entclient.Asc(event.FieldCreatedAt)).First(ctx)
+	if err != nil {
+		return Event{}, mapStoreError(err)
+	}
+	return eventFromEntity(entity), nil
+}
+
 func eventInMonitorScope(events *entsql.Selector) {
 	repos := entsql.Table(repository.Table)
 	matching := entsql.Select(repos.C(repository.FieldID)).From(repos).

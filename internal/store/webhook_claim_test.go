@@ -42,6 +42,32 @@ func openDualSQLiteStores(t *testing.T) (store.Store, store.Store) {
 	return s1, s2
 }
 
+func TestWebhookClaimRenewalProtectsPendingAggregate(t *testing.T) {
+	ctx := t.Context()
+	first, second := openDualSQLiteStores(t)
+	row, err := first.WebhookDeliveries().Create(ctx, store.WebhookDelivery{
+		DeliveryID: "renew-delivery", EventType: "issues", ReceivedAt: time.Now().Add(-time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, claimed, err := first.WebhookDeliveries().ClaimWebhookForProcessing(ctx, row.ID, "aggregate-worker", -time.Minute)
+	if err != nil || !claimed {
+		t.Fatalf("claim=%v err=%v", claimed, err)
+	}
+	until := time.Now().Add(3 * time.Minute)
+	if ok, err := first.WebhookDeliveries().RenewProcessingClaim(ctx, row.ID, "stale-token", until); err != nil || ok {
+		t.Fatalf("stale renewal=%v err=%v", ok, err)
+	}
+	if ok, err := first.WebhookDeliveries().RenewProcessingClaim(ctx, row.ID, token, until); err != nil || !ok {
+		t.Fatalf("current renewal=%v err=%v", ok, err)
+	}
+	claimedRows, err := second.WebhookDeliveries().ClaimDueOrphanWebhooks(ctx, "recovery-worker", time.Now(), 10)
+	if err != nil || len(claimedRows) != 0 {
+		t.Fatalf("active aggregate was recovered: %v, err=%v", claimedRows, err)
+	}
+}
+
 // TestWebhookClaim_ConcurrentOrphanRecovery 测试 a:
 // 启动 2 个完全独立的数据库连接/Store 实例（模拟 2 个跨副本 Pod），并发执行 ClaimDueOrphanWebhooks
 // 扫描同一批 50 条超时 Webhook，断言每条记录仅被 1 个连接成功抢占，无任何覆盖。

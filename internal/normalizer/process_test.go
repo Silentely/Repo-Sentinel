@@ -81,6 +81,171 @@ func TestProcessIssueOpenedCreatesEvent(t *testing.T) {
 	}
 }
 
+func TestIssueOpenedAfterOtherEvents(t *testing.T) {
+	for _, prior := range []struct {
+		name, action, updatedAt, state, title string
+	}{
+		{"status changed", "status_changed", "2026-12-13T17:54:15Z", "open", "original"},
+		{"labeled", "labeled", "2026-12-13T17:54:15Z", "open", "original"},
+		{"newer closed", "closed", "2026-12-13T18:00:00Z", "closed", "newer"},
+	} {
+		t.Run(prior.name, func(t *testing.T) {
+			data := openProcessStore(t)
+			repo := seedActiveDemoRepo(t, data)
+			proc := &normalizer.Processor{Store: data}
+			payload := func(action, updatedAt, state, title string) []byte {
+				t.Helper()
+				raw, err := json.Marshal(map[string]any{
+					"action": action, "repository": demoRepoPayload(false),
+					"sender": map[string]any{"login": "alice", "type": "User"},
+					"issue": map[string]any{
+						"number": 21, "title": title, "state": state, "updated_at": updatedAt,
+						"user": map[string]any{"login": "alice", "type": "User"},
+						"body": "original body", "html_url": "https://github.com/acme/demo/issues/21",
+					},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return raw
+			}
+			_, err := proc.Process(t.Context(), "issues", "prior", payload(prior.action, prior.updatedAt, prior.state, prior.title))
+			if err != nil {
+				t.Fatal(err)
+			}
+			opened := payload("opened", "2026-12-13T17:54:15Z", "open", "original")
+			result, err := proc.Process(t.Context(), "issues", "opened", opened)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Event == nil || result.Event.Action != "opened" || result.Event.Title != "original" || result.Event.PayloadSummary["body"] != "original body" || result.SuppressNotify {
+				t.Fatalf("乱序后应生成带原始正文的新 Issue 事件: %+v", result)
+			}
+			item, err := data.WorkItems().GetByRepoNumber(t.Context(), repo.ID, 21)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if item.State != prior.state || item.Title != prior.title {
+				t.Fatalf("工作项快照发生回退: %+v", item)
+			}
+			replay, err := proc.Process(t.Context(), "issues", "opened-retry", opened)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if replay.Event != nil {
+				t.Fatalf("重复投递不应生成新事件: %+v", replay.Event)
+			}
+		})
+	}
+}
+
+func TestPullRequestLifecycleAfterSnapshot(t *testing.T) {
+	data := openProcessStore(t)
+	repo := seedActiveDemoRepo(t, data)
+	p := &normalizer.Processor{Store: data}
+	for i, tc := range []struct {
+		action, sha string
+		newEvent    bool
+	}{
+		{"labeled", "first", true},
+		{"opened", "first", true},
+		{"synchronize", "second", true},
+		{"synchronize", "third", true},
+		{"synchronize", "second", false},
+	} {
+		raw, err := json.Marshal(map[string]any{
+			"action": tc.action, "repository": demoRepoPayload(false),
+			"pull_request": map[string]any{
+				"number": 21, "title": "original", "state": "open", "updated_at": "2026-12-13T17:54:15Z",
+				"head": map[string]any{"sha": tc.sha}, "user": map[string]any{"login": "alice"},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := p.Process(t.Context(), "pull_request", fmt.Sprint(i), raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (res.Event != nil) != tc.newEvent || (res.Event != nil && res.Event.Action != tc.action) {
+			t.Fatalf("事件 %s / %s: %+v", tc.action, tc.sha, res)
+		}
+	}
+	if _, err := data.WorkItems().GetByRepoNumber(t.Context(), repo.ID, 21); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWorkflowCompletedAfterNewerAttempt(t *testing.T) {
+	data := openProcessStore(t)
+	repo := seedActiveDemoRepo(t, data)
+	p := &normalizer.Processor{Store: data}
+	for i, tc := range []struct {
+		attempt                               int
+		action, status, conclusion, updatedAt string
+		newEvent                              bool
+	}{
+		{2, "in_progress", "in_progress", "", "2026-12-13T17:54:16Z", false},
+		{1, "completed", "completed", "failure", "2026-12-13T17:54:15Z", true},
+		{1, "completed", "completed", "failure", "2026-12-13T17:54:15Z", false},
+		{2, "completed", "completed", "failure", "2026-12-13T17:54:17Z", true},
+	} {
+		raw, err := json.Marshal(map[string]any{
+			"action": tc.action, "repository": demoRepoPayload(false),
+			"workflow_run": map[string]any{
+				"id": 21, "workflow_id": 7, "name": "CI", "status": tc.status, "conclusion": tc.conclusion,
+				"run_attempt": tc.attempt, "updated_at": tc.updatedAt, "head_branch": "main",
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := p.Process(t.Context(), "workflow_run", fmt.Sprint(i), raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (res.Event != nil) != tc.newEvent || (res.Event != nil && res.Event.WorkflowConclusion != "failure") {
+			t.Fatalf("Actions 事件 %s / %d: %+v", tc.action, tc.attempt, res)
+		}
+		snapshot, err := data.WorkflowRuns().GetByRepoRunID(t.Context(), repo.ID, 21)
+		if err != nil || snapshot.RunAttempt != 2 {
+			t.Fatalf("运行快照发生回退: %+v, %v", snapshot, err)
+		}
+	}
+}
+
+func TestSecurityAlertCreatedAfterReconciledSnapshot(t *testing.T) {
+	data := openProcessStore(t)
+	repo := seedActiveDemoRepo(t, data)
+	p := &normalizer.Processor{Store: data}
+	updatedAt := time.Date(2026, 12, 13, 17, 54, 15, 0, time.UTC)
+	if _, _, err := data.SecurityAlerts().UpsertIfNewer(t.Context(), store.SecurityAlert{
+		RepositoryID: repo.ID, AlertKind: store.AlertKindCodeScanning, AlertNumber: 21, State: "open",
+		Severity: "high", RuleOrDependency: "rule", SourceUpdatedAt: updatedAt,
+		StateHash: normalizer.StateHash(store.AlertKindCodeScanning, "open", "high", "rule", ""),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(map[string]any{
+		"action": "created", "repository": demoRepoPayload(false),
+		"alert": map[string]any{
+			"number": 21, "state": "open", "updated_at": updatedAt, "severity": "high", "rule": map[string]any{"id": "rule"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		res, err := p.Process(t.Context(), "code_scanning_alert", fmt.Sprint(i), raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (res.Event != nil) != (i == 0) || (res.Event != nil && res.Event.Action != "created") {
+			t.Fatalf("安全告警第 %d 次处理: %+v", i+1, res)
+		}
+	}
+}
+
 // demoRepoPayload 构造 acme/demo 的 repository 载荷；archived 控制 GitHub 侧归档标记。
 func demoRepoPayload(archived bool) map[string]any {
 	return map[string]any{

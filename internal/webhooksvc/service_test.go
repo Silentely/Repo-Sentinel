@@ -7,13 +7,18 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Silentely/Repo-Sentinel/internal/ai"
 	"github.com/Silentely/Repo-Sentinel/internal/config"
 	"github.com/Silentely/Repo-Sentinel/internal/normalizer"
+	"github.com/Silentely/Repo-Sentinel/internal/rules"
 	"github.com/Silentely/Repo-Sentinel/internal/store"
 	"github.com/Silentely/Repo-Sentinel/internal/webhooksvc"
 )
@@ -131,6 +136,165 @@ func mustGetDelivery(t *testing.T, data store.Store, deliveryID string) store.We
 		t.Fatalf("读取 delivery %s 失败: %v", deliveryID, err)
 	}
 	return row
+}
+
+func seedInstalledDemoRepo(t *testing.T, data store.Store) {
+	t.Helper()
+	installation, err := data.Installations().Upsert(t.Context(), store.GitHubInstallation{
+		InstallationID: 1234, AccountLogin: "acme", AccountType: "User",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.Repositories().Upsert(t.Context(), store.Repository{
+		ID: "repo-demo", Type: store.RepositoryTypeInstallation, InstallationID: &installation.ID,
+		SyncStatus: store.SyncStatusActive, Owner: "acme", Name: "demo",
+		FullName: "acme/demo", HTMLURL: "https://github.com/acme/demo",
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIssueOpenedAfterStatusChangeQueuesTriageForTelegram(t *testing.T) {
+	data := openServiceStore(t)
+	seedInstalledDemoRepo(t, data)
+	if _, err := data.Channels().Upsert(t.Context(), store.NotificationChannel{
+		ID: "telegram", ChannelType: store.ChannelTelegram, Name: "telegram",
+		Enabled: true, Target: "1", IgnoreBots: true, EventKinds: []string{store.WorkItemKindIssue},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"category\":\"Bug Report\",\"priority\":\"P1 High\",\"summary\":\"暂停失败\",\"missing_details\":[],\"suggested_reply\":\"正在排查\",\"confidence\":5}"}}]}`))
+	}))
+	t.Cleanup(server.Close)
+	aggregator := rules.NewAggregator(data, time.Hour, 15, 5*time.Minute)
+	aggregator.AI = &ai.Client{BaseURL: server.URL, APIKey: "test", Enabled: true, TriageEnabled: true}
+	svc := newService(data, aggregator, t.Context())
+	svc.AI = aggregator.AI
+
+	var payload map[string]any
+	if err := json.Unmarshal(issueOpenedPayload(t), &payload); err != nil {
+		t.Fatal(err)
+	}
+	payload["sender"] = map[string]any{"login": "alice", "type": "User"}
+	payload["installation"] = map[string]any{"id": 1234}
+	payload["issue"].(map[string]any)["body"] = "点击暂停失败"
+	var openedDeliveries sync.WaitGroup
+	deliveryIDs := []string{"status_changed-0", "opened-1", "opened-2"}
+	for index, action := range []string{"status_changed", "opened", "opened"} {
+		payload["action"] = action
+		body, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deliveryID := deliveryIDs[index]
+		rowID := seedDelivery(t, data, deliveryID, "issues", body)
+		if action == "status_changed" {
+			svc.Process(rowID, "issues", deliveryID, "", body)
+		} else {
+			openedDeliveries.Go(func() { svc.Process(rowID, "issues", deliveryID, "", body) })
+		}
+	}
+	openedDeliveries.Wait()
+	original := mustGetDelivery(t, data, "opened-1")
+	duplicate := mustGetDelivery(t, data, "opened-2")
+	if original.Status == store.DeliveryProcessed && duplicate.Status == store.DeliveryProcessed {
+		t.Fatal("至少一条创建事件的投递必须等发件箱提交后才能完成")
+	}
+	if err := aggregator.FlushAll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, deliveryID := range deliveryIDs {
+		if delivery := mustGetDelivery(t, data, deliveryID); delivery.Status != store.DeliveryProcessed {
+			t.Fatalf("Webhook 未处理成功: %+v", delivery)
+		}
+	}
+	items, _, err := data.Outbox().List(t.Context(), store.ListFilter{Page: 1, PerPage: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].ChannelID != "telegram" || !strings.Contains(items[0].BodyText, "Issue 智能分析与回复建议") {
+		t.Fatalf("应生成一条带分诊结果的 Telegram 通知: %+v", items)
+	}
+	if requests != 1 {
+		t.Fatalf("重复投递不应重复分诊，实际请求次数 %d", requests)
+	}
+}
+
+func TestReplayAfterRuleFailureEvaluatesStoredEvent(t *testing.T) {
+	data := openServiceStore(t)
+	seedInstalledDemoRepo(t, data)
+	svc := newService(data, failingEvaluator{}, t.Context())
+	body := issueOpenedPayload(t)
+	original := seedDelivery(t, data, "original", "issues", body)
+	svc.Process(original, "issues", "original", "", body)
+	if delivery := mustGetDelivery(t, data, "original"); delivery.ErrorCode != "rule_failed" {
+		t.Fatalf("初次投递应记录规则失败: %+v", delivery)
+	}
+
+	evaluator := &recordingEvaluator{}
+	svc.Evaluator = evaluator
+	const replayID = "original-replay-1797184455000000000"
+	replay := seedDelivery(t, data, replayID, "issues", body)
+	svc.Process(replay, "issues", replayID, "", body)
+	if delivery := mustGetDelivery(t, data, replayID); delivery.Status != store.DeliveryProcessed || evaluator.called != 1 {
+		t.Fatalf("重放应评估已保存的事件: status=%s calls=%d", delivery.Status, evaluator.called)
+	}
+	_, page, err := data.Events().List(t.Context(), store.ListFilter{})
+	if err != nil || page.Total != 1 {
+		t.Fatalf("重放应复用原事件: total=%d err=%v", page.Total, err)
+	}
+}
+
+func TestOrphanRecoveryAfterEventCommitQueuesNoticeOnce(t *testing.T) {
+	data := openServiceStore(t)
+	seedInstalledDemoRepo(t, data)
+	if _, err := data.Channels().Upsert(t.Context(), store.NotificationChannel{
+		ID: "telegram", ChannelType: store.ChannelTelegram, Name: "telegram",
+		Enabled: true, Target: "1", EventKinds: []string{store.WorkItemKindIssue},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body := issueOpenedPayload(t)
+	rowID := seedDelivery(t, data, "orphan", "issues", body)
+	if _, claimed, err := data.WebhookDeliveries().ClaimWebhookForProcessing(t.Context(), rowID, "crashed", -time.Minute); err != nil || !claimed {
+		t.Fatalf("创建过期处理租约: claimed=%v err=%v", claimed, err)
+	}
+	processor := normalizer.Processor{Store: data}
+	res, err := processor.Process(t.Context(), "issues", "orphan", body)
+	if err != nil || res.Event == nil {
+		t.Fatalf("模拟事件已入库，聚合尚未完成: result=%+v err=%v", res, err)
+	}
+
+	recovered, err := data.WebhookDeliveries().ClaimDueOrphanWebhooks(t.Context(), "replacement", time.Now(), 10)
+	if err != nil || len(recovered) != 1 || recovered[0].ID != rowID {
+		t.Fatalf("接管过期投递: rows=%v err=%v", recovered, err)
+	}
+	aggregator := rules.NewAggregator(data, time.Hour, 15, time.Hour)
+	svc := newService(data, aggregator, t.Context())
+	svc.Process(rowID, "issues", "orphan", recovered[0].ClaimToken, body)
+	if delivery := mustGetDelivery(t, data, "orphan"); delivery.Status != store.DeliveryProcessing {
+		t.Fatalf("聚合完成前保留租约: %+v", delivery)
+	}
+	if err := aggregator.FlushAll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if delivery := mustGetDelivery(t, data, "orphan"); delivery.Status != store.DeliveryProcessed {
+		t.Fatalf("入队后确认投递: %+v", delivery)
+	}
+	const replayID = "orphan-replay-1797184455000000000"
+	replay := seedDelivery(t, data, replayID, "issues", body)
+	svc.Process(replay, "issues", replayID, "", body)
+	if err := aggregator.FlushAll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	items, _, err := data.Outbox().List(t.Context(), store.ListFilter{})
+	if err != nil || len(items) != 1 || items[0].EventID == nil || *items[0].EventID != res.Event.ID {
+		t.Fatalf("恢复后仅入队原事件一次: rows=%+v err=%v", items, err)
+	}
 }
 
 // TestProcessNormalizeFailureMarksFailed 非法载荷 → normalize 失败 → 行标记 failed。
@@ -274,12 +438,12 @@ func TestProcessSuccessLogCarriesStaleDiscarded(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	// 旧时间的 opened 载荷（updated_at 远早于库内状态）。
+	// 旧时间的 edited 载荷仍应丢弃，避免覆盖已关闭的工作项。
 	old := time.Now().UTC().Add(-48 * time.Hour)
 	payload, err := json.Marshal(map[string]any{
-		"action": "opened",
+		"action": "edited",
 		"issue": map[string]any{
-			"number": 7, "title": "过期打开", "state": "open",
+			"number": 7, "title": "过期编辑", "state": "open",
 			"html_url":   "https://github.com/acme/demo/issues/7",
 			"user":       map[string]any{"login": "alice"},
 			"updated_at": old.Format(time.RFC3339),

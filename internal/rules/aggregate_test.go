@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	htmlpkg "html"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -280,6 +282,154 @@ func TestAggregatorMergesWithinWindow(t *testing.T) {
 				t.Fatalf("aggregate count=%v", items[0].BodyJSON["count"])
 			}
 		}
+	}
+}
+
+func TestAggregatorRespectsRepositoryFilter(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		threshold int
+		tighten   bool
+	}{
+		{name: "merged", threshold: 100},
+		{name: "burst", threshold: 1},
+		{name: "filter changed before flush", threshold: 100, tighten: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := openTestStore(t)
+			ctx := t.Context()
+			ch := store.NotificationChannel{
+				ID: "ch-repo-filter", ChannelType: store.ChannelTelegram, Name: "tg",
+				Enabled: true, Target: "1", RepoPattern: "other/*",
+			}
+			if tc.tighten {
+				ch.RepoPattern = "acme/*"
+			}
+			if _, err := data.Channels().Upsert(ctx, ch); err != nil {
+				t.Fatal(err)
+			}
+			agg := NewAggregator(data, time.Hour, tc.threshold, time.Hour)
+			for _, title := range []string{"first", "second"} {
+				event := &store.Event{
+					ID: ulid.Make().String(), Kind: store.WorkItemKindIssue, Action: "opened", Title: title,
+				}
+				if err := agg.Evaluate(ctx, normalizer.Result{Event: event}, "acme/demo"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.tighten {
+				ch.RepoPattern = "other/*"
+				if _, err := data.Channels().Upsert(ctx, ch); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := agg.FlushAll(ctx); err != nil {
+				t.Fatal(err)
+			}
+			items, _, err := data.Outbox().List(ctx, store.ListFilter{})
+			if err != nil || len(items) != 0 {
+				t.Fatalf("不匹配仓库过滤的渠道不应收到通知: %+v, error=%v", items, err)
+			}
+		})
+	}
+}
+
+func TestAggregatorTriagesEachNewIssueOnceAcrossChannels(t *testing.T) {
+	data := openTestStore(t)
+	ctx := t.Context()
+	for _, id := range []string{"first-telegram", "second-telegram"} {
+		if _, err := data.Channels().Upsert(ctx, store.NotificationChannel{
+			ID: id, ChannelType: store.ChannelTelegram, Name: id, Enabled: true, Target: "1",
+			EventKinds: []string{store.WorkItemKindIssue}, IgnoreBots: id == "second-telegram",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := make(chan string, 10)
+	aiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Messages []struct{ Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Messages) == 0 {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		content := request.Messages[len(request.Messages)-1].Content
+		summary := "bot issue summary"
+		if strings.Contains(content, "human issue body") {
+			summary = "human issue summary"
+		}
+		calls <- summary
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{
+			"content": fmt.Sprintf(`{"category":"Bug Report","priority":"P1 High","summary":%q,"missing_details":[],"suggested_reply":"正在排查","confidence":5}`, summary),
+		}}}})
+	}))
+	t.Cleanup(aiServer.Close)
+	agg := NewAggregator(data, time.Hour, 100, time.Hour)
+	agg.AI = &ai.Client{BaseURL: aiServer.URL, APIKey: "test", Enabled: true, TriageEnabled: true}
+	for i, title := range []string{"human issue", "bot issue"} {
+		number := int64(i + 1)
+		event := &store.Event{
+			ID: ulid.Make().String(), Kind: store.WorkItemKindIssue, Action: "opened", Title: title, Actor: title,
+			SubjectNumber: &number, SenderIsBot: i == 1, PayloadSummary: map[string]any{"body": title + " body"},
+		}
+		if err := agg.Evaluate(ctx, normalizer.Result{Event: event}, "acme/demo"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := agg.FlushAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 {
+		t.Fatalf("每条 Issue 应只分诊一次，实际调用 %d 次", len(calls))
+	}
+	items, _, err := data.Outbox().List(ctx, store.ListFilter{})
+	if err != nil || len(items) != 2 {
+		t.Fatalf("两个渠道应各收到一条合并通知: %+v, error=%v", items, err)
+	}
+	for _, item := range items {
+		if !strings.Contains(item.BodyText, "Issue 智能分析与回复建议 #1") || !strings.Contains(item.BodyText, "human issue summary") {
+			t.Fatalf("渠道 %s 缺少真人 Issue 的分诊: %s", item.ChannelID, item.BodyText)
+		}
+		if got := strings.Contains(item.BodyText, "bot issue summary"); got != (item.ChannelID == "first-telegram") {
+			t.Fatalf("渠道 %s 的机器人内容没有遵循筛选: %s", item.ChannelID, item.BodyText)
+		}
+	}
+}
+
+func TestAggregatorRespectsEmergencyMute(t *testing.T) {
+	for _, threshold := range []int{1, 100} {
+		t.Run(fmt.Sprintf("threshold_%d", threshold), func(t *testing.T) {
+			data := openTestStore(t)
+			_ = seedChannel(t, data)
+			ctx := t.Context()
+			if _, err := data.Settings().Upsert(ctx, store.SystemSetting{
+				ID: "emergency-mute", Key: store.MuteAllSettingKey(),
+				ValueJSON: json.RawMessage(`{"muted":true,"reason":"排障期"}`),
+				UpdatedAt: time.Now().UTC(), UpdatedBy: "test",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			agg := NewAggregator(data, time.Hour, threshold, time.Hour)
+			for _, title := range []string{"first", "second"} {
+				event := &store.Event{ID: ulid.Make().String(), Kind: store.WorkItemKindIssue, Action: "opened", Title: title}
+				if err := agg.Evaluate(ctx, normalizer.Result{Event: event}, "acme/demo"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := agg.FlushAll(ctx); err != nil {
+				t.Fatal(err)
+			}
+			outbox, _, err := data.Outbox().List(ctx, store.ListFilter{})
+			if err != nil || len(outbox) == 0 {
+				t.Fatalf("静音时应留下投递审计记录: %+v, error=%v", outbox, err)
+			}
+			for _, item := range outbox {
+				if item.Status != store.OutboxSuppressed || item.SuppressedReason != "emergency_mute" {
+					t.Fatalf("紧急静音期间不应投递: %+v", item)
+				}
+			}
+		})
 	}
 }
 
@@ -569,10 +719,11 @@ func TestMultiInstanceAggregateIdempotency(t *testing.T) {
 		}
 	}
 	ctx := context.Background()
-	_ = agg1.Evaluate(ctx, normalizer.Result{Event: makeEvent("a")}, "acme/demo")
-	_ = agg1.Evaluate(ctx, normalizer.Result{Event: makeEvent("b")}, "acme/demo")
-	_ = agg2.Evaluate(ctx, normalizer.Result{Event: makeEvent("c")}, "acme/demo")
-	_ = agg2.Evaluate(ctx, normalizer.Result{Event: makeEvent("d")}, "acme/demo")
+	first, second := makeEvent("a"), makeEvent("b")
+	_ = agg1.Evaluate(ctx, normalizer.Result{Event: first}, "acme/demo")
+	_ = agg1.Evaluate(ctx, normalizer.Result{Event: second}, "acme/demo")
+	_ = agg2.Evaluate(ctx, normalizer.Result{Event: second}, "acme/demo")
+	_ = agg2.Evaluate(ctx, normalizer.Result{Event: first}, "acme/demo")
 	key := repoID + "|issue"
 	agg1.flush(key, nil)
 	agg2.flush(key, nil)
@@ -580,7 +731,7 @@ func TestMultiInstanceAggregateIdempotency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 时间桶幂等：两实例合并通知应收敛为 1 条（同渠道同桶）。
+	// 两实例接收同一组事件时应收敛，事件到达顺序可以不同。
 	if len(items) != 1 {
 		t.Fatalf("多实例应幂等为 1 条 outbox，got %d", len(items))
 	}
@@ -628,9 +779,7 @@ func TestSameWindowDoubleFlushEnqueuesBothBatches(t *testing.T) {
 	}
 }
 
-// TestMultiInstanceAggregateIdempotencyAcrossChannels 守护多渠道下的跨实例收敛：
-// 「本批次是否带批次指纹」必须按一次 flush 判定而不是按渠道判定，否则同一次 flush 的
-// 第 2..N 个渠道会在各副本落上不同的本地批指纹，同一条合并通知被重复投递。
+// 两个实例可能各自收到同一时间窗口中的一部分事件，分批冲刷时仍须覆盖每条事件。
 func TestMultiInstanceAggregateIdempotencyAcrossChannels(t *testing.T) {
 	data := openTestStore(t)
 	_ = seedChannel(t, data)
@@ -644,19 +793,18 @@ func TestMultiInstanceAggregateIdempotencyAcrossChannels(t *testing.T) {
 	agg1 := NewAggregator(data, time.Minute, 100, time.Minute)
 	agg2 := NewAggregator(data, time.Minute, 100, time.Minute)
 	repoID := ulid.Make().String()
-	// 显式给出互不相同的去重指纹：批次标识取自首事件，两个副本的事件集不同，
-	// 若批次指纹按渠道分别判定，第二个渠道就会落上两把不同的键而重复投递。
-	makeEvent := func(title, fingerprint string) *store.Event {
+	makeEvent := func(title string) *store.Event {
 		return &store.Event{
 			ID: ulid.Make().String(), Kind: store.WorkItemKindIssue, Action: "opened",
-			Title: title, RepositoryID: &repoID, DedupeFingerprint: fingerprint,
+			Title: title, RepositoryID: &repoID,
 		}
 	}
 	ctx := context.Background()
-	_ = agg1.Evaluate(ctx, normalizer.Result{Event: makeEvent("a", "fp-instance1-batch1")}, "acme/demo")
-	_ = agg1.Evaluate(ctx, normalizer.Result{Event: makeEvent("b", "fp-instance1-batch2")}, "acme/demo")
-	_ = agg2.Evaluate(ctx, normalizer.Result{Event: makeEvent("c", "fp-instance2-batch1")}, "acme/demo")
-	_ = agg2.Evaluate(ctx, normalizer.Result{Event: makeEvent("d", "fp-instance2-batch2")}, "acme/demo")
+	first, second, third := makeEvent("first-event"), makeEvent("second-event"), makeEvent("third-event")
+	_ = agg1.Evaluate(ctx, normalizer.Result{Event: first}, "acme/demo")
+	_ = agg1.Evaluate(ctx, normalizer.Result{Event: second}, "acme/demo")
+	_ = agg2.Evaluate(ctx, normalizer.Result{Event: second}, "acme/demo")
+	_ = agg2.Evaluate(ctx, normalizer.Result{Event: third}, "acme/demo")
 
 	key := repoID + "|issue"
 	agg1.flush(key, nil)
@@ -666,16 +814,18 @@ func TestMultiInstanceAggregateIdempotencyAcrossChannels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	perChannel := map[string]int{}
+	perChannel := map[string]string{}
 	for _, it := range items {
-		perChannel[it.ChannelID]++
+		perChannel[it.ChannelID] += it.BodyText
 	}
 	if len(perChannel) != 2 {
 		t.Fatalf("两个启用渠道都应收到合并通知，got %v", perChannel)
 	}
-	for chID, n := range perChannel {
-		if n != 1 {
-			t.Errorf("渠道 %s 收到 %d 条合并通知（跨实例应收敛为 1 条）", chID, n)
+	for chID, body := range perChannel {
+		for _, title := range []string{"first-event", "second-event", "third-event"} {
+			if strings.Count(body, title) != 1 {
+				t.Errorf("渠道 %s 必须只覆盖一次 %s，实际：%s", chID, title, body)
+			}
 		}
 	}
 }
@@ -904,11 +1054,19 @@ func TestAggregatorReloadFromMalformedSettingKeepsValidSettings(t *testing.T) {
 // （与 webhook 直发路径同一语义，避免聚合回放被硬顶截断）。
 func TestAggregatorFlushBudget(t *testing.T) {
 	data := openTestStore(t)
-	if got := (&Aggregator{Store: data}).flushBudget(); got != 30*time.Second {
+	if got := (&Aggregator{Store: data}).flushBudget(nil); got != 30*time.Second {
 		t.Fatalf("无 AI 时应为下限 30s，got %v", got)
 	}
-	if got := (&Aggregator{Store: data, AI: &ai.Client{Enabled: true, APIKey: "k", Timeout: 45 * time.Second}}).flushBudget(); got != 55*time.Second {
+	agg := &Aggregator{Store: data, AI: &ai.Client{Enabled: true, TriageEnabled: true, APIKey: "k", Timeout: 45 * time.Second}}
+	if got := agg.flushBudget(nil); got != 55*time.Second {
 		t.Fatalf("AI 45s 超时应放宽为 55s，got %v", got)
+	}
+	opened := preparedEvent{
+		Result:   normalizer.Result{Event: &store.Event{Kind: store.WorkItemKindIssue, Action: "opened"}},
+		Channels: []store.NotificationChannel{{ID: "telegram"}},
+	}
+	if got := agg.flushBudget([]preparedEvent{opened, opened}); got != 100*time.Second {
+		t.Fatalf("应为两条新 Issue 分别预留完整的请求时间，实际 %s", got)
 	}
 }
 

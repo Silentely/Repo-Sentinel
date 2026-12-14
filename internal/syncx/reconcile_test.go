@@ -1164,14 +1164,16 @@ func (s readFailingWorkItems) GetByRepoNumber(context.Context, string, int) (sto
 // workItemsFailingStore 仅替换 WorkItems()，其余存储能力委派给真实 store。
 type workItemsFailingStore struct {
 	store.Store
-	workItems store.WorkItemStore
+	wrapWorkItems func(store.WorkItemStore) store.WorkItemStore
 }
 
-func (s workItemsFailingStore) WorkItems() store.WorkItemStore { return s.workItems }
+func (s workItemsFailingStore) WorkItems() store.WorkItemStore {
+	return s.wrapWorkItems(s.Store.WorkItems())
+}
 
 func (s workItemsFailingStore) WithTx(ctx context.Context, callback func(store.Store) error) error {
 	return s.Store.WithTx(ctx, func(tx store.Store) error {
-		return callback(workItemsFailingStore{Store: tx, workItems: s.workItems})
+		return callback(workItemsFailingStore{Store: tx, wrapWorkItems: s.wrapWorkItems})
 	})
 }
 
@@ -1189,7 +1191,7 @@ func TestReconcileWorkItemUpsertFailureNotSilent(t *testing.T) {
 			"labels":     []any{}, "assignees": []any{},
 		}}
 	}
-	failing := workItemsFailingStore{Store: data, workItems: upsertFailingWorkItems{data.WorkItems()}}
+	failing := workItemsFailingStore{Store: data, wrapWorkItems: func(items store.WorkItemStore) store.WorkItemStore { return upsertFailingWorkItems{items} }}
 
 	var buf bytes.Buffer
 	r := &Reconciler{Store: failing, GitHub: fake.client, Logger: slog.New(slog.NewJSONHandler(&buf, nil))}
@@ -1237,7 +1239,7 @@ func TestReconcileBaselineWorkItemFailureDoesNotFinishBaseline(t *testing.T) {
 			"user":       map[string]any{"login": "alice"}, "labels": []any{}, "assignees": []any{},
 		}}
 	}
-	failing := workItemsFailingStore{Store: data, workItems: upsertFailingWorkItems{data.WorkItems()}}
+	failing := workItemsFailingStore{Store: data, wrapWorkItems: func(items store.WorkItemStore) store.WorkItemStore { return upsertFailingWorkItems{items} }}
 	r := &Reconciler{Store: failing, GitHub: fake.client}
 	if err := r.ReconcileRepository(ctx, repo); err != nil {
 		t.Fatalf("基线单条写入失败不应让整轮报错: %v", err)
@@ -1266,7 +1268,7 @@ func TestReconcileWorkItemReadFailureSkipsEnrich(t *testing.T) {
 			"labels":       []any{}, "assignees": []any{},
 		}}
 	}
-	failing := workItemsFailingStore{Store: data, workItems: readFailingWorkItems{data.WorkItems()}}
+	failing := workItemsFailingStore{Store: data, wrapWorkItems: func(items store.WorkItemStore) store.WorkItemStore { return readFailingWorkItems{items} }}
 
 	var buf bytes.Buffer
 	r := &Reconciler{Store: failing, GitHub: fake.client, Logger: slog.New(slog.NewJSONHandler(&buf, nil))}
@@ -1413,6 +1415,12 @@ type mockReconcileEvaluator struct {
 	events []normalizer.Result
 }
 
+type failedReconcileEvaluator struct{}
+
+func (failedReconcileEvaluator) Evaluate(context.Context, normalizer.Result, string) error {
+	return errors.New("transient outbox error")
+}
+
 func (m *mockReconcileEvaluator) Evaluate(ctx context.Context, res normalizer.Result, repoName string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1431,6 +1439,8 @@ func TestReconciler_CompensatoryNotificationDispatched(t *testing.T) {
 				"number": 42, "state": "open", "title": "Missed Webhook Bug",
 				"html_url":   "https://github.com/acme/demo/issues/42",
 				"updated_at": updated.Format(time.RFC3339),
+				"created_at": updated.Add(-time.Minute).Format(time.RFC3339),
+				"body":       "Issue 正文供自动分诊",
 				"user":       map[string]any{"login": "alice"},
 				"labels":     []any{}, "assignees": []any{},
 			},
@@ -1450,6 +1460,15 @@ func TestReconciler_CompensatoryNotificationDispatched(t *testing.T) {
 	}
 	if eval.events[0].Event == nil || eval.events[0].Event.Title != "Missed Webhook Bug" {
 		t.Errorf("unexpected event: %+v", eval.events[0].Event)
+	}
+	if event := eval.events[0].Event; event.Action != "opened" || event.PayloadSummary["body"] != "Issue 正文供自动分诊" {
+		t.Fatalf("对账应创建带正文的 opened 事件: %+v", event)
+	}
+	// 同一 Issue 的真实 Webhook 即使带有另一份更新时间与标题，也只补一次。
+	raw := []byte(`{"action":"opened","installation":{"id":4242},"repository":{"name":"demo","full_name":"acme/demo","owner":{"login":"acme"}},"issue":{"number":42,"title":"Earlier title","state":"open","updated_at":"2026-12-13T17:54:15Z","user":{"login":"alice"}}}`)
+	res, err := (&normalizer.Processor{Store: data}).Process(ctx, "issues", "late-webhook", raw)
+	if err != nil || res.Event != nil {
+		t.Fatalf("晚到的 opened 不应重复生成事件: %+v, %v", res, err)
 	}
 }
 
@@ -1482,6 +1501,103 @@ func TestReconciler_CompensatoryNotificationRateLimit(t *testing.T) {
 	defer eval.mu.Unlock()
 	if len(eval.events) != maxCompensatoryNotificationsPerRound {
 		t.Fatalf("expected rate-limited %d notifications, got %d", maxCompensatoryNotificationsPerRound, len(eval.events))
+	}
+}
+
+func TestReconciler_CompensatesOpenedAfterWorkItemSnapshotExists(t *testing.T) {
+	data, fake, repo := newReconcileFixture(t)
+	createdAt := time.Now().UTC().Truncate(time.Second)
+	baselineAt := createdAt.Add(-time.Hour)
+	repo.BaselineFinishedAt = &baselineAt
+	repo, err := data.Repositories().Upsert(t.Context(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(fmt.Sprintf(`{"action":"status_changed","installation":{"id":4242},"repository":{"name":"demo","full_name":"acme/demo","owner":{"login":"acme"}},"issue":{"number":42,"title":"Missed opened","state":"open","updated_at":%q,"user":{"login":"alice"}}}`, createdAt.Format(time.RFC3339)))
+	if _, err := (&normalizer.Processor{Store: data}).Process(t.Context(), "issues", "status", raw); err != nil {
+		t.Fatal(err)
+	}
+	fake.issuesFn = func(int) any {
+		return []map[string]any{{
+			"number": 42, "state": "open", "title": "Missed opened", "body": "Steps to reproduce",
+			"html_url": "https://github.com/acme/demo/issues/42", "created_at": createdAt, "updated_at": createdAt,
+			"user": map[string]any{"login": "alice"},
+		}}
+	}
+	eval := &mockReconcileEvaluator{}
+	r := &Reconciler{Store: data, GitHub: fake.client, Evaluator: eval}
+	for range 2 {
+		if err := r.ReconcileRepository(t.Context(), repo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(eval.events) != 1 || eval.events[0].Event.Action != "opened" {
+		t.Fatalf("应补发且仅补发一次 opened 事件，实际 %+v", eval.events)
+	}
+}
+
+func TestReconciler_RetriesCompensationAfterEvaluatorFailure(t *testing.T) {
+	data, fake, repo := newReconcileFixture(t)
+	createdAt := time.Now().UTC().Truncate(time.Second)
+	fake.issuesFn = func(int) any {
+		return []map[string]any{{
+			"number": 42, "state": "open", "title": "Retry", "created_at": createdAt, "updated_at": createdAt,
+			"html_url": "https://github.com/acme/demo/issues/42", "user": map[string]any{"login": "alice"},
+		}}
+	}
+	first := &Reconciler{Store: data, GitHub: fake.client, Evaluator: failedReconcileEvaluator{}}
+	if err := first.ReconcileRepository(t.Context(), repo); err != nil {
+		t.Fatal(err)
+	}
+	events := listEvents(t, data, repo.ID)
+	if len(events) != 1 || events[0].Action != "opened" {
+		t.Fatalf("失败后应保留持久事件: %+v", events)
+	}
+	// GitHub 不再返回该 Issue，重启后的对账也应继续已保存的通知评估。
+	fake.issuesFn = func(int) any { return []any{} }
+	eval := &mockReconcileEvaluator{}
+	r := &Reconciler{Store: data, GitHub: fake.client, Evaluator: eval}
+	for range 2 {
+		if err := r.ReconcileRepository(t.Context(), repo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(eval.events) != 1 || eval.events[0].Event.ID != events[0].ID {
+		t.Fatalf("应使用持久化 Event ID 仅重试一次通知，实际 %+v", eval.events)
+	}
+}
+
+func TestReconciler_CompensatesPullRequestCloseOnce(t *testing.T) {
+	data, fake, repo := newReconcileFixture(t)
+	ctx := t.Context()
+	closedAt := time.Now().UTC().Truncate(time.Second)
+	openedAt := closedAt.Add(-time.Hour)
+	if _, _, err := data.WorkItems().UpsertIfNewer(ctx, store.WorkItem{
+		RepositoryID: repo.ID, Kind: store.WorkItemKindPR, Number: 7, Title: "Pending review",
+		State: "open", Author: "alice", SourceUpdatedAt: openedAt, StateHash: "open",
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	fake.issuesFn = func(int) any {
+		return []map[string]any{{
+			"number": 7, "state": "closed", "title": "Close PR", "updated_at": closedAt.Add(time.Second), "closed_at": closedAt,
+			"html_url": "https://github.com/acme/demo/pull/7", "user": map[string]any{"login": "alice"},
+			"pull_request": map[string]any{"url": "https://api.github.com/repos/acme/demo/pulls/7"},
+		}}
+	}
+	eval := &mockReconcileEvaluator{}
+	r := &Reconciler{Store: data, GitHub: fake.client, Evaluator: eval}
+	if err := r.ReconcileRepository(ctx, repo); err != nil {
+		t.Fatal(err)
+	}
+	if len(eval.events) != 1 || eval.events[0].Event.Action != "closed" || !eval.events[0].Event.OccurredAt.Equal(closedAt) {
+		t.Fatalf("应生成可定时去重的 PR 关闭通知，实际 %+v", eval.events)
+	}
+
+	raw := []byte(fmt.Sprintf(`{"action":"closed","installation":{"id":4242},"repository":{"name":"demo","full_name":"acme/demo","owner":{"login":"acme"}},"pull_request":{"number":7,"title":"Old title","state":"closed","updated_at":%q,"closed_at":%q,"user":{"login":"alice"}}}`, closedAt.Format(time.RFC3339), closedAt.Format(time.RFC3339)))
+	res, err := (&normalizer.Processor{Store: data}).Process(ctx, "pull_request", "late-close", raw)
+	if err != nil || res.Event != nil || res.ExistingEvent == nil || res.ExistingEvent.ID != eval.events[0].Event.ID {
+		t.Fatalf("迟到的 PR 关闭 Webhook 应命中补偿事件: %+v, %v", res, err)
 	}
 }
 

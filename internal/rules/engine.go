@@ -233,6 +233,15 @@ func (e *Engine) evaluatePrepared(ctx context.Context, prep preparedEvent, repoF
 	prepMap := make(map[string]store.NotificationChannel, len(prep.Channels))
 	for _, ch := range prep.Channels {
 		if latest, ok := latestMap[ch.ID]; ok {
+			if res.ExistingEvent != nil {
+				covered, err := e.Store.Outbox().CoversEvent(ctx, ev.ID, ch.ID)
+				if err != nil {
+					return err
+				}
+				if covered {
+					continue
+				}
+			}
 			activeChannels = append(activeChannels, latest)
 			prepMap[ch.ID] = latest
 		}

@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Silentely/Repo-Sentinel/internal/ai"
@@ -30,6 +32,10 @@ const (
 
 type Evaluator interface {
 	Evaluate(ctx context.Context, res normalizer.Result, repoFullName string) error
+}
+
+type deferredEvaluator interface {
+	EvaluateWithCompletion(context.Context, normalizer.Result, string, func(error)) (bool, error)
 }
 
 // Service 处理验签后的 Webhook 负载并更新投递状态。
@@ -173,6 +179,8 @@ func (s *Service) Process(rowID, eventType, deliveryID, claimToken string, body 
 		forkSyncPR = forksync.IsSyncPROpened(processCtx, s.Store.Settings(), eventType, body)
 	}
 	proc := &normalizer.Processor{Store: s.Store, Logger: s.Logger, ForkSyncPullRequest: forkSyncPR}
+	normalizeDeliveryID := deliveryID
+	recoverNotification := false
 	if s.Store != nil {
 		row, err := s.Store.WebhookDeliveries().Get(processCtx, rowID)
 		if err != nil && processCtx.Err() == nil && !errors.Is(err, store.ErrNotFound) {
@@ -180,6 +188,14 @@ func (s *Service) Process(rowID, eventType, deliveryID, claimToken string, body 
 			return
 		}
 		proc.ReceivedAt = row.ReceivedAt
+		recoverNotification = row.AttemptCount > 1
+		if originalID, suffix, replay := strings.Cut(deliveryID, "-replay-"); replay {
+			replayNumber, _, _ := strings.Cut(suffix, "-replay-")
+			if _, parseErr := strconv.ParseInt(replayNumber, 10, 64); parseErr == nil {
+				normalizeDeliveryID = originalID
+				recoverNotification = true
+			}
+		}
 	}
 	if s.Store != nil && eventType == "pull_request" {
 		if err := forksync.ObservePullRequestLifecycle(processCtx, s.Store, body, proc.ReceivedAt); err != nil {
@@ -188,7 +204,7 @@ func (s *Service) Process(rowID, eventType, deliveryID, claimToken string, body 
 			return
 		}
 	}
-	res, err := proc.Process(processCtx, eventType, deliveryID, body)
+	res, err := proc.Process(processCtx, eventType, normalizeDeliveryID, body)
 	if err != nil {
 		s.markFailed(rowID, deliveryID, eventType, "normalize_failed", claimToken)
 		// 规范化失败时仓库信息尚未解析出来，repo 留空由调用方从日志链路定位。
@@ -204,10 +220,36 @@ func (s *Service) Process(rowID, eventType, deliveryID, claimToken string, body 
 	if !forkSyncPR {
 		s.maybeTriggerAICodeReview(res, body)
 	}
+	if res.Event == nil && res.ExistingEvent != nil && recoverNotification {
+		res.Event = res.ExistingEvent
+		res.SuppressNotify = res.Event.SuppressNotification
+	}
 
 	if res.Event != nil && !res.SuppressNotify {
 		var err error
-		if s.Evaluator != nil {
+		if deferred, ok := s.Evaluator.(deferredEvaluator); ok {
+			leaseCtx, stopLease := context.WithCancel(s.baseContext())
+			pending, evalErr := deferred.EvaluateWithCompletion(processCtx, res, repoName, func(flushErr error) {
+				defer stopLease()
+				if flushErr != nil {
+					// Keep a claimed delivery recoverable if the aggregate could not be persisted.
+					s.logError("notification persistence failed", deliveryID, eventType, "aggregate_flush_failed", repoName, flushErr.Error(), time.Since(startedAt).Milliseconds())
+					if claimToken == "" {
+						s.markFailed(rowID, deliveryID, eventType, "rule_failed", claimToken)
+					}
+					return
+				}
+				s.finishProcessed(rowID, eventType, deliveryID, claimToken, repoName, res, startedAt)
+			})
+			if pending && evalErr == nil {
+				if claimToken != "" {
+					go s.keepProcessingClaim(leaseCtx, rowID, deliveryID, claimToken)
+				}
+				return
+			}
+			stopLease()
+			err = evalErr
+		} else if s.Evaluator != nil {
 			err = s.Evaluator.Evaluate(processCtx, res, repoName)
 		} else {
 			err = (&rules.Engine{Store: s.Store, AI: s.AI, Logger: s.Logger, GitHub: s.GitHub, JevRuntime: s.JevRuntime}).Evaluate(processCtx, res, repoName)
@@ -219,6 +261,32 @@ func (s *Service) Process(rowID, eventType, deliveryID, claimToken string, body 
 			return
 		}
 	}
+	s.finishProcessed(rowID, eventType, deliveryID, claimToken, repoName, res, startedAt)
+}
+
+func (s *Service) keepProcessingClaim(ctx context.Context, rowID, deliveryID, claimToken string) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			renewCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			ok, err := s.Store.WebhookDeliveries().RenewProcessingClaim(renewCtx, rowID, claimToken, time.Now().Add(3*time.Minute))
+			cancel()
+			if err != nil {
+				if ctx.Err() == nil && s.Logger != nil {
+					s.Logger.Warn("webhook claim renewal failed", "delivery_id", deliveryID, "error", err.Error())
+				}
+			} else if !ok {
+				return
+			}
+		}
+	}
+}
+
+func (s *Service) finishProcessed(rowID, eventType, deliveryID, claimToken, repoName string, res normalizer.Result, startedAt time.Time) {
 	s.broadcastStage(DeliveryStageRulesEvaluated, deliveryID, time.Since(startedAt).Milliseconds(), "rules evaluated")
 	if res.Event != nil && !res.SuppressNotify {
 		s.broadcastStage(DeliveryStageOutboxQueued, deliveryID, time.Since(startedAt).Milliseconds(), "outbox queued")

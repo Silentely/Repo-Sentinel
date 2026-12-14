@@ -686,6 +686,7 @@ type TransitionResult struct {
 
 // WebhookDeliveryStore delivery 去重与查询。
 type WebhookDeliveryStore interface {
+	RenewProcessingClaim(ctx context.Context, id, claimToken string, until time.Time) (bool, error)
 	Create(context.Context, WebhookDelivery) (WebhookDelivery, error)
 	Get(context.Context, string) (WebhookDelivery, error)
 	GetByDeliveryID(context.Context, string) (WebhookDelivery, error)
@@ -745,6 +746,7 @@ type EventStore interface {
 	Get(context.Context, string) (Event, error)
 	Create(context.Context, Event) (Event, error)
 	GetByFingerprint(context.Context, string) (Event, error)
+	FindWorkItemEvent(ctx context.Context, repoID, kind string, number int64, action string, occurredAt time.Time) (Event, error)
 	List(context.Context, ListFilter) ([]Event, PageResult, error)
 	CountSince(context.Context, time.Time) (int, error)
 	// ListSince 查询指定时间之后的事件，按时间倒序，limit 控制最大返回数。
@@ -802,6 +804,7 @@ type ChannelStore interface {
 // OutboxStore 通知 Outbox。
 type OutboxStore interface {
 	HasActiveClaim(context.Context, string, string) (bool, error)
+	CoversEvent(ctx context.Context, eventID, channelID string) (bool, error)
 	Create(context.Context, NotificationOutbox) (NotificationOutbox, error)
 	ClaimDue(context.Context, time.Time, time.Duration, int) ([]NotificationOutbox, error)
 	// MarkSent / MarkRetry / MarkDead 都带在途状态守卫，返回值指示是否真的推进了状态：

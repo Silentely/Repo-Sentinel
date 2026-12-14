@@ -6,9 +6,79 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
+	"sync"
 	"testing"
 )
+
+func TestSendTelegramRetriesParseErrorsAsPlainTextOnce(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+	}{
+		{name: "plain text accepted", status: http.StatusOK},
+		{name: "plain text rejected", status: http.StatusBadRequest},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var requests []map[string]any
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Errorf("解析请求失败：%v", err)
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				requests = append(requests, body)
+				if len(requests) == 2 && test.status == http.StatusOK {
+					_, _ = io.WriteString(w, `{"ok":true}`)
+					return
+				}
+				if len(requests) > 2 {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"ok":false,"description":"Bad Request: can't parse entities"}`)
+			}))
+			t.Cleanup(server.Close)
+			worker := &Worker{Client: server.Client()}
+			const issueURL = "https://github.com/acme/demo/issues/21"
+			actions := []map[string]string{{"text": "回复", "action": "issue_reply_draft", "token": "action-token"}}
+			err := worker.sendTelegramDirectWithActions(t.Context(), server.URL, "123", "fake-token", "<b>Issue</b> &amp; text", issueURL, "", "", actions)
+			mu.Lock()
+			defer mu.Unlock()
+			if len(requests) != 2 {
+				t.Fatalf("应只发送 HTML 请求和一次纯文本请求，实际 %d 次：%v", len(requests), err)
+			}
+			if requests[0]["parse_mode"] != "HTML" {
+				t.Errorf("第一次请求应默认使用 HTML，实际 %+v", requests[0])
+			}
+			retry := requests[1]
+			if _, exists := retry["parse_mode"]; exists || retry["text"] != "Issue & text" {
+				t.Errorf("第二次请求应为纯文本且省略 parse_mode，实际 %+v", retry)
+			}
+			markup, ok := retry["reply_markup"].(map[string]any)
+			if !ok {
+				t.Fatal("纯文本请求缺少链接按钮")
+			}
+			buttons, errMarshal := json.Marshal(markup["inline_keyboard"])
+			if errMarshal != nil || !strings.Contains(string(buttons), issueURL) || !strings.Contains(string(buttons), "回复") ||
+				!reflect.DeepEqual(requests[0]["reply_markup"], markup) {
+				t.Errorf("纯文本请求应保留 GitHub 链接和操作按钮，实际 %s", buttons)
+			}
+			if test.status == http.StatusOK && err != nil {
+				t.Errorf("纯文本成功后应返回 nil，实际 %v", err)
+			}
+			if test.status == http.StatusBadRequest && deliveryErrorCode(err) != "telegram_client_error_400" {
+				t.Errorf("第二次 400 应返回客户端错误，实际 %v", err)
+			}
+		})
+	}
+}
 
 func TestSendTelegramIncludesReplyMarkup(t *testing.T) {
 	var receivedBody map[string]any

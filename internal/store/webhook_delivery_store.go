@@ -400,6 +400,14 @@ AND ((status = 'accepted' AND received_at < ?)
 	return out, nil
 }
 
+func (s *webhookDeliveryStore) RenewProcessingClaim(ctx context.Context, id, claimToken string, until time.Time) (bool, error) {
+	n, err := s.client.WebhookDelivery.Update().Where(
+		webhookdelivery.IDEQ(id), webhookdelivery.StatusEQ(DeliveryProcessing),
+		webhookdelivery.ClaimTokenEQ(claimToken),
+	).SetClaimedUntil(until.UTC()).Save(ctx)
+	return n == 1, mapStoreError(err)
+}
+
 func (s *webhookDeliveryStore) MarkProcessed(ctx context.Context, id string, claimToken string) (TransitionResult, error) {
 	now := time.Now().UTC()
 	db := s.getDB()

@@ -944,16 +944,23 @@ func (w *Worker) sendTelegramDirectWithOptions(ctx context.Context, api, chatID,
 	if parseMode == "" {
 		parseMode = "HTML"
 	}
+	return w.sendTelegramRequest(ctx, api, chatID, text, htmlURL, parseMode, chatOpsToken, webAppURL, extraRows...)
+}
+
+func (w *Worker) sendTelegramRequest(ctx context.Context, api, chatID, text, htmlURL, parseMode, chatOpsToken, webAppURL string, extraRows ...[]map[string]string) error {
 	if parseMode == "HTML" {
 		text = formatTelegramExpandableBlocks(text, htmlURL != "")
 		text = SanitizeTelegramHTML(text)
 	}
-	text = truncateTelegramText(text)
 	payload := map[string]any{
 		"chat_id":                  chatID,
-		"text":                     text,
-		"parse_mode":               parseMode,
 		"disable_web_page_preview": true,
+	}
+	if parseMode == "" {
+		payload["text"] = truncateRunes(text, telegramTextLimit)
+	} else {
+		payload["text"] = truncateTelegramText(text)
+		payload["parse_mode"] = parseMode
 	}
 	var appLink string
 	if w != nil {
@@ -994,7 +1001,8 @@ func (w *Worker) sendTelegramDirectWithOptions(ctx context.Context, api, chatID,
 		if w.Logger != nil {
 			w.Logger.Warn("telegram html parse failed, auto falling back to plain text", "chat_id", chatID, "error", detail)
 		}
-		return w.sendTelegramDirectWithOptions(ctx, api, chatID, token, htmlToPlainText(text), htmlURL, "", chatOpsToken, webAppURL, extraRows...)
+		_ = resp.Body.Close()
+		return w.sendTelegramRequest(ctx, api, chatID, htmlToPlainText(text), htmlURL, "", chatOpsToken, webAppURL, extraRows...)
 	}
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 		// 客户端禁跟随重定向（ErrUseLastResponse 防 SSRF）：3xx 说明消息未送达，

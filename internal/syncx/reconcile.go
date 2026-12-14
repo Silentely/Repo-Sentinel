@@ -18,6 +18,7 @@ import (
 	"github.com/Silentely/Repo-Sentinel/internal/githubx"
 	"github.com/Silentely/Repo-Sentinel/internal/normalizer"
 	"github.com/Silentely/Repo-Sentinel/internal/store"
+	"github.com/Silentely/Repo-Sentinel/internal/textutil"
 	"github.com/oklog/ulid/v2"
 )
 
@@ -278,6 +279,10 @@ const prEnrichBudgetPerRound = 25
 func (r *Reconciler) syncIssues(ctx context.Context, token string, repo store.Repository, since *time.Time, baseline, wantIssues, wantPRs bool) (softFailed bool, err error) {
 	enrichBudget := prEnrichBudgetPerRound
 	compensatoryCount := 0
+	if !baseline && r.Evaluator != nil {
+		compensatoryCount, err = r.retryReconciledNotifications(ctx, repo)
+		softFailed = err != nil
+	}
 
 	// PR Check/Status 上下文改用 GraphQL 单批拉取（仅需 PR、且非基线时每仓一次）：
 	// 权限缺失时按计划跳过本轮 enrich（严禁回退 REST）；网络/5xx 时回退既有 REST enrich。
@@ -349,6 +354,9 @@ func (r *Reconciler) syncIssues(ctx context.Context, token string, repo store.Re
 				LabelsJSON: labels, AssigneesJSON: assignees, Milestone: milestone,
 				Draft: it.Draft, HTMLURL: it.HTMLURL, SourceUpdatedAt: it.UpdatedAt, StateHash: hash,
 			}
+			if it.PullRequest != nil {
+				item.Merged = !it.PullRequest.MergedAt.IsZero()
+			}
 
 			// PR 审核/检查状态 enrich（仅对 PR 且非基线同步）：
 			// 每次调用需 4 次 GitHub API，对新/变化/检查进行中的 PR 才触发，且受单轮预算约束。
@@ -391,13 +399,48 @@ func (r *Reconciler) syncIssues(ctx context.Context, token string, repo store.Re
 				}
 			}
 
-			var saved store.WorkItem
-			var updated bool
+			var created store.Event
 			err := r.monitorCommit(ctx, repo, func(tx store.Store) error {
-				var err error
-				saved, updated, err = tx.WorkItems().UpsertIfNewer(ctx, item, knownExisting)
-				return err
+				var previous store.WorkItem
+				if !baseline {
+					// Read under the installation lock. A webhook may have run during PR enrichment.
+					var err error
+					previous, err = tx.WorkItems().GetByRepoNumber(ctx, repo.ID, it.Number)
+					if err != nil && !errors.Is(err, store.ErrNotFound) {
+						return err
+					}
+					knownExisting = &previous
+				}
+				saved, updated, err := tx.WorkItems().UpsertIfNewer(ctx, item, knownExisting)
+				if err != nil || baseline {
+					return err
+				}
+				var action string
+				var occurredAt time.Time
+				if !it.UpdatedAt.Before(saved.SourceUpdatedAt) && saved.State == it.State {
+					action, occurredAt = reconcileWorkItemAction(repo, previous, it)
+				}
+				if action == "" {
+					if !updated {
+						return nil
+					}
+					action, occurredAt = "updated", saved.SourceUpdatedAt
+				}
+				atCapacity := r.Evaluator != nil && compensatoryCount >= maxCompensatoryNotificationsPerRound
+				created, err = createReconciledWorkItemEvent(ctx, tx, repo, saved, it, action, occurredAt, atCapacity)
+				if err != nil || created.ID == "" || action == "updated" || r.Evaluator == nil {
+					return err
+				}
+				return stageReconciledNotification(ctx, tx, repo.ID, created.ID)
 			})
+			if errors.Is(err, errCompensationBudget) {
+				// Keep the cursor so skipped items can be picked up by the next round.
+				softFailed = true
+				if r.Logger != nil {
+					r.Logger.Warn("compensatory notification burst limit reached", "repo", repo.FullName, "limit", maxCompensatoryNotificationsPerRound)
+				}
+				continue
+			}
 			if errors.Is(err, store.ErrConflict) {
 				return true, nil
 			}
@@ -412,46 +455,12 @@ func (r *Reconciler) syncIssues(ctx context.Context, token string, repo store.Re
 				}
 				continue
 			}
-			if !updated || baseline {
+			if created.ID == "" || created.Action == "updated" || r.Evaluator == nil {
 				continue
 			}
-			fp := normalizer.Fingerprint("reconcile", repo.FullName, kind, normalizer.ResourceIdentity(kind, int64(saved.Number), 0), "reconcile", saved.SourceUpdatedAt, hash)
-			if _, err := r.Store.Events().GetByFingerprint(ctx, fp); err == nil {
-				continue
-			}
-			num := int64(saved.Number)
-			src := saved.SourceUpdatedAt
-			var created store.Event
-			err = r.monitorCommit(ctx, repo, func(tx store.Store) error {
-				var err error
-				created, err = tx.Events().Create(ctx, store.Event{
-					ID: ulid.Make().String(), Source: "reconcile", Kind: kind, Action: "updated",
-					RepositoryID: &repo.ID, SubjectNumber: &num, Title: saved.Title, Actor: saved.Author,
-					SenderIsBot: saved.AuthorIsBot,
-					OccurredAt:  saved.SourceUpdatedAt, SourceUpdatedAt: &src, HTMLURL: saved.HTMLURL,
-					SuppressNotification: false, DedupeFingerprint: fp, StateHash: hash,
-					PayloadSummary: map[string]any{"state": saved.State},
-				})
-				return err
-			})
-			if err != nil {
-				if r.Logger != nil {
-					// 事件落库失败意味着通知丢失，必须留痕。
-					r.Logger.Warn("reconcile event create failed", "repo", repo.FullName, "kind", kind, "error_code", "event_create_failed", "error", err.Error())
-				}
-			} else if r.Evaluator != nil {
-				if compensatoryCount < maxCompensatoryNotificationsPerRound {
-					compensatoryCount++
-					if evalErr := r.Evaluator.Evaluate(ctx, normalizer.Result{
-						Event:      &created,
-						Repository: &repo,
-						Updated:    true,
-					}, repo.FullName); evalErr != nil && r.Logger != nil {
-						r.Logger.Warn("compensatory notification evaluation failed", "repo", repo.FullName, "error_code", "compensatory_eval_failed", "error", evalErr.Error())
-					}
-				} else if r.Logger != nil {
-					r.Logger.Warn("compensatory notification burst limit reached", "repo", repo.FullName, "limit", maxCompensatoryNotificationsPerRound)
-				}
+			compensatoryCount++
+			if err := r.evaluateReconciledNotification(ctx, repo, created, false); err != nil {
+				softFailed = true
 			}
 		}
 		if len(items) < 100 {
@@ -459,6 +468,70 @@ func (r *Reconciler) syncIssues(ctx context.Context, token string, repo store.Re
 		}
 	}
 	return softFailed, nil
+}
+
+var errCompensationBudget = errors.New("compensatory notification limit reached")
+
+func reconcileWorkItemAction(repo store.Repository, previous store.WorkItem, item githubx.IssueItem) (string, time.Time) {
+	if item.State == "open" {
+		createdAt := item.CreatedAt
+		if previous.ID == "" && createdAt.IsZero() {
+			createdAt = item.UpdatedAt
+		}
+		// A known snapshot can predate its opened webhook. The API's creation time
+		// and completed baseline establish that this was created while monitored.
+		if repo.BaselineFinishedAt == nil && previous.ID == "" ||
+			repo.BaselineFinishedAt != nil && createdAt.After(*repo.BaselineFinishedAt) {
+			return "opened", createdAt
+		}
+	}
+	if item.State == "closed" {
+		closedAt := item.ClosedAt
+		if closedAt.IsZero() && item.PullRequest != nil {
+			closedAt = item.PullRequest.MergedAt
+		}
+		if !closedAt.IsZero() && (previous.State == "open" ||
+			repo.BaselineFinishedAt != nil && closedAt.After(*repo.BaselineFinishedAt)) {
+			return "closed", closedAt
+		}
+	}
+	return "", time.Time{}
+}
+
+func createReconciledWorkItemEvent(ctx context.Context, tx store.Store, repo store.Repository, saved store.WorkItem, item githubx.IssueItem, action string, occurredAt time.Time, atCapacity bool) (store.Event, error) {
+	num := int64(saved.Number)
+	fp := normalizer.WorkItemEventFingerprint(repo.ID, saved.Kind, num, action, occurredAt)
+	if action == "updated" {
+		fp = normalizer.Fingerprint("reconcile", repo.FullName, saved.Kind, normalizer.ResourceIdentity(saved.Kind, num, 0), "reconcile", occurredAt, saved.StateHash)
+		if _, err := tx.Events().GetByFingerprint(ctx, fp); !errors.Is(err, store.ErrNotFound) {
+			return store.Event{}, err
+		}
+	} else {
+		lookupTime := occurredAt
+		if action == "opened" {
+			lookupTime = time.Time{}
+		}
+		if _, err := tx.Events().FindWorkItemEvent(ctx, repo.ID, saved.Kind, num, action, lookupTime); !errors.Is(err, store.ErrNotFound) {
+			return store.Event{}, err
+		}
+		if atCapacity {
+			return store.Event{}, errCompensationBudget
+		}
+	}
+	src := saved.SourceUpdatedAt
+	payload := map[string]any{
+		"state": saved.State, "draft": saved.Draft, "labels": saved.LabelsJSON, "assignees": saved.AssigneesJSON, "milestone": saved.Milestone,
+	}
+	if action == "opened" && saved.Kind == store.WorkItemKindIssue {
+		payload["body"] = textutil.TruncateUTF8Bytes(strings.TrimSpace(item.Body), textutil.MaxBodyTextBytes)
+	}
+	return tx.Events().Create(ctx, store.Event{
+		ID: ulid.Make().String(), Source: "reconcile", Kind: saved.Kind, Action: action,
+		RepositoryID: &repo.ID, SubjectNumber: &num, Title: saved.Title, Actor: saved.Author,
+		SenderIsBot: saved.AuthorIsBot, OccurredAt: occurredAt, SourceUpdatedAt: &src, HTMLURL: saved.HTMLURL,
+		DedupeFingerprint: fp,
+		StateHash:         saved.StateHash, PayloadSummary: payload,
+	})
 }
 
 // fetchPRContextsBatch 用一次 GraphQL 批量拉取 OPEN PR 及其 Check/Status 上下文，
