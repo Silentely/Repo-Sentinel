@@ -9,6 +9,7 @@ import {
   type TmaEventDetailData,
 } from "../lib/tma-api";
 import { bindTmaBackButton, getTmaStartParam, tmaHaptics } from "../lib/tma-sdk";
+import "../tma.css";
 
 type TabType = "logs" | "diff" | "checks";
 
@@ -171,8 +172,8 @@ export function TmaEventDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-center text-sm text-[var(--tg-theme-hint-color,#94a3b8)]">
-        <div className="w-8 h-8 mb-3 border-2 border-current border-t-transparent rounded-full animate-spin opacity-60" />
+      <div className="tma-center-state">
+        <div className="tma-spinner" />
         <p>加载事件详情中…</p>
       </div>
     );
@@ -180,12 +181,11 @@ export function TmaEventDetailPage() {
 
   if (error || !detail) {
     return (
-      <div className="rounded-xl p-6 text-center bg-[var(--tg-theme-secondary-bg-color,#1e293b)] border border-rose-500/30">
-        <p className="text-sm text-rose-400 mb-4">{error || "事件未找到"}</p>
-        <Link
-          to="/tma/dashboard"
-          className="inline-block px-4 py-2 text-xs font-semibold rounded-lg bg-[var(--tg-theme-button-color,#38bdf8)] text-[var(--tg-theme-button-text-color,#ffffff)]"
-        >
+      <div className="tma-card tma-card--error">
+        <p className="tma-alert tma-alert--error" style={{ justifyContent: "center", marginBottom: "1rem" }}>
+          {error || "事件未找到"}
+        </p>
+        <Link to="/tma/dashboard" className="tma-btn tma-btn--primary">
           返回看板
         </Link>
       </div>
@@ -207,60 +207,46 @@ export function TmaEventDetailPage() {
   const showPRAction = isPR || !isWorkflow;
 
   return (
-    <div className="space-y-4">
+    <div className="tma-stack">
       {/* Top Navigation */}
-      <div className="flex items-center justify-between">
-        <Link
-          to="/tma/dashboard"
-          className="text-xs text-[var(--tg-theme-link-color,#38bdf8)] flex items-center space-x-1 hover:underline"
-        >
-          <span>‹</span>
+      <div className="tma-topbar">
+        <Link to="/tma/dashboard" className="tma-link">
+          <span aria-hidden="true">‹</span>
           <span>返回看板</span>
         </Link>
-        <span className="text-[11px] font-mono text-[var(--tg-theme-hint-color,#94a3b8)]">
-          {detail.repository.full_name}
-        </span>
+        <span className="tma-repo-label">{detail.repository.full_name}</span>
       </div>
 
       {/* Event Header Card */}
-      <section className="rounded-xl p-3.5 bg-[var(--tg-theme-secondary-bg-color,#1e293b)] border border-[var(--tg-theme-hint-color,#334155)]/20">
-        <div className="flex items-start justify-between gap-2 mb-2">
-          <div className="flex items-center space-x-1.5 flex-wrap">
+      <section className="tma-card">
+        <div className="tma-item-row" style={{ marginBottom: "0.4rem" }}>
+          <div className="tma-meta-line" style={{ marginBottom: 0 }}>
             <span
-              className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+              className={`tma-pill ${
                 detail.event.severity === "error"
-                  ? "bg-rose-500/20 text-rose-300"
+                  ? "tma-pill--danger"
                   : detail.event.severity === "warning"
-                    ? "bg-amber-500/20 text-amber-300"
-                    : "bg-sky-500/20 text-sky-300"
+                    ? "tma-pill--warning"
+                    : "tma-pill--info"
               }`}
             >
               {detail.event.severity}
             </span>
-            <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-              {detail.event.kind}
-            </span>
-            <span className="text-[10px] text-[var(--tg-theme-hint-color,#94a3b8)]">
+            <span className="tma-pill">{detail.event.kind}</span>
+            <span className="tma-subtitle" style={{ marginTop: 0 }}>
               {detail.event.action}
             </span>
           </div>
           {detail.event.html_url && (
-            <a
-              href={detail.event.html_url}
-              target="_blank"
-              rel="noreferrer"
-              className="text-xs text-[var(--tg-theme-link-color,#38bdf8)]"
-            >
+            <a href={detail.event.html_url} target="_blank" rel="noreferrer" className="tma-link">
               GitHub ↗
             </a>
           )}
         </div>
 
-        <h1 className="text-base font-bold text-[var(--tg-theme-text-color,#f8fafc)] leading-snug">
-          {detail.event.title}
-        </h1>
+        <h1 className="tma-event-title">{detail.event.title}</h1>
 
-        <div className="mt-2 text-[11px] text-[var(--tg-theme-hint-color,#94a3b8)] flex items-center justify-between">
+        <div className="tma-event-footer">
           <span>触发者: {detail.event.actor}</span>
           <span>{new Date(detail.event.occurred_at).toLocaleTimeString()}</span>
         </div>
@@ -268,44 +254,29 @@ export function TmaEventDetailPage() {
 
       {/* Feedback Toast Banner */}
       {feedback && (
-        <div
-          className={`p-3 text-xs rounded-lg border flex items-center justify-between ${
-            feedback.type === "success"
-              ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
-              : feedback.type === "warning"
-                ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
-                : "bg-rose-500/20 text-rose-300 border-rose-500/30"
-          }`}
-        >
+        <div className={`tma-alert tma-alert--${feedback.type}`}>
           <span>{feedback.message}</span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="font-bold ml-2 opacity-70 hover:opacity-100"
-          >
+          <button type="button" onClick={() => setFeedback(null)} className="tma-alert__close" aria-label="关闭提示">
             ×
           </button>
         </div>
       )}
 
       {/* Action Buttons Area */}
-      <section className="rounded-xl p-3.5 bg-[var(--tg-theme-secondary-bg-color,#1e293b)] border border-[var(--tg-theme-hint-color,#334155)]/20 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-semibold text-[var(--tg-theme-hint-color,#94a3b8)] uppercase tracking-wider">
+      <section className="tma-card tma-stack" style={{ gap: "0.65rem" }}>
+        <div>
+          <h2 className="tma-section-heading" style={{ marginBottom: 0, padding: 0 }}>
             快速处置操作
           </h2>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="tma-actions-wrap">
           {showWorkflowAction && (
             <button
               type="button"
-              disabled={
-                runningAction === "workflow_rerun" ||
-                Boolean(lockedActions["workflow_rerun"])
-              }
+              disabled={runningAction === "workflow_rerun" || Boolean(lockedActions["workflow_rerun"])}
               onClick={() => handleAction("workflow_rerun")}
-              className="flex-1 min-w-[130px] px-3 py-2 text-xs font-semibold rounded-lg bg-[var(--tg-theme-button-color,#38bdf8)] text-[var(--tg-theme-button-text-color,#ffffff)] disabled:opacity-50 transition-opacity"
+              className="tma-btn tma-btn--flex tma-btn--primary"
             >
               {runningAction === "workflow_rerun" ? "⏳ 处理中…" : "🔄 重新运行"}
             </button>
@@ -315,26 +286,18 @@ export function TmaEventDetailPage() {
             <>
               <button
                 type="button"
-                disabled={
-                  runningAction === "pr_quick_approve" ||
-                  Boolean(lockedActions["pr_quick_approve"])
-                }
+                disabled={runningAction === "pr_quick_approve" || Boolean(lockedActions["pr_quick_approve"])}
                 onClick={() => handleAction("pr_quick_approve")}
-                className="flex-1 min-w-[130px] px-3 py-2 text-xs font-semibold rounded-lg bg-emerald-600 text-white disabled:opacity-50 transition-opacity"
+                className="tma-btn tma-btn--flex tma-btn--success"
               >
-                {runningAction === "pr_quick_approve"
-                  ? "⏳ 处理中…"
-                  : "✅ 提交批准审查"}
+                {runningAction === "pr_quick_approve" ? "⏳ 处理中…" : "✅ 提交批准审查"}
               </button>
 
               <button
                 type="button"
-                disabled={
-                  runningAction === "pr_snooze" ||
-                  Boolean(lockedActions["pr_snooze"])
-                }
+                disabled={runningAction === "pr_snooze" || Boolean(lockedActions["pr_snooze"])}
                 onClick={() => handleAction("pr_snooze")}
-                className="flex-1 min-w-[130px] px-3 py-2 text-xs font-semibold rounded-lg bg-slate-700 text-slate-200 disabled:opacity-50 transition-opacity"
+                className="tma-btn tma-btn--flex tma-btn--secondary"
               >
                 {runningAction === "pr_snooze" ? "⏳ 处理中…" : "💤 稍后提醒 (2h)"}
               </button>
@@ -344,51 +307,36 @@ export function TmaEventDetailPage() {
 
         {/* PR Comment Area */}
         {showPRAction && (
-          <div className="pt-2 border-t border-[var(--tg-theme-hint-color,#334155)]/20">
-            <div className="flex gap-2">
-              <input
-                type="text"
-                placeholder="输入评论内容…"
-                value={commentText}
-                onChange={(e) => setCommentText(e.target.value)}
-                disabled={
-                  runningAction === "pr_comment" ||
-                  Boolean(lockedActions["pr_comment"])
-                }
-                className="flex-1 text-xs rounded-lg px-3 py-2 bg-slate-900 border border-slate-700 text-slate-200 placeholder-slate-500 focus:outline-none focus:border-sky-500"
-              />
-              <button
-                type="button"
-                disabled={
-                  !commentText.trim() ||
-                  runningAction === "pr_comment" ||
-                  Boolean(lockedActions["pr_comment"])
-                }
-                onClick={() =>
-                  handleAction("pr_comment", { comment_body: commentText })
-                }
-                className="px-3 py-2 text-xs font-semibold rounded-lg bg-[var(--tg-theme-button-color,#38bdf8)] text-[var(--tg-theme-button-text-color,#ffffff)] disabled:opacity-50"
-              >
-                {runningAction === "pr_comment" ? "发送中…" : "发表评论"}
-              </button>
-            </div>
+          <div className="tma-comment-box">
+            <input
+              type="text"
+              placeholder="输入评论内容…"
+              value={commentText}
+              onChange={(e) => setCommentText(e.target.value)}
+              disabled={runningAction === "pr_comment" || Boolean(lockedActions["pr_comment"])}
+              className="tma-input"
+            />
+            <button
+              type="button"
+              disabled={!commentText.trim() || runningAction === "pr_comment" || Boolean(lockedActions["pr_comment"])}
+              onClick={() => handleAction("pr_comment", { comment_body: commentText })}
+              className="tma-btn tma-btn--primary"
+            >
+              {runningAction === "pr_comment" ? "发送中…" : "发表评论"}
+            </button>
           </div>
         )}
       </section>
 
       {/* Tabs View */}
-      <section className="rounded-xl overflow-hidden bg-[var(--tg-theme-secondary-bg-color,#1e293b)] border border-[var(--tg-theme-hint-color,#334155)]/20">
-        <div className="flex border-b border-[var(--tg-theme-hint-color,#334155)]/20" role="tablist">
+      <section className="tma-card tma-tabs-card">
+        <div className="tma-tablist" role="tablist">
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === "logs"}
             onClick={() => setActiveTab("logs")}
-            className={`flex-1 py-2.5 text-xs font-semibold text-center transition-colors ${
-              activeTab === "logs"
-                ? "border-b-2 border-[var(--tg-theme-button-color,#38bdf8)] text-[var(--tg-theme-button-color,#38bdf8)]"
-                : "text-[var(--tg-theme-hint-color,#94a3b8)]"
-            }`}
+            className={`tma-tab${activeTab === "logs" ? " is-active" : ""}`}
           >
             CI 日志
           </button>
@@ -397,11 +345,7 @@ export function TmaEventDetailPage() {
             role="tab"
             aria-selected={activeTab === "diff"}
             onClick={() => setActiveTab("diff")}
-            className={`flex-1 py-2.5 text-xs font-semibold text-center transition-colors ${
-              activeTab === "diff"
-                ? "border-b-2 border-[var(--tg-theme-button-color,#38bdf8)] text-[var(--tg-theme-button-color,#38bdf8)]"
-                : "text-[var(--tg-theme-hint-color,#94a3b8)]"
-            }`}
+            className={`tma-tab${activeTab === "diff" ? " is-active" : ""}`}
           >
             文件改动 (Diff)
           </button>
@@ -410,99 +354,76 @@ export function TmaEventDetailPage() {
             role="tab"
             aria-selected={activeTab === "checks"}
             onClick={() => setActiveTab("checks")}
-            className={`flex-1 py-2.5 text-xs font-semibold text-center transition-colors ${
-              activeTab === "checks"
-                ? "border-b-2 border-[var(--tg-theme-button-color,#38bdf8)] text-[var(--tg-theme-button-color,#38bdf8)]"
-                : "text-[var(--tg-theme-hint-color,#94a3b8)]"
-            }`}
+            className={`tma-tab${activeTab === "checks" ? " is-active" : ""}`}
           >
             检查项
           </button>
         </div>
 
-        <div className="p-3">
+        <div className="tma-tab-body">
           {tabLoading ? (
-            <div className="py-8 text-center text-xs text-[var(--tg-theme-hint-color,#94a3b8)]">
+            <div className="tma-center-state" style={{ padding: "2rem 1rem" }}>
               加载内容中…
             </div>
           ) : activeTab === "logs" ? (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-[11px] text-[var(--tg-theme-hint-color,#94a3b8)]">
-                <span>
-                  {logsData?.job_name
-                    ? `失败步骤: ${logsData.job_name}`
-                    : "CI 执行输出"}
-                </span>
+            <div className="tma-stack" style={{ gap: "0.5rem" }}>
+              <div className="tma-event-footer" style={{ marginTop: 0 }}>
+                <span>{logsData?.job_name ? `失败步骤: ${logsData.job_name}` : "CI 执行输出"}</span>
                 {logsData?.truncated && (
-                  <span className="text-amber-400 font-medium">
-                    [日志已截断至尾部 200 行]
-                  </span>
+                  <span style={{ color: "var(--warning)", fontWeight: 500 }}>[日志已截断至尾部 200 行]</span>
                 )}
               </div>
               {logsData?.logs ? (
-                <pre className="font-mono text-xs p-3 rounded-lg bg-black/60 overflow-x-auto text-slate-300 whitespace-pre-wrap leading-relaxed max-h-96">
-                  {logsData.logs}
-                </pre>
+                <pre className="tma-pre">{logsData.logs}</pre>
               ) : (
-                <p className="text-xs text-[var(--tg-theme-hint-color,#94a3b8)] py-4 text-center">
-                  暂无日志或该事件非 CI 运行
-                </p>
+                <p className="tma-empty-box">暂无日志或该事件非 CI 运行</p>
               )}
             </div>
           ) : activeTab === "diff" ? (
-            <div className="space-y-2">
+            <div className="tma-stack" style={{ gap: "0.5rem" }}>
               {diffData?.diff ? (
-                <pre className="font-mono text-xs p-3 rounded-lg bg-black/60 overflow-x-auto text-slate-300 whitespace-pre leading-relaxed max-h-96">
+                <pre className="tma-pre tma-pre--nowrap">
                   {diffData.diff.split("\n").map((line, idx) => {
-                    let color = "text-slate-300";
-                    if (line.startsWith("+")) color = "text-emerald-400 bg-emerald-950/30";
-                    else if (line.startsWith("-")) color = "text-rose-400 bg-rose-950/30";
-                    else if (line.startsWith("@")) color = "text-sky-400";
+                    let cls = "tma-diff-line";
+                    if (line.startsWith("+")) cls += " tma-diff-line--add";
+                    else if (line.startsWith("-")) cls += " tma-diff-line--del";
+                    else if (line.startsWith("@")) cls += " tma-diff-line--hunk";
                     return (
-                      <div key={idx} className={`${color} px-1 rounded-sm`}>
+                      <div key={idx} className={cls}>
                         {line || " "}
                       </div>
                     );
                   })}
                 </pre>
               ) : (
-                <p className="text-xs text-[var(--tg-theme-hint-color,#94a3b8)] py-4 text-center">
-                  暂无文件改动或该事件非 Pull Request
-                </p>
+                <p className="tma-empty-box">暂无文件改动或该事件非 Pull Request</p>
               )}
             </div>
           ) : (
-            <div className="space-y-2 text-xs">
-              <div className="grid grid-cols-2 gap-2 text-[var(--tg-theme-hint-color,#94a3b8)]">
+            <div className="tma-stack" style={{ gap: "0.5rem", fontSize: "0.75rem" }}>
+              <div className="tma-meta-grid">
                 <div>仓库: {detail.repository.full_name}</div>
                 <div>类型: {detail.event.kind}</div>
                 <div>事件 ID: {detail.event.id}</div>
-                <div>
-                  时间: {new Date(detail.event.occurred_at).toLocaleString()}
-                </div>
+                <div>时间: {new Date(detail.event.occurred_at).toLocaleString()}</div>
               </div>
 
               {detail.workflow_run && (
-                <div className="mt-2 pt-2 border-t border-[var(--tg-theme-hint-color,#334155)]/20 space-y-1">
-                  <p className="font-semibold text-[var(--tg-theme-text-color,#f8fafc)]">
-                    工作流运行详情
-                  </p>
+                <div className="tma-subpanel">
+                  <p className="tma-subpanel__title">工作流运行详情</p>
                   <p>名称: {detail.workflow_run.workflow_name}</p>
                   <p>分支: {detail.workflow_run.head_branch}</p>
                   <p>Commit: {detail.workflow_run.head_sha.slice(0, 7)}</p>
                   <p>
-                    状态: {detail.workflow_run.status} (结论:{" "}
-                    {detail.workflow_run.conclusion || "unknown"})
+                    状态: {detail.workflow_run.status} (结论: {detail.workflow_run.conclusion || "unknown"})
                   </p>
                   <p>重试次数: 第 {detail.workflow_run.run_attempt} 次</p>
                 </div>
               )}
 
               {detail.work_item && (
-                <div className="mt-2 pt-2 border-t border-[var(--tg-theme-hint-color,#334155)]/20 space-y-1">
-                  <p className="font-semibold text-[var(--tg-theme-text-color,#f8fafc)]">
-                    关联待办工单
-                  </p>
+                <div className="tma-subpanel">
+                  <p className="tma-subpanel__title">关联待办工单</p>
                   <p>
                     #{detail.work_item.number}: {detail.work_item.title}
                   </p>

@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Info } from "lucide-react";
 
 import { ApiErrorAlert } from "../../components/error-alert";
 import { GithubIcon } from "../../components/github-icon";
+import { ModulePageHeader } from "../../components/module";
 import { checkForUpdates, versionQueryOptions } from "./api";
 
 const REPO_URL = "https://github.com/Silentely/Repo-Sentinel";
@@ -47,14 +48,13 @@ export function AboutPage() {
   };
 
   return (
-    <>
-      <section className="page-intro">
-        <div>
-          <p className="eyebrow">系统</p>
-          <h1>关于</h1>
-          <p>版本信息、更新检查与运维提示。运行偏好与账号请在「设置」维护。</p>
-        </div>
-      </section>
+    <div className="rs-module rs-stack">
+      <ModulePageHeader
+        icon={<Info size={20} />}
+        eyebrow="系统"
+        title="关于"
+        description="版本信息、更新检查与运维提示。运行偏好与账号请在「设置」维护。"
+      />
 
       <section className="onboarding-card" aria-labelledby="about-product-title">
         <h2 id="about-product-title">你在用什么</h2>
@@ -109,7 +109,7 @@ export function AboutPage() {
           <li>日志：<code>REPOSENTINEL_LOG_LEVEL=debug</code></li>
         </ul>
       </section>
-    </>
+    </div>
   );
 }
 

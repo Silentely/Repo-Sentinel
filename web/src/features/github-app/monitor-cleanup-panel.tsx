@@ -198,7 +198,7 @@ export function MonitorCleanupPanel() {
               ) : null}
               <button
                 type="button"
-                className="quiet-button"
+                className={preview.mode === "stop" ? "secondary-button" : "primary-button primary-button--danger"}
                 disabled={busy || (preview.mode !== "stop" && typedID.trim() !== String(preview.installation_id))}
                 onClick={() => applyMutation.mutate(preview)}
               >
