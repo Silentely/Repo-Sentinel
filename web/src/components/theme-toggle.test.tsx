@@ -1,8 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { ThemeToggle } from "./theme-toggle";
+import { ThemeToggle, toggleLightDarkTheme } from "./theme-toggle";
 
 describe("主题选择", () => {
   it("读取持久化选择并在 light/dark/system 间同步根节点", async () => {
@@ -54,5 +54,21 @@ describe("主题选择", () => {
     } finally {
       meta.remove();
     }
+  });
+
+  it("toggleLightDarkTheme 切换亮暗主题并同步已挂载的 ThemeToggle 选择器", async () => {
+    window.localStorage.setItem("reposentinel-theme", "light");
+    render(<ThemeToggle />);
+
+    const select = screen.getByRole("combobox", { name: "主题" });
+    expect(select).toHaveValue("light");
+
+    let next = "";
+    act(() => {
+      next = toggleLightDarkTheme();
+    });
+    expect(next).toBe("dark");
+    expect(document.documentElement).toHaveClass("dark");
+    expect(select).toHaveValue("dark");
   });
 });

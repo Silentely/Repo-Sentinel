@@ -35,7 +35,7 @@ test.describe("全站导航壳层：桌面端 (1440x900)", () => {
     await expect(dialog).toBeVisible();
 
     const paletteGroups = await dialog.locator(".command-palette-group__label").allTextContents();
-    expect(paletteGroups.map((t) => t.trim())).toEqual([...EXPECTED_GROUPS, "危险动作"]);
+    expect(paletteGroups.map((t) => t.trim())).toEqual([...EXPECTED_GROUPS, "快捷操作", "危险动作"]);
 
     await dialog.getByPlaceholder(/输入指令或搜索/).fill("上游同步");
     await dialog.locator(".command-palette-item", { hasText: "上游同步" }).click();
@@ -80,7 +80,7 @@ test.describe("全站导航壳层：移动端 (390x844)", () => {
     const dialog = page.getByRole("dialog", { name: "全局指令面板" });
     await expect(dialog).toBeVisible();
     const paletteGroups = await dialog.locator(".command-palette-group__label").allTextContents();
-    expect(paletteGroups.map((t) => t.trim())).toEqual([...EXPECTED_GROUPS, "危险动作"]);
+    expect(paletteGroups.map((t) => t.trim())).toEqual([...EXPECTED_GROUPS, "快捷操作", "危险动作"]);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
 

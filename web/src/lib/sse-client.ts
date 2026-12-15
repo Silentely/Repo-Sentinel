@@ -1,5 +1,55 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+
+export type SSEConnectionState =
+  | "idle"
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "disconnected";
+
+let currentSSEState: SSEConnectionState = "idle";
+const sseStateListeners = new Set<() => void>();
+let activeReconnectHandler: (() => void) | null = null;
+
+function setGlobalSSEState(next: SSEConnectionState) {
+  if (currentSSEState === next) return;
+  currentSSEState = next;
+  for (const listener of sseStateListeners) {
+    listener();
+  }
+}
+
+function subscribeSSEState(listener: () => void): () => void {
+  sseStateListeners.add(listener);
+  return () => {
+    sseStateListeners.delete(listener);
+  };
+}
+
+function getSSEStateSnapshot(): SSEConnectionState {
+  return currentSSEState;
+}
+
+/** 订阅当前 SSE 事件流连接态，供顶栏与 Live Inspector 实时展示。 */
+export function useSSEConnectionState(): SSEConnectionState {
+  return useSyncExternalStore(
+    subscribeSSEState,
+    getSSEStateSnapshot,
+    getSSEStateSnapshot,
+  );
+}
+
+/** 手动触发 SSE 重连（用于熔断断开后的用户主动恢复）。 */
+export function reconnectSSE(): void {
+  activeReconnectHandler?.();
+}
+
+/** 仅供测试清理全局 SSE 连接状态。 */
+export function resetSSEConnectionStateForTest(): void {
+  activeReconnectHandler = null;
+  setGlobalSSEState("idle");
+}
 
 export interface SSEEventPayload {
   id: string;
@@ -143,6 +193,7 @@ export class SSEManager {
   private isStopped = false;
   private isCircuitBroken = false;
   private visibilityHandler: (() => void) | null = null;
+  private reconnectHandlerRef: (() => void) | null = null;
 
   constructor(queryClient: QueryClient, options: SSEManagerOptions = {}) {
     this.queryClient = queryClient;
@@ -159,6 +210,9 @@ export class SSEManager {
   public start() {
     this.isStopped = false;
     this.isCircuitBroken = false;
+    const handler = () => this.reconnectNow();
+    this.reconnectHandlerRef = handler;
+    activeReconnectHandler = handler;
     this.connect();
 
     if (typeof document !== "undefined") {
@@ -181,6 +235,10 @@ export class SSEManager {
 
   public stop() {
     this.isStopped = true;
+    if (this.reconnectHandlerRef && activeReconnectHandler === this.reconnectHandlerRef) {
+      activeReconnectHandler = null;
+    }
+    this.reconnectHandlerRef = null;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -194,6 +252,18 @@ export class SSEManager {
       this.visibilityHandler = null;
     }
     this.invalidator.cancel();
+    setGlobalSSEState("idle");
+  }
+
+  public reconnectNow() {
+    if (this.isStopped) return;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.isCircuitBroken = false;
+    this.retryCount = 0;
+    this.connect();
   }
 
   public getRetryCount(): number {
@@ -209,11 +279,13 @@ export class SSEManager {
     }
 
     try {
+      setGlobalSSEState(this.retryCount > 0 ? "reconnecting" : "connecting");
       const es = new EventSource(this.url, { withCredentials: true });
       this.es = es;
 
       es.onopen = () => {
         this.retryCount = 0;
+        setGlobalSSEState("connected");
       };
 
       es.onerror = () => {
@@ -225,10 +297,12 @@ export class SSEManager {
         this.retryCount++;
         if (this.retryCount >= this.maxRetries) {
           this.isCircuitBroken = true;
+          setGlobalSSEState("disconnected");
           this.onCircuitBreak?.();
           return;
         }
 
+        setGlobalSSEState("reconnecting");
         // Exponential backoff: 1s, 2s, 4s, 8s... max 30s
         const delay = Math.min(1000 * Math.pow(2, this.retryCount - 1), 30000);
         this.reconnectTimer = setTimeout(() => {

@@ -67,6 +67,7 @@ export interface NavItemConfig {
   badgeKey?: NavBadgeKey;
   badgeTone?: NavBadgeTone;
   shortcut?: string;
+  keywords?: readonly string[];
 }
 
 export interface NavGroupConfig {
@@ -97,6 +98,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         icon: Activity,
         exact: true,
         shortcut: "G D",
+        keywords: ["dashboard", "overview", "home", "status", "metrics"],
       },
       {
         id: "nav-repos",
@@ -106,6 +108,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         group: "overview",
         groupLabel: "概览",
         icon: Archive,
+        keywords: ["repositories", "repos", "external"],
       },
       {
         id: "nav-fork-sync",
@@ -115,6 +118,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         group: "overview",
         groupLabel: "概览",
         icon: GitFork,
+        keywords: ["fork", "upstream", "sync", "branch"],
       },
     ],
   },
@@ -134,6 +138,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         badgeKey: "open_issues",
         badgeTone: "info",
         shortcut: "G I",
+        keywords: ["issue", "triage", "inbox"],
       },
       {
         id: "nav-prs",
@@ -147,6 +152,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         badgeKey: "open_pulls",
         badgeTone: "success",
         shortcut: "G P",
+        keywords: ["pr", "pull", "review", "merge"],
       },
       {
         id: "nav-actions",
@@ -160,6 +166,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         badgeKey: "failed_actions",
         badgeTone: "warning",
         shortcut: "G R",
+        keywords: ["ci", "workflow", "runs", "actions"],
       },
       {
         id: "nav-security",
@@ -173,6 +180,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         badgeKey: "open_security",
         badgeTone: "danger",
         shortcut: "G A",
+        keywords: ["security", "alert", "dependabot", "cve"],
       },
     ],
   },
@@ -188,6 +196,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         group: "automation",
         groupLabel: "自动化与运维",
         icon: ListChecks,
+        keywords: ["tasks", "jobs", "scheduler", "runs"],
       },
       {
         id: "nav-ai",
@@ -197,6 +206,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         group: "automation",
         groupLabel: "自动化与运维",
         icon: Sparkles,
+        keywords: ["ai", "llm", "jev", "review", "budget"],
       },
       {
         id: "nav-releases",
@@ -207,6 +217,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         groupLabel: "自动化与运维",
         icon: Rocket,
         featureKey: "feature.starred_releases",
+        keywords: ["star", "release", "tracker"],
       },
       {
         id: "nav-notifications",
@@ -218,6 +229,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         icon: Bell,
         exact: true,
         shortcut: "G N",
+        keywords: ["notify", "notifications", "telegram", "slack", "feishu", "webhook", "channel"],
       },
       {
         id: "nav-outbox",
@@ -229,6 +241,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         icon: Send,
         badgeKey: "outbox_dead",
         badgeTone: "warning",
+        keywords: ["outbox", "dead", "delivery", "retry"],
       },
       {
         id: "nav-webhooks",
@@ -238,6 +251,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         group: "automation",
         groupLabel: "自动化与运维",
         icon: Radio,
+        keywords: ["webhook", "delivery", "inspector", "replay"],
       },
     ],
   },
@@ -253,6 +267,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         group: "system",
         groupLabel: "系统",
         icon: FolderGit2,
+        keywords: ["github", "app", "installation", "manifest", "cleanup"],
       },
       {
         id: "nav-settings",
@@ -263,6 +278,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         groupLabel: "系统",
         icon: Settings,
         shortcut: "G S",
+        keywords: ["settings", "2fa", "totp", "password", "retention"],
       },
       {
         id: "nav-about",
@@ -272,6 +288,7 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         group: "system",
         groupLabel: "系统",
         icon: Info,
+        keywords: ["about", "version", "docs", "update"],
       },
     ],
   },
@@ -287,4 +304,27 @@ export function getVisibleNavGroups(featureFlags?: NavFeatureFlags): NavGroupCon
     ...group,
     items: group.items.filter((item) => isNavItemEnabled(item, featureFlags)),
   })).filter((group) => group.items.length > 0);
+}
+
+const ORDERED_NAV_ITEMS: NavItemConfig[] = NAV_GROUPS.flatMap((group) => group.items)
+  .slice()
+  .sort((a, b) => b.to.length - a.to.length);
+
+/** 根据当前 pathname 解析结构化面包屑（子路由如 /notifications/outbox 优先匹配）。 */
+export function resolveBreadcrumbFor(pathname: string): {
+  groupLabel: string;
+  pageLabel: string;
+} {
+  for (const item of ORDERED_NAV_ITEMS) {
+    if (item.to === "/") {
+      if (pathname === "/") {
+        return { groupLabel: item.groupLabel, pageLabel: item.label };
+      }
+      continue;
+    }
+    if (pathname === item.to || pathname.startsWith(`${item.to}/`)) {
+      return { groupLabel: item.groupLabel, pageLabel: item.label };
+    }
+  }
+  return { groupLabel: "概览", pageLabel: "仪表盘" };
 }

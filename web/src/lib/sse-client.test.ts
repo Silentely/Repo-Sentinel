@@ -1,10 +1,14 @@
+import { createElement } from "react";
 import { QueryClient } from "@tanstack/react-query";
+import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createDebouncedInvalidator,
+  reconnectSSE,
   SSEManager,
   type SSEEventPayload,
+  useSSEConnectionState,
 } from "./sse-client";
 
 describe("createDebouncedInvalidator", () => {
@@ -313,5 +317,63 @@ describe("SSEManager circuit breaker & lifecycle", () => {
     expect(calls.some(([arg]) => JSON.stringify(arg?.queryKey) === JSON.stringify(["security-alerts"]))).toBe(true);
 
     manager.stop();
+  });
+
+  it("tracks connecting/connected/reconnecting/disconnected states and supports reconnectSSE", () => {
+    function Probe() {
+      const state = useSSEConnectionState();
+      return createElement("span", { "data-testid": "sse-state" }, state);
+    }
+
+    render(createElement(Probe));
+    expect(screen.getByTestId("sse-state").textContent).toBe("idle");
+
+    const queryClient = new QueryClient();
+    const manager = new SSEManager(queryClient, { maxRetries: 2 });
+
+    act(() => {
+      manager.start();
+    });
+    expect(screen.getByTestId("sse-state").textContent).toBe("connecting");
+    expect(mockEventSourceInstances).toHaveLength(1);
+
+    act(() => {
+      mockEventSourceInstances[0]!.onopen?.();
+    });
+    expect(screen.getByTestId("sse-state").textContent).toBe("connected");
+
+    // 第一次断线进入 reconnecting
+    act(() => {
+      mockEventSourceInstances[0]!.onerror?.(new Event("error"));
+    });
+    expect(screen.getByTestId("sse-state").textContent).toBe("reconnecting");
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(mockEventSourceInstances).toHaveLength(2);
+
+    // 达到 maxRetries(2) 熔断进入 disconnected
+    act(() => {
+      mockEventSourceInstances[1]!.onerror?.(new Event("error"));
+    });
+    expect(screen.getByTestId("sse-state").textContent).toBe("disconnected");
+
+    // 调用全局 reconnectSSE() 手动恢复重连
+    act(() => {
+      reconnectSSE();
+    });
+    expect(mockEventSourceInstances).toHaveLength(3);
+    expect(screen.getByTestId("sse-state").textContent).toBe("connecting");
+
+    act(() => {
+      mockEventSourceInstances[2]!.onopen?.();
+    });
+    expect(screen.getByTestId("sse-state").textContent).toBe("connected");
+
+    act(() => {
+      manager.stop();
+    });
+    expect(screen.getByTestId("sse-state").textContent).toBe("idle");
   });
 });

@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 
 import { GithubIcon } from "../components/github-icon";
+import { ShortcutsDialog } from "../components/shortcuts-dialog";
+import { StatusTooltip } from "../components/status-tooltip";
 import { ThemeToggle } from "../components/theme-toggle";
 import {
   logout,
@@ -11,11 +13,12 @@ import {
   type AuthenticationResponse,
 } from "../features/auth/api";
 import { dashboardQueryOptions, settingsQueryOptions } from "../features/monitor/api";
-import { useLiveEventStream } from "../lib/sse-client";
+import { reconnectSSE, useLiveEventStream, useSSEConnectionState } from "../lib/sse-client";
 import { useModalLayer } from "../lib/use-modal-layer";
 import { CommandPalette, useGlobalHotkeys } from "../components/command-palette";
 import {
   getVisibleNavGroups,
+  resolveBreadcrumbFor,
   type NavBadgeKey,
   type NavFeatureFlags,
 } from "./navigation";
@@ -50,8 +53,17 @@ export function pageTitleFor(pathname: string): string {
   return `${mobileTitleFor(pathname)} · RepoSentinel`;
 }
 
+const SSE_STATE_LABELS = {
+  idle: "待连接",
+  connecting: "连接中",
+  connected: "已连接",
+  reconnecting: "重连中",
+  disconnected: "已断开",
+} as const;
+
 export function RootLayout({ session }: RootLayoutProps) {
   useLiveEventStream();
+  const sseState = useSSEConnectionState();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [loggingOut, setLoggingOut] = useState(false);
@@ -62,10 +74,12 @@ export function RootLayout({ session }: RootLayoutProps) {
   // 移动端抽屉导航：≤640px 时侧边栏变为离屏抽屉，由顶栏菜单按钮唤起。
   const [navOpen, setNavOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   useGlobalHotkeys({
     onTogglePalette: () => setPaletteOpen((prev) => !prev),
     onNavigate: (path) => navigate({ to: path }),
+    onOpenShortcuts: () => setShortcutsOpen(true),
   });
   // 模态层通用行为（滚动锁/Escape/焦点循环/焦点归还）由 useModalLayer 统一承担；
   // 焦点归还显式指向菜单按钮（Safari 桌面版点击按钮不聚焦，activeElement 捕获不可靠）。
@@ -81,6 +95,7 @@ export function RootLayout({ session }: RootLayoutProps) {
   const location = useRouterState({ select: (state) => state.location });
   const pathname = location.pathname;
   const hash = location.hash;
+  const breadcrumb = useMemo(() => resolveBreadcrumbFor(pathname), [pathname]);
 
   // 浏览器标签页标题随路由更新：多标签场景下能直接看出当前页面。
   useEffect(() => {
@@ -180,7 +195,9 @@ export function RootLayout({ session }: RootLayoutProps) {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         featureFlags={featureFlags}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
       />
+      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <aside
         id="app-sidebar"
         ref={sidebarRef}
@@ -255,7 +272,13 @@ export function RootLayout({ session }: RootLayoutProps) {
               <Menu aria-hidden="true" size={20} strokeWidth={1.8} />
             </button>
             <p className="app-topbar__title">
-              <span className="app-topbar__title--desktop">管理控制台</span>
+              <span className="app-topbar__title--desktop">
+                <span className="app-topbar__breadcrumb">
+                  <span className="app-topbar__crumb-group">{breadcrumb.groupLabel}</span>
+                  <span className="app-topbar__crumb-sep" aria-hidden="true">/</span>
+                  <span className="app-topbar__crumb-page">{breadcrumb.pageLabel}</span>
+                </span>
+              </span>
               <span className="app-topbar__title--mobile">{mobileTitleFor(pathname)}</span>
             </p>
           </div>
@@ -281,9 +304,54 @@ export function RootLayout({ session }: RootLayoutProps) {
             >
               <GithubIcon aria-hidden="true" size={16} strokeWidth={1.8} />
             </a>
-            <span className={`health-pill health-pill--${healthState}`} role="status" aria-label={`服务状态：${healthLabel}`}>
-              <span className="health-pill__label">{healthLabel}</span>
-            </span>
+            <StatusTooltip
+              align="right"
+              title="系统运行与实时流"
+              badge={{
+                text: healthLabel,
+                variant: healthState === "ready" ? "success" : healthState === "warning" ? "warning" : "danger",
+              }}
+              rows={[
+                { label: "服务就绪", value: healthLabel },
+                {
+                  label: "实时事件流",
+                  value:
+                    sseState === "disconnected" ? (
+                      <span className="rs-inline-actions">
+                        <span>{SSE_STATE_LABELS[sseState]}</span>
+                        <button
+                          type="button"
+                          className="quiet-button quiet-button--compact"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            reconnectSSE();
+                          }}
+                        >
+                          重新连接
+                        </button>
+                      </span>
+                    ) : (
+                      SSE_STATE_LABELS[sseState]
+                    ),
+                },
+                { label: "当前管理员", value: session.admin.username },
+              ]}
+              alert={
+                sseState === "disconnected"
+                  ? { type: "warning", message: "实时事件流已断开，可点击重连或刷新页面。" }
+                  : undefined
+              }
+              hint="点击可固定卡片，按 Esc 关闭"
+            >
+              <span
+                className={`health-pill health-pill--${healthState}`}
+                role="status"
+                aria-label={`服务状态：${healthLabel}`}
+                tabIndex={0}
+              >
+                <span className="health-pill__label">{healthLabel}</span>
+              </span>
+            </StatusTooltip>
             <ThemeToggle />
             <span className="topbar-admin" title={`管理员 ${session.admin.username}`}>
               {session.admin.username}

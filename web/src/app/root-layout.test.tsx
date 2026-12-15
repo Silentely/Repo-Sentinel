@@ -72,6 +72,33 @@ describe("应用外壳布局", () => {
     expect(document.querySelector(".app-sidebar__version")).toBeNull();
     expect(document.querySelector(".app-sidebar")?.textContent).not.toContain("v");
   });
+  it("渲染结构化顶栏面包屑与健康状态遥测卡片", async () => {
+    const user = userEvent.setup();
+    renderLayout();
+
+    const breadcrumb = document.querySelector(".app-topbar__breadcrumb");
+    expect(breadcrumb?.textContent).toContain("概览");
+    expect(breadcrumb?.textContent).toContain("仪表盘");
+
+    const healthPill = screen.getByRole("status", { name: /服务状态：/ });
+    await user.click(healthPill);
+
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip.textContent).toContain("系统运行与实时流");
+    expect(tooltip.textContent).toContain("实时事件流");
+    expect(tooltip.textContent).toContain("admin");
+  });
+
+  it("按 ? 键打开快捷键速查弹窗，Esc 可关闭", async () => {
+    const user = userEvent.setup();
+    renderLayout();
+
+    await user.keyboard("?");
+    expect(await screen.findByRole("dialog", { name: "键盘快捷键速查" })).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "键盘快捷键速查" })).toBeNull();
+  });
 });
 
 describe("移动端抽屉导航", () => {

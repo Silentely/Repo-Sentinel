@@ -1,21 +1,29 @@
 import {
   AlertTriangle,
   ArrowRight,
-  Check,
+  FolderGit2,
+  Keyboard,
   RefreshCw,
   Search,
+  SunMoon,
   X,
 } from "lucide-react";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { getVisibleNavGroups, type NavFeatureFlags } from "../app/navigation";
 import { reconcileAll, retryAllDeadOutbox } from "../features/monitor/api";
-import { useModalLayer } from "../lib/use-modal-layer";
+import { ApiError, toApiError } from "../lib/api/errors";
+import { hasOpenModalLayer, useModalLayer } from "../lib/use-modal-layer";
+import { toggleLightDarkTheme } from "./theme-toggle";
+import { toast } from "./toast";
 
 export interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
   featureFlags?: NavFeatureFlags;
+  onOpenShortcuts?: () => void;
 }
 
 interface PaletteAction {
@@ -23,6 +31,7 @@ interface PaletteAction {
   category: string;
   title: string;
   subtitle?: string;
+  keywords?: readonly string[];
   shortcut?: string;
   destructive?: boolean;
   confirmPrompt?: string;
@@ -30,33 +39,59 @@ interface PaletteAction {
   perform: () => void | Promise<void>;
 }
 
-export function CommandPalette({ open, onClose, featureFlags }: CommandPaletteProps) {
+interface CachedRepoEntry {
+  id?: string;
+  full_name?: string;
+}
+
+function extractCachedRepos(raw: unknown): { id: string; full_name: string }[] {
+  const out: { id: string; full_name: string }[] = [];
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object" && "items" in raw && Array.isArray((raw as { items: unknown }).items)
+      ? ((raw as { items: unknown[] }).items)
+      : [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const entry = item as CachedRepoEntry;
+    if (typeof entry.full_name === "string" && entry.full_name) {
+      out.push({
+        id: typeof entry.id === "string" && entry.id ? entry.id : entry.full_name,
+        full_name: entry.full_name,
+      });
+    }
+  }
+  return out;
+}
+
+export function CommandPalette({
+  open,
+  onClose,
+  featureFlags,
+  onOpenShortcuts,
+}: CommandPaletteProps) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const listId = useId();
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [pendingAction, setPendingAction] = useState<PaletteAction | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (successTimerRef.current) {
-        clearTimeout(successTimerRef.current);
-      }
-    };
-  }, []);
+  const itemRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
   const containerRef = useModalLayer<HTMLDivElement>({
     open,
     onClose: () => {
       if (pendingAction) {
-        setPendingAction(null);
+        if (!actionLoading) {
+          setPendingAction(null);
+        }
         return;
       }
       onClose();
     },
+    locked: actionLoading,
     initialFocusSelector: ".command-palette-input",
   });
 
@@ -67,7 +102,6 @@ export function CommandPalette({ open, onClose, featureFlags }: CommandPalettePr
       setSelectedIndex(0);
       setPendingAction(null);
       setActionLoading(false);
-      setActionSuccess(null);
       setActionError(null);
     }
   }, [open]);
@@ -81,23 +115,68 @@ export function CommandPalette({ open, onClose, featureFlags }: CommandPalettePr
           category: group.label,
           title: item.label,
           subtitle: item.subtitle,
+          keywords: item.keywords,
           shortcut: item.shortcut,
           icon: <Icon size={16} />,
           perform: () => {
-            navigate({ to: item.to });
+            void navigate({ to: item.to });
             onClose();
           },
         };
       }),
     );
 
+    const quickActions: PaletteAction[] = [
+      {
+        id: "quick-toggle-theme",
+        category: "快捷操作",
+        title: "切换亮色 / 暗色主题",
+        subtitle: "立即切换页面配色主题并同步顶栏选择器",
+        keywords: ["theme", "dark", "light", "mode"],
+        icon: <SunMoon size={16} />,
+        perform: () => {
+          const next = toggleLightDarkTheme();
+          toast.info(next === "dark" ? "已切换为深色主题" : "已切换为浅色主题");
+          onClose();
+        },
+      },
+      {
+        id: "quick-refresh-active",
+        category: "快捷操作",
+        title: "刷新当前页数据",
+        subtitle: "使当前页面激活的数据查询失效并重新拉取",
+        keywords: ["refresh", "reload", "invalidate"],
+        icon: <RefreshCw size={16} />,
+        perform: () => {
+          void queryClient.invalidateQueries({ type: "active" });
+          toast.success("已刷新当前页数据");
+          onClose();
+        },
+      },
+      {
+        id: "quick-open-shortcuts",
+        category: "快捷操作",
+        title: "查看快捷键说明",
+        subtitle: "显示全局导航与详情抽屉键盘快捷键速查表",
+        keywords: ["shortcut", "hotkey", "keyboard", "help"],
+        shortcut: "?",
+        icon: <Keyboard size={16} />,
+        perform: () => {
+          onClose();
+          onOpenShortcuts?.();
+        },
+      },
+    ];
+
     return [
       ...navActions,
+      ...quickActions,
       {
         id: "act-reconcile-all",
         category: "危险动作",
         title: "强制全量对账",
         subtitle: "对所有活跃仓库立即发起全量对账拉取",
+        keywords: ["reconcile", "sync"],
         destructive: true,
         confirmPrompt:
           "该操作将对所有活跃仓库触发并发全量同步，可能消耗较多 GitHub API 配额。确定继续吗？",
@@ -111,6 +190,7 @@ export function CommandPalette({ open, onClose, featureFlags }: CommandPalettePr
         category: "危险动作",
         title: "重试全部死信投递",
         subtitle: "将所有处于 dead 失败状态的通知投递恢复为待重发",
+        keywords: ["retry", "outbox", "dead"],
         destructive: true,
         confirmPrompt: "确定要重试所有处于死信（dead）状态的投递消息吗？",
         icon: <RefreshCw size={16} />,
@@ -119,18 +199,54 @@ export function CommandPalette({ open, onClose, featureFlags }: CommandPalettePr
         },
       },
     ];
-  }, [featureFlags, navigate, onClose]);
+  }, [featureFlags, navigate, onClose, onOpenShortcuts, queryClient]);
+
+  const trimmedQuery = query.trim();
 
   const filteredActions = useMemo(() => {
-    if (!query.trim()) return actions;
-    const lower = query.trim().toLowerCase();
-    return actions.filter(
-      (a) =>
-        a.title.toLowerCase().includes(lower) ||
-        (a.subtitle && a.subtitle.toLowerCase().includes(lower)) ||
-        a.category.toLowerCase().includes(lower),
-    );
-  }, [actions, query]);
+    const base = !trimmedQuery
+      ? actions
+      : (() => {
+          const lower = trimmedQuery.toLowerCase();
+          return actions.filter(
+            (a) =>
+              a.title.toLowerCase().includes(lower) ||
+              (a.subtitle && a.subtitle.toLowerCase().includes(lower)) ||
+              a.category.toLowerCase().includes(lower) ||
+              Boolean(a.keywords?.some((k) => k.toLowerCase().includes(lower))),
+          );
+        })();
+
+    if (!open || !trimmedQuery) {
+      return base;
+    }
+
+    const lower = trimmedQuery.toLowerCase();
+    const seen = new Set<string>();
+    const repoMatches: PaletteAction[] = [];
+    for (const [, data] of queryClient.getQueriesData<unknown>({ queryKey: ["repositories"] })) {
+      for (const repo of extractCachedRepos(data)) {
+        if (seen.has(repo.full_name)) continue;
+        if (!repo.full_name.toLowerCase().includes(lower)) continue;
+        seen.add(repo.full_name);
+        repoMatches.push({
+          id: `repo-${repo.id}`,
+          category: "仓库直达",
+          title: repo.full_name,
+          subtitle: "前往仓库管理列表查看并配置值守规则",
+          icon: <FolderGit2 size={16} />,
+          perform: () => {
+            void navigate({ to: "/repos" });
+            onClose();
+          },
+        });
+        if (repoMatches.length >= 6) break;
+      }
+      if (repoMatches.length >= 6) break;
+    }
+
+    return repoMatches.length > 0 ? [...base, ...repoMatches] : base;
+  }, [actions, navigate, onClose, open, queryClient, trimmedQuery]);
 
   const groupedFilteredActions = useMemo(() => {
     const groups: { category: string; items: { action: PaletteAction; index: number }[] }[] = [];
@@ -151,11 +267,15 @@ export function CommandPalette({ open, onClose, featureFlags }: CommandPalettePr
     setSelectedIndex(0);
   }, [query]);
 
+  useEffect(() => {
+    if (!open || pendingAction) return;
+    itemRefs.current.get(selectedIndex)?.scrollIntoView?.({ block: "nearest" });
+  }, [open, pendingAction, selectedIndex]);
+
   const handleSelect = (action: PaletteAction) => {
     if (action.destructive) {
       setPendingAction(action);
       setActionError(null);
-      setActionSuccess(null);
       return;
     }
     // 非危险动作直接执行；await 才能捕获异步拒绝（如路由跳转失败）。
@@ -174,14 +294,17 @@ export function CommandPalette({ open, onClose, featureFlags }: CommandPalettePr
     setActionError(null);
     try {
       await pendingAction.perform();
-      setActionSuccess("操作执行成功");
-      if (successTimerRef.current) clearTimeout(successTimerRef.current);
-      successTimerRef.current = setTimeout(() => {
-        setPendingAction(null);
-        onClose();
-      }, 700);
+      toast.success(`${pendingAction.title}已执行`);
+      setPendingAction(null);
+      onClose();
     } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "执行失败");
+      setActionError(
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error && err.message
+            ? err.message
+            : toApiError(err).message,
+      );
     } finally {
       setActionLoading(false);
     }
@@ -191,8 +314,8 @@ export function CommandPalette({ open, onClose, featureFlags }: CommandPalettePr
     if (pendingAction) {
       if (e.key === "Enter" && !actionLoading) {
         e.preventDefault();
-        handleConfirmAction();
-      } else if (e.key === "Escape") {
+        void handleConfirmAction();
+      } else if (e.key === "Escape" && !actionLoading) {
         e.preventDefault();
         e.stopPropagation();
         setPendingAction(null);
@@ -205,7 +328,7 @@ export function CommandPalette({ open, onClose, featureFlags }: CommandPalettePr
       setSelectedIndex((prev) => (prev + 1) % Math.max(1, filteredActions.length));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setSelectedIndex((prev) => (prev - 1 + filteredActions.length) % Math.max(1, filteredActions.length));
+      setSelectedIndex((prev) => (prev - 1 + Math.max(1, filteredActions.length)) % Math.max(1, filteredActions.length));
     } else if (e.key === "Enter") {
       e.preventDefault();
       const current = filteredActions[selectedIndex];
@@ -215,10 +338,15 @@ export function CommandPalette({ open, onClose, featureFlags }: CommandPalettePr
     }
   };
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
+
+  const activeOptionId = filteredActions[selectedIndex]
+    ? `${listId}-opt-${selectedIndex}`
+    : undefined;
 
   // 危险动作确认态下点遮罩等同「取消确认」，避免绕过二次确认直接丢弃待执行动作。
   const handleOverlayClick = () => {
+    if (actionLoading) return;
     if (pendingAction) {
       setPendingAction(null);
       return;
@@ -226,7 +354,7 @@ export function CommandPalette({ open, onClose, featureFlags }: CommandPalettePr
     onClose();
   };
 
-  return (
+  return createPortal(
     <div className="dialog-overlay command-palette-overlay" onClick={handleOverlayClick}>
       <div
         ref={containerRef}
@@ -248,11 +376,6 @@ export function CommandPalette({ open, onClose, featureFlags }: CommandPalettePr
               {pendingAction.confirmPrompt || "确定要执行此操作吗？"}
             </p>
             {actionError && <div className="command-palette-error">{actionError}</div>}
-            {actionSuccess && (
-              <div className="command-palette-success">
-                <Check size={16} /> {actionSuccess}
-              </div>
-            )}
             <div className="command-palette-confirm__actions">
               <button
                 type="button"
@@ -265,7 +388,7 @@ export function CommandPalette({ open, onClose, featureFlags }: CommandPalettePr
               <button
                 type="button"
                 className="primary-button primary-button--danger"
-                onClick={handleConfirmAction}
+                onClick={() => void handleConfirmAction()}
                 disabled={actionLoading}
               >
                 {actionLoading ? "执行中…" : "确认执行"}
@@ -282,6 +405,11 @@ export function CommandPalette({ open, onClose, featureFlags }: CommandPalettePr
                 placeholder="输入指令或搜索… (↑↓ 选择，Enter 执行，Esc 关闭)"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                role="combobox"
+                aria-expanded="true"
+                aria-autocomplete="list"
+                aria-controls={listId}
+                aria-activedescendant={activeOptionId}
                 autoFocus
               />
               <button
@@ -294,7 +422,7 @@ export function CommandPalette({ open, onClose, featureFlags }: CommandPalettePr
               </button>
             </div>
 
-            <div className="command-palette-list">
+            <div id={listId} className="command-palette-list" role="listbox" aria-label="可执行指令">
               {groupedFilteredActions.length === 0 ? (
                 <div className="command-palette-empty">没有匹配的指令</div>
               ) : (
@@ -306,13 +434,22 @@ export function CommandPalette({ open, onClose, featureFlags }: CommandPalettePr
                       return (
                         <div
                           key={action.id}
+                          id={`${listId}-opt-${index}`}
+                          ref={(el) => {
+                            if (el) {
+                              itemRefs.current.set(index, el);
+                            } else {
+                              itemRefs.current.delete(index);
+                            }
+                          }}
                           className={`command-palette-item ${isSelected ? "selected" : ""} ${
                             action.destructive ? "destructive" : ""
                           }`}
                           onClick={() => handleSelect(action)}
                           onMouseEnter={() => setSelectedIndex(index)}
-                          role="button"
-                          tabIndex={0}
+                          role="option"
+                          aria-selected={isSelected}
+                          tabIndex={-1}
                         >
                           <div className="command-palette-item__icon">
                             {action.icon ?? <ArrowRight size={16} />}
@@ -353,19 +490,22 @@ export function CommandPalette({ open, onClose, featureFlags }: CommandPalettePr
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
 /**
- * 全局热键 Hook：监听 Cmd+K / Ctrl+K 以及 G 序列导航。
+ * 全局热键 Hook：监听 Cmd+K / Ctrl+K、`/` 聚焦搜索、`?` 快捷键说明以及 G 序列导航。
  */
 export function useGlobalHotkeys({
   onTogglePalette,
   onNavigate,
+  onOpenShortcuts,
 }: {
   onTogglePalette: () => void;
   onNavigate: (path: string) => void;
+  onOpenShortcuts?: () => void;
 }) {
   const gPressedRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -391,10 +531,25 @@ export function useGlobalHotkeys({
         return;
       }
 
-      // 按 / 键聚焦搜索框
-      if (e.key === "/" && !e.metaKey && !e.ctrlKey) {
+      // 存在活动模态弹层（弹窗、抽屉、指令面板等）时，屏蔽后台全局单键/序列快捷键
+      if (hasOpenModalLayer()) {
+        gPressedRef.current = false;
+        return;
+      }
+
+      // 按 ? 打开快捷键说明弹窗
+      if (e.key === "?" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (onOpenShortcuts) {
+          e.preventDefault();
+          onOpenShortcuts();
+          return;
+        }
+      }
+
+      // 按 / 键聚焦当前页面搜索框
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const searchInput = document.querySelector<HTMLInputElement>(
-          'input[type="search"], .search-input',
+          'input[type="search"], [data-search-input], .rs-search-input, .search-input',
         );
         if (searchInput) {
           e.preventDefault();
@@ -403,8 +558,8 @@ export function useGlobalHotkeys({
         }
       }
 
-      // 序列键：G 随后 D, I, P, R, A, S, N
-      if (e.key.toLowerCase() === "g" && !e.metaKey && !e.ctrlKey && !gPressedRef.current) {
+      // 序列键：G 随后 D, I, P, R, A, T, S, N
+      if (e.key.toLowerCase() === "g" && !e.metaKey && !e.ctrlKey && !e.altKey && !gPressedRef.current) {
         gPressedRef.current = true;
         if (timerRef.current) clearTimeout(timerRef.current);
         timerRef.current = setTimeout(() => {
@@ -413,7 +568,7 @@ export function useGlobalHotkeys({
         return;
       }
 
-      if (gPressedRef.current && !e.metaKey && !e.ctrlKey) {
+      if (gPressedRef.current && !e.metaKey && !e.ctrlKey && !e.altKey) {
         gPressedRef.current = false;
         if (timerRef.current) clearTimeout(timerRef.current);
 
@@ -433,6 +588,9 @@ export function useGlobalHotkeys({
         } else if (key === "a") {
           e.preventDefault();
           onNavigate("/security");
+        } else if (key === "t") {
+          e.preventDefault();
+          onNavigate("/tasks");
         } else if (key === "s") {
           e.preventDefault();
           onNavigate("/settings");
@@ -448,5 +606,5 @@ export function useGlobalHotkeys({
       window.removeEventListener("keydown", handleKeyDown);
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, [onTogglePalette, onNavigate]);
+  }, [onTogglePalette, onNavigate, onOpenShortcuts]);
 }

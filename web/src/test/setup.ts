@@ -12,6 +12,7 @@ import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
 import { toast } from "../components/toast";
+import { resetSSEConnectionStateForTest } from "../lib/sse-client";
 import { resetModalLayerStateForTest } from "../lib/use-modal-layer";
 
 if (!window.localStorage) {
@@ -50,6 +51,7 @@ afterEach(() => {
   cleanup();
   toast.clear();
   resetModalLayerStateForTest();
+  resetSSEConnectionStateForTest();
   window.localStorage.clear();
   document.documentElement.classList.remove("dark");
   for (const cookie of document.cookie.split(";")) {

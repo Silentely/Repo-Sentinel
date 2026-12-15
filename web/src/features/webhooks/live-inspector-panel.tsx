@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { Activity, Clock, Pause, Play } from "lucide-react";
 
 import { SemanticStatus } from "../../components/module";
-import { subscribeDeliveryStage, type SSEEventPayload } from "../../lib/sse-client";
+import {
+  reconnectSSE,
+  subscribeDeliveryStage,
+  useSSEConnectionState,
+  type SSEEventPayload,
+} from "../../lib/sse-client";
 
 export interface DeliveryStageInfo {
   stage: string;
@@ -31,9 +36,23 @@ const STAGE_ORDER = [
 ];
 
 export function LiveInspectorPanel({ maxItems = 8 }: { maxItems?: number }) {
+  const sseState = useSSEConnectionState();
   const [deliveries, setDeliveries] = useState<LiveDeliveryItem[]>([]);
   const [autoScroll, setAutoScroll] = useState(true);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  const sseStatusBadge =
+    sseState === "connected" ? (
+      <SemanticStatus tone="success" label="SSE 实时连线中" />
+    ) : sseState === "connecting" ? (
+      <SemanticStatus tone="warning" label="SSE 连接中…" />
+    ) : sseState === "reconnecting" ? (
+      <SemanticStatus tone="warning" label="SSE 重连中…" />
+    ) : sseState === "disconnected" ? (
+      <SemanticStatus tone="danger" label="SSE 已断开" />
+    ) : (
+      <SemanticStatus tone="neutral" label="SSE 待连接" />
+    );
 
   useEffect(() => {
     return subscribeDeliveryStage((event: SSEEventPayload) => {
@@ -101,7 +120,16 @@ export function LiveInspectorPanel({ maxItems = 8 }: { maxItems?: number }) {
         <div className="webhooks-live-panel__title-group">
           <Activity size={16} aria-hidden="true" />
           <h2 className="webhooks-live-panel__title">Webhook 实时交付瀑布流 (Live Inspector)</h2>
-          <SemanticStatus tone="success" label="SSE 实时连线中" />
+          {sseStatusBadge}
+          {sseState === "disconnected" ? (
+            <button
+              type="button"
+              className="quiet-button quiet-button--compact"
+              onClick={reconnectSSE}
+            >
+              重新连接
+            </button>
+          ) : null}
         </div>
         <div className="webhooks-live-panel__actions">
           <button

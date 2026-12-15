@@ -13,16 +13,24 @@ vi.mock("../features/monitor/api", () => ({
   retryAllDeadOutbox: vi.fn(async () => 5),
 }));
 
-import { CommandPalette } from "./command-palette";
+import { CommandPalette, useGlobalHotkeys } from "./command-palette";
+import { ToastViewport } from "./toast";
 import { reconcileAll, retryAllDeadOutbox } from "../features/monitor/api";
 
-function renderPalette(props: { open: boolean; onClose: () => void }) {
+function renderPalette(
+  props: { open: boolean; onClose: () => void; onOpenShortcuts?: () => void },
+  seedRepos?: { id: string; full_name: string }[],
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  if (seedRepos) {
+    queryClient.setQueryData(["repositories"], { items: seedRepos });
+  }
   return render(
     <QueryClientProvider client={queryClient}>
       <CommandPalette {...props} />
+      <ToastViewport />
     </QueryClientProvider>,
   );
 }
@@ -46,7 +54,7 @@ describe("CommandPalette 全局指令面板", () => {
     const groups = Array.from(document.querySelectorAll(".command-palette-group__label")).map(
       (el) => el.textContent?.trim(),
     );
-    expect(groups).toEqual(["概览", "工作区", "自动化与运维", "系统", "危险动作"]);
+    expect(groups).toEqual(["概览", "工作区", "自动化与运维", "系统", "快捷操作", "危险动作"]);
 
     for (const title of [
       "仪表盘",
@@ -131,13 +139,13 @@ describe("CommandPalette 全局指令面板", () => {
 
   it("二次确认态下点击遮罩只取消确认，不绕过确认直接关闭面板", () => {
     const onClose = vi.fn();
-    const { container } = renderPalette({ open: true, onClose });
+    renderPalette({ open: true, onClose });
 
     fireEvent.change(screen.getByPlaceholderText(/输入指令或搜索/), { target: { value: "全量对账" } });
     fireEvent.click(screen.getByText("强制全量对账"));
     expect(screen.getByText(/二次确认/)).toBeInTheDocument();
 
-    fireEvent.click(container.firstChild as Element);
+    fireEvent.click(document.querySelector(".command-palette-overlay") as Element);
 
     expect(reconcileAll).not.toHaveBeenCalled();
     expect(screen.queryByText(/二次确认/)).not.toBeInTheDocument();
@@ -147,16 +155,47 @@ describe("CommandPalette 全局指令面板", () => {
 
   it("无待确认动作时点击遮罩关闭面板", () => {
     const onClose = vi.fn();
-    const { container } = renderPalette({ open: true, onClose });
+    renderPalette({ open: true, onClose });
 
-    fireEvent.click(container.firstChild as Element);
+    fireEvent.click(document.querySelector(".command-palette-overlay") as Element);
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("支持英文关键词检索与仓库缓存直达分组，并具备 combobox ARIA 语义", () => {
+    const onClose = vi.fn();
+    renderPalette(
+      { open: true, onClose },
+      [{ id: "repo-1", full_name: "acme/sentinel-core" }],
+    );
+
+    const input = screen.getByRole("combobox");
+    const firstActive = input.getAttribute("aria-activedescendant");
+    expect(firstActive).toBeTruthy();
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input.getAttribute("aria-activedescendant")).not.toBe(firstActive);
+
+    fireEvent.change(input, { target: { value: "2fa" } });
+    expect(screen.getByText("设置")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "sentinel-core" } });
+    expect(document.querySelector('[data-palette-group="仓库直达"]')).toBeInTheDocument();
+    expect(screen.getByText("acme/sentinel-core")).toBeInTheDocument();
+  });
+
+  it("快捷操作支持切换亮暗主题并立即通过 Toast 提示", async () => {
+    const onClose = vi.fn();
+    renderPalette({ open: true, onClose });
+
+    fireEvent.click(screen.getByText("切换亮色 / 暗色主题"));
+    expect(document.documentElement).toHaveClass("dark");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole("status")).toHaveTextContent("已切换为深色主题");
   });
 });
 
 import { renderHook } from "@testing-library/react";
-import { useGlobalHotkeys } from "./command-palette";
 
 describe("useGlobalHotkeys 全局快捷键", () => {
   it("按下 Cmd+K 或 Ctrl+K 时触发 onTogglePalette", () => {
@@ -196,5 +235,20 @@ describe("useGlobalHotkeys 全局快捷键", () => {
 
     expect(onNavigate).not.toHaveBeenCalled();
     document.body.removeChild(input);
+  });
+
+  it("存在活动模态弹层时屏蔽 ? 与 / 等单键快捷键", () => {
+    const onTogglePalette = vi.fn();
+    const onNavigate = vi.fn();
+    const onOpenShortcuts = vi.fn();
+    renderPalette({ open: true, onClose: vi.fn() });
+    renderHook(() => useGlobalHotkeys({ onTogglePalette, onNavigate, onOpenShortcuts }));
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "?" }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "g" }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "d" }));
+
+    expect(onOpenShortcuts).not.toHaveBeenCalled();
+    expect(onNavigate).not.toHaveBeenCalled();
   });
 });

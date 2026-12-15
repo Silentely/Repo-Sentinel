@@ -689,6 +689,30 @@ a.primary-button {
   white-space: nowrap;
 }
 
+.app-topbar__breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.app-topbar__crumb-group {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.app-topbar__crumb-sep {
+  color: var(--text-muted);
+  opacity: 0.7;
+  font-weight: 400;
+}
+
+.app-topbar__crumb-page {
+  color: var(--text-primary);
+  font-weight: 650;
+}
+
 /* 移动端抽屉导航的触发/关闭/遮罩元素，桌面与窄宽侧边栏形态下不出现 */
 .app-topbar__menu,
 .app-sidebar__close,
@@ -4190,5 +4214,70 @@ a.status-item--link:focus-visible {
 .auth-card__back-button {
   width: 100%;
   margin-top: 10px;
+}
+
+/* ── 键盘快捷键速查弹窗 ── */
+.shortcuts-dialog {
+  width: min(34rem, 94vw);
+  max-height: min(82vh, 42rem);
+  overflow-y: auto;
+}
+
+.shortcuts-dialog__groups {
+  display: grid;
+  gap: 1rem;
+}
+
+.shortcuts-dialog__group {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.shortcuts-dialog__group-title {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.shortcuts-dialog__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.shortcuts-dialog__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: var(--radius-control);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.84rem;
+  color: var(--text-primary);
+}
+
+.shortcuts-dialog__keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.shortcuts-dialog__keys kbd {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.14rem 0.42rem;
+  border-radius: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
 }
 
