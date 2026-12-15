@@ -3312,37 +3312,9 @@ a.status-item--link:focus-visible {
   box-shadow: var(--shadow-md) !important;
 }
 
-/* --- 详情抽屉 --- */
-.drawer-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  background: color-mix(in oklch, var(--ink) 45%, transparent);
-  display: flex;
-  justify-content: flex-end;
-  animation: drawer-fade-in 0.15s ease;
-}
-
 @keyframes drawer-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
-}
-
-.drawer-panel {
-  width: min(28rem, 90vw);
-  height: 100%;
-  background: var(--bg-surface);
-  border-left: 1px solid var(--border-subtle);
-  box-shadow: var(--shadow-md);
-  display: flex;
-  flex-direction: column;
-  animation: drawer-slide-in 0.2s ease;
-  overflow-y: auto;
-}
-
-@keyframes drawer-slide-in {
-  from { transform: translateX(100%); }
-  to { transform: translateX(0); }
 }
 
 /* ── 居中确认对话框（ConfirmDialog）── */
@@ -3358,32 +3330,6 @@ a.status-item--link:focus-visible {
   justify-content: center;
   padding: 1rem;
   animation: drawer-fade-in 0.15s ease;
-}
-
-.inspector-dialog {
-  width: min(52rem, 94vw);
-  max-height: 90vh;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-md);
-  padding: 1.4rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  animation: dialog-pop-in 0.16s ease;
-}
-
-.inspector-payload-pre {
-  background: var(--bg-panel-warm-light);
-  border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-  box-shadow: none;
-  padding: 12px;
-  font-size: 12px;
-  font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, monospace;
-  overflow-x: auto;
-  max-height: 400px;
 }
 
 .confirm-dialog {
@@ -3462,21 +3408,6 @@ a.status-item--link:focus-visible {
   min-height: 40px;
 }
 
-.drawer-panel__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 1rem 1.25rem;
-  border-bottom: 1px solid var(--border-subtle);
-  flex-shrink: 0;
-}
-
-.drawer-panel__header h2 {
-  font-size: 1rem;
-  font-weight: 600;
-  margin: 0;
-}
-
 .drawer-panel__body {
   padding: 1.25rem;
   margin: 0;
@@ -3538,9 +3469,6 @@ a.status-item--link:focus-visible {
   .outbox-toolbar {
     flex-direction: column;
     align-items: flex-start;
-  }
-  .drawer-panel {
-    width: 100vw;
   }
 }
 

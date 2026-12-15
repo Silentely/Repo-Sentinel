@@ -95,6 +95,12 @@ All references were inspected via installed design skills (`ui-ux-pro-max`, `emb
 - **Radii**: `--radius-control: 6px`, `--radius-card: 10px`, `--radius-dialog: 12px`, pills `9999px` (reserved strictly for status dots/beacons and count badges).
 - **Borders**: Uniform `1px solid var(--border-subtle)` across cards, inputs, tables, and chrome.
 - **Shadows**: Restrained architectural elevation (`--shadow-sm: 0 1px 2px rgba(15, 23, 20, 0.05)`, `--shadow-md: 0 8px 24px -6px rgba(15, 23, 20, 0.10)`); in dark mode rely primarily on surface lightness steps and crisp 1px borders.
+- **Z-Index Hierarchy**: Standardized overlay ladder in `tokens.css` — `--z-sticky: 20`, `--z-mobile-nav-scrim: 55`, `--z-mobile-nav: 60`, `--z-tooltip: 80`, `--z-drawer: 100`, `--z-dialog: 110`, `--z-palette: 120`, `--z-toast: 140`.
+
+### Overlays, Drawers & Feedback Patterns
+- **LIFO Modal Stack & Portals**: `SlideOverDrawer`, `ConfirmDialog`, `CommandPalette`, and `ShortcutsDialog` render into `document.body` via `createPortal` and register in the global LIFO stack (`useModalLayer`), handling ref-counted scroll locks with scrollbar compensation, `Escape` dismissal for the topmost layer only, focus restoration, and nested modal safety. Global single-key shortcuts (`/`, `?`, `G ...`) automatically yield whenever `hasOpenModalLayer()` is active.
+- **Slide-Over Drawers (`SlideOverDrawer` / `DetailDrawer`)**: Standardized `sm` / `md` / `lg` width tokens, sticky header actions, optional previous/next record navigation (`Alt + ↑ / ↓`), sticky action `footer`, pending `busy` lock, and unsaved `dirty` form guard confirmation (`ConfirmDialog` on overlay click, `×`, or `Escape`, while explicit Cancel buttons discard immediately).
+- **Confirmation & Non-Blocking Feedback**: Destructive or batch actions route through async `ConfirmDialog` (locking dismissal while pending, surfacing inline `ErrorAlert` on rejection, optional text-confirmation input, and focusing Cancel by default on danger variants). Completed mutations emit global `ToastViewport` (`role="status"`, `MAX_TOASTS = 4`, hover/focus timer pause, optional async Undo actions), while page-scoped inline form validations remain next to their triggering inputs.
 
 ## 7. Signature Product Traits (Workflow-Derived)
 
