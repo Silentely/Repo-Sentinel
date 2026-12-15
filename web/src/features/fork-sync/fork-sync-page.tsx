@@ -19,6 +19,7 @@ import {
   type MetricRailTone,
 } from "../../components/module";
 import { QueryGate } from "../../components/query-gate";
+import { useUrlState } from "../../lib/use-url-state";
 import { forkQueryKey, getOverview, getRun, getRuns, getSettings, runAction, startRun, type ForkRun, type ForkSettings, type RunMode } from "./api";
 import { activeStatuses, dateLabel, elapsed, Failure, modes, Pagination, PullLink, Status, strategies } from "./display";
 import { Repositories } from "./repositories";
@@ -33,6 +34,10 @@ const views = [
 ] as const;
 type View = typeof views[number]["key"];
 
+function parseForkSyncTab(raw: string): View {
+  return views.find((item) => item.key === raw)?.key ?? "overview";
+}
+
 function runSummary(run: ForkRun) {
   const disabled = run.disabled ? ` · 已停用 ${run.disabled}` : "";
   return `成功 ${run.succeeded ?? 0} · 已是最新 ${run.already_current ?? 0} · 待审核 ${run.pending_pr ?? 0} · 跳过 ${run.skipped ?? 0} · 失败 ${run.failed ?? 0} · 取消 ${run.cancelled ?? 0}${disabled}`;
@@ -40,12 +45,9 @@ function runSummary(run: ForkRun) {
 
 export function ForkSyncPage() {
   const client = useQueryClient();
-  const [view, setView] = useState<View>(() => {
-    const tab = new URLSearchParams(window.location.search).get("tab");
-    return views.find((item) => item.key === tab)?.key ?? "overview";
-  });
+  const [view, setView] = useUrlState<View>("tab", "overview", parseForkSyncTab);
   const [repoStatusFilter, setRepoStatusFilter] = useState("enabled");
-  const [selectedRun, setSelectedRun] = useState(() => new URLSearchParams(window.location.search).get("run_id") ?? undefined);
+  const [selectedRun, setSelectedRun] = useUrlState("run_id", "");
   const [historyPage, setHistoryPage] = useState(1);
   const [confirmation, setConfirmation] = useState<{ ids?: number[]; mappingID?: string; cancelRun?: string }>();
   const settings = useQuery({
@@ -171,8 +173,12 @@ export function ForkSyncPage() {
         {view === "repositories" && <Repositories action={perform} busy={busy} showRun={showRun} status={repoStatusFilter} setStatus={setRepoStatusFilter} />}
         {view === "history" && (
           <History
-            page={historyPage} setPage={setHistoryPage} selected={selectedRun} select={setSelectedRun}
-            busy={busy} cancel={(id) => setConfirmation({ cancelRun: id })}
+            page={historyPage}
+            setPage={setHistoryPage}
+            selected={selectedRun || undefined}
+            select={(id) => setSelectedRun(id ?? "")}
+            busy={busy}
+            cancel={(id) => setConfirmation({ cancelRun: id })}
             retry={(id, ids) => updateRun.mutate({ id, action: "retry", ids })}
           />
         )}

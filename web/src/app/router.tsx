@@ -146,6 +146,9 @@ const securityRoute = createRoute({
 const githubRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: "/github",
+  validateSearch: (search: Record<string, unknown>): { tab?: string } => ({
+    tab: typeof search.tab === "string" ? search.tab : undefined,
+  }),
   component: GitHubPage,
 });
 

@@ -34,7 +34,7 @@ export function FreshnessBadge({ freshness }: { freshness?: SyncFreshnessSummary
     >
       <span
         className={`freshness-badge freshness-badge--${view.badgeVariant}`}
-        title={title}
+        aria-label={title}
         data-testid="freshness-badge"
         role="status"
         tabIndex={0}
@@ -105,7 +105,7 @@ export function SystemHealthBadges({
       >
         <span
           className={`system-badge system-badge--${dbOk ? "success" : "danger"}`}
-          title={`数据库驱动: ${health.database_driver}`}
+          aria-label={`数据库驱动: ${health.database_driver}`}
           tabIndex={0}
         >
           DB: {dbOk ? "OK" : "DOWN"}
@@ -124,7 +124,7 @@ export function SystemHealthBadges({
             { label: "进程内存", value: `${health.memory_alloc_mb} MB (分配)` },
           ]}
         >
-          <span className="system-badge system-badge--neutral" title="数据库存储占用" tabIndex={0}>
+          <span className="system-badge system-badge--neutral" aria-label="数据库存储占用" tabIndex={0}>
             存储: {storageMb} MB
           </span>
         </StatusTooltip>
@@ -141,7 +141,7 @@ export function SystemHealthBadges({
           ]}
           hint="Webhook / Telegram 异步分发管道"
         >
-          <span className="system-badge system-badge--warning" title="Outbox 待投递消息" tabIndex={0}>
+          <span className="system-badge system-badge--warning" aria-label="Outbox 待投递消息" tabIndex={0}>
             Outbox: {health.outbox.pending_count} 待发
           </span>
         </StatusTooltip>
@@ -172,7 +172,7 @@ export function SystemHealthBadges({
         >
           <span
             className={`system-badge system-badge--${ghStatus === "ok" ? "success" : "warning"}`}
-            title={ghTitle}
+            aria-label={ghTitle}
             tabIndex={0}
           >
             GH: {ghStatus === "ok" ? "OK" : "降级"}
@@ -213,7 +213,7 @@ export function SystemHealthBadges({
         >
           <span
             className={`system-badge system-badge--${aiThrottled ? "danger" : "success"}`}
-            title={`AI 当日调用: ${health.ai_budget.daily_calls_used} 次, Token: ${health.ai_budget.daily_tokens_used}`}
+            aria-label={`AI 当日调用: ${health.ai_budget.daily_calls_used} 次, Token: ${health.ai_budget.daily_tokens_used}`}
             tabIndex={0}
           >
             AI: {aiThrottled ? "熔断限流" : "正常"}
@@ -308,7 +308,7 @@ export function SystemHealthBadges({
               >
                 <span
                   className={`system-badge system-badge--${jevVariant}`}
-                  title={jevTitle}
+                  aria-label={jevTitle}
                   data-testid="jev-badge"
                   tabIndex={0}
                 >
@@ -339,7 +339,7 @@ export function SystemHealthBadges({
           }}
           hint="核心值守功能仍在运转，受限子系统可能出现延迟"
         >
-          <span className="system-badge system-badge--danger" title="系统处于局部降级运行模式" tabIndex={0}>
+          <span className="system-badge system-badge--danger" aria-label="系统处于局部降级运行模式" tabIndex={0}>
             ● 局部降级
           </span>
         </StatusTooltip>

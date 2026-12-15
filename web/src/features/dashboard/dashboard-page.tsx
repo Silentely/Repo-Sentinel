@@ -267,6 +267,7 @@ export function DashboardPage() {
         label: "入站 Webhook Secret",
         hint: "GitHub → 本服务验签",
         to: "/github" as const,
+        search: { tab: "setup" as const },
       },
       {
         id: "outbound",
@@ -274,6 +275,7 @@ export function DashboardPage() {
         label: "出站 App 凭据",
         hint: "App ID + 私钥，用于对账/同步",
         to: "/github" as const,
+        search: { tab: "setup" as const },
       },
       {
         id: "repos",
@@ -281,6 +283,7 @@ export function DashboardPage() {
         label: "已关注仓库",
         hint: "安装 App 后点「从 GitHub 同步仓库」",
         to: "/github" as const,
+        search: undefined,
       },
       {
         id: "baseline",
@@ -288,6 +291,7 @@ export function DashboardPage() {
         label: "基线已放行",
         hint: "对账成功会自动结束基线，也可手动「立即放行」",
         to: "/settings" as const,
+        search: undefined,
       },
       {
         id: "channels",
@@ -295,6 +299,7 @@ export function DashboardPage() {
         label: "通知渠道",
         hint: "Telegram 或 HTTP Webhook",
         to: "/notifications" as const,
+        search: undefined,
       },
     ],
     [inboundReady, outboundReady, hasRepos, hasActiveRepo, baselineRepos, channelsEnabled],
@@ -392,9 +397,15 @@ export function DashboardPage() {
                   <span className="muted">{step.hint}</span>
                 </div>
                 {!step.ok ? (
-                  <Link className="quiet-button quiet-button--compact" to={step.to}>
-                    去配置
-                  </Link>
+                  step.to === "/github" ? (
+                    <Link className="quiet-button quiet-button--compact" to="/github" search={step.search}>
+                      去配置
+                    </Link>
+                  ) : (
+                    <Link className="quiet-button quiet-button--compact" to={step.to}>
+                      去配置
+                    </Link>
+                  )
                 ) : null}
               </li>
             ))}

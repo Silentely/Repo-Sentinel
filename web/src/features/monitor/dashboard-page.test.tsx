@@ -9,19 +9,29 @@ import type { DashboardStats } from "./api";
 vi.mock("@tanstack/react-router", () => ({
   Link: ({
     to,
+    search,
     children,
     className,
     ...rest
   }: {
     to: string;
+    search?: Record<string, string | undefined>;
     children?: ReactNode;
     className?: string;
     [key: string]: unknown;
-  }) => (
-    <a href={to} className={className} {...rest}>
-      {children}
-    </a>
-  ),
+  }) => {
+    const qs = search
+      ? new URLSearchParams(
+          Object.entries(search).filter(([, value]) => value !== undefined) as [string, string][],
+        ).toString()
+      : "";
+    const href = qs ? `${to}?${qs}` : to;
+    return (
+      <a href={href} className={className} {...rest}>
+        {children}
+      </a>
+    );
+  },
   useNavigate: () => vi.fn(),
 }));
 
@@ -485,7 +495,7 @@ describe("仪表盘", () => {
     const badge = await screen.findByTestId("freshness-badge");
     expect(badge).toHaveTextContent("● 实时监控中");
     expect(badge).toHaveClass("freshness-badge--success");
-    expect(badge).toHaveAttribute("title", expect.stringContaining("同步状态正常"));
+    expect(badge).toHaveAttribute("aria-label", expect.stringContaining("同步状态正常"));
   });
 
   it("渲染延迟态势胶囊（黄色：对账延迟）", async () => {
@@ -504,7 +514,7 @@ describe("仪表盘", () => {
     const badge = await screen.findByTestId("freshness-badge");
     expect(badge).toHaveTextContent("● 对账延迟 (2 分 30 秒)");
     expect(badge).toHaveClass("freshness-badge--warning");
-    expect(badge).toHaveAttribute("title", expect.stringContaining("owner/repo-a"));
+    expect(badge).toHaveAttribute("aria-label", expect.stringContaining("owner/repo-a"));
   });
 
   it("渲染滞后与异常态势胶囊（红色：同步滞后或错误）", async () => {
@@ -523,8 +533,8 @@ describe("仪表盘", () => {
     const badge = await screen.findByTestId("freshness-badge");
     expect(badge).toHaveTextContent("● 同步滞后 (7 分 30 秒)");
     expect(badge).toHaveClass("freshness-badge--danger");
-    expect(badge).toHaveAttribute("title", expect.stringContaining("owner/repo-b"));
-    expect(badge).toHaveAttribute("title", expect.stringContaining("存在同步错误"));
+    expect(badge).toHaveAttribute("aria-label", expect.stringContaining("owner/repo-b"));
+    expect(badge).toHaveAttribute("aria-label", expect.stringContaining("存在同步错误"));
   });
 
   it("渲染 Jev 引擎胶囊（生产接管态）", async () => {

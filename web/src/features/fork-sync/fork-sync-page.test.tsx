@@ -1,6 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+
+afterEach(() => {
+  window.history.replaceState(null, "", "/");
+});
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("../../lib/api/client", () => ({ apiRequest: request }));

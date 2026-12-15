@@ -23,6 +23,7 @@ import {
   MetricGrid,
   ModulePageHeader,
   ModuleStatusIndicator,
+  ModuleTabs,
   PermissionNotice,
   ResourceCard,
   ResourceCardGrid,
@@ -32,8 +33,10 @@ import {
   ViewModeSwitch,
   type ViewMode,
 } from "../../components/module";
+import { toast } from "../../components/toast";
 import { useAutoDismiss } from "../../lib/use-auto-dismiss";
 import { useCopyFeedback } from "../../lib/use-copy-feedback";
+import { useUrlState } from "../../lib/use-url-state";
 import {
   type Installation,
   type InstallationCapabilitiesResponse,
@@ -70,6 +73,18 @@ const VIEW_STORAGE_KEY = "rs:github-app:view";
 type AccountTypeFilter = "all" | "user" | "organization";
 type StatusFilter = "all" | "active" | "attention";
 
+const githubTabs = [
+  { key: "all", label: "全部视图" },
+  { key: "installations", label: "账户与治理" },
+  { key: "setup", label: "凭据与向导" },
+  { key: "external", label: "外部公开仓" },
+] as const;
+type GitHubTab = (typeof githubTabs)[number]["key"];
+
+function parseGitHubTab(raw: string): GitHubTab {
+  return githubTabs.find((tab) => tab.key === raw)?.key ?? "all";
+}
+
 function readInitialViewMode(): ViewMode {
   if (typeof window === "undefined") return "list";
   try {
@@ -101,6 +116,7 @@ export function GitHubAppPage() {
   const [accountTypeFilter, setAccountTypeFilter] = useState<AccountTypeFilter>("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [drawerInstallationID, setDrawerInstallationID] = useState<number | null>(null);
+  const [activeTab, setActiveTab] = useUrlState<GitHubTab>("tab", "all", parseGitHubTab);
 
   const [externalName, setExternalName] = useState("");
   const { isCopied: copiedWebhook, isFailed: copyWebhookFailed, copy: copyText } = useCopyFeedback();
@@ -109,8 +125,6 @@ export function GitHubAppPage() {
   const [forkSyncWorkflows, setForkSyncWorkflows] = useState(false);
   const [manifestLoading, setManifestLoading] = useState(false);
   const [manifestError, setManifestError] = useState<string | null>(null);
-  const [syncMessage, setSyncMessage] = useAutoDismiss();
-  const [configMessage, setConfigMessage] = useAutoDismiss();
 
   const [appID, setAppID] = useState("");
   const [clientID, setClientID] = useState("");
@@ -142,7 +156,7 @@ export function GitHubAppPage() {
       .then((res) => {
         queryClient.invalidateQueries({ queryKey: ["github-config"] });
         queryClient.invalidateQueries({ queryKey: ["installations"] });
-        setConfigMessage(`GitHub App (App ID: ${res.app_id}) 已成功创建并完成自动配置！`);
+        toast.success(`GitHub App (App ID: ${res.app_id}) 已成功创建并完成自动配置！`);
       })
       .catch((err) => {
         setManifestError(err instanceof Error ? err.message : "自动兑换 GitHub App 凭据失败");
@@ -150,7 +164,7 @@ export function GitHubAppPage() {
       .finally(() => {
         setManifestLoading(false);
       });
-  }, [queryClient, setConfigMessage]);
+  }, [queryClient]);
 
   const cfg = githubConfig.data;
   const webhookURL = useMemo(() => {
@@ -239,7 +253,7 @@ export function GitHubAppPage() {
   const syncRepos = useMutation({
     mutationFn: () => syncInstallationRepositories(),
     onSuccess: async (res) => {
-      setSyncMessage(
+      toast.success(
         `已从 GitHub 同步：${res.imported_or_updated} 个仓库（${res.installations} 个 Installation）。请到「设置 → 仓库与基线对账」查看基线；对账成功会自动放行，也可点「立即放行」。`,
       );
       await Promise.all([
@@ -275,7 +289,7 @@ export function GitHubAppPage() {
       return saveGitHubConfig(body);
     },
     onSuccess: async () => {
-      setConfigMessage("GitHub 配置已保存，立即生效（无需重启）。");
+      toast.success("GitHub 配置已保存，立即生效（无需重启）。");
       setPrivateKeyPEM("");
       setWebhookSecret("");
       await Promise.all([
@@ -446,7 +460,6 @@ export function GitHubAppPage() {
               type="button"
               disabled={syncRepos.isPending || !cfg?.app_id_configured || !cfg?.private_key_configured}
               onClick={() => {
-                setSyncMessage("");
                 syncRepos.mutate();
               }}
             >
@@ -470,11 +483,6 @@ export function GitHubAppPage() {
         <ApiErrorAlert error={githubConfig.error} title="无法加载 GitHub 配置" />
       ) : null}
       {syncRepos.isError ? <ApiErrorAlert error={syncRepos.error} title="同步失败" /> : null}
-      {syncMessage ? (
-        <p className="success-banner" role="status">
-          {syncMessage}
-        </p>
-      ) : null}
 
       <MetricGrid>
         <MetricCard
@@ -488,25 +496,43 @@ export function GitHubAppPage() {
           value={stats.total}
           caption={`个人 ${stats.userCount} · 组织 ${stats.orgCount}`}
           rail="accent"
-          onClick={() => setStatusFilter("all")}
+          onClick={() => {
+            setStatusFilter("all");
+            if (activeTab !== "all" && activeTab !== "installations") setActiveTab("installations");
+          }}
         />
         <MetricFilterLink
           label="正常授权"
           value={stats.active}
           caption="可正常执行值守与同步"
           rail="success"
-          onClick={() => setStatusFilter("active")}
+          onClick={() => {
+            setStatusFilter("active");
+            if (activeTab !== "all" && activeTab !== "installations") setActiveTab("installations");
+          }}
         />
         <MetricFilterLink
           label="异常 / 待处理"
           value={stats.attention}
           caption="已挂起、已撤权或待授权"
           rail={stats.attention > 0 ? "danger" : undefined}
-          onClick={() => setStatusFilter("attention")}
+          onClick={() => {
+            setStatusFilter("attention");
+            if (activeTab !== "all" && activeTab !== "installations") setActiveTab("installations");
+          }}
         />
       </MetricGrid>
 
-      <section className="rs-panel rs-stack" aria-labelledby="gh-install-title">
+      <ModuleTabs
+        items={githubTabs}
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        ariaLabel="GitHub App 页面视图"
+      />
+
+      {(activeTab === "all" || activeTab === "installations") ? (
+        <>
+          <section className="rs-panel rs-stack" aria-labelledby="gh-install-title">
         <div className="rs-detail-header">
           <div>
             <h2 id="gh-install-title">Installation 与模块能力矩阵</h2>
@@ -743,19 +769,18 @@ export function GitHubAppPage() {
             })}
           </ResourceCardGrid>
         )}
-      </section>
+          </section>
 
-      <MonitorCleanupPanel />
+          <MonitorCleanupPanel />
+        </>
+      ) : null}
 
-      <SettingsSection legend="运行时配置">
-        <p className="field-hint">
-          {cfg?.note || "支持通过环境变量或下方表单配置 GitHub App 凭据，保存后安全加密入库并立即生效。"}
-        </p>
-        {configMessage ? (
-          <p className="success-banner" role="status">
-            {configMessage}
-          </p>
-        ) : null}
+      {(activeTab === "all" || activeTab === "setup") ? (
+        <>
+          <SettingsSection legend="运行时配置">
+            <p className="field-hint">
+              {cfg?.note || "支持通过环境变量或下方表单配置 GitHub App 凭据，保存后安全加密入库并立即生效。"}
+            </p>
 
         <div className="gh-manifest-box">
           <div className="gh-manifest-head">
@@ -895,7 +920,6 @@ export function GitHubAppPage() {
             type="button"
             disabled={saveConfig.isPending || cfg?.can_edit_in_ui === false}
             onClick={() => {
-              setConfigMessage("");
               saveConfig.mutate();
             }}
           >
@@ -996,8 +1020,11 @@ export function GitHubAppPage() {
           </div>
         </details>
       </SettingsSection>
+        </>
+      ) : null}
 
-      <SettingsSection legend="登记外部公开仓库">
+      {(activeTab === "all" || activeTab === "external") ? (
+        <SettingsSection legend="登记外部公开仓库">
         <p className="field-hint">
           关注非本 App 安装范围内的<strong>公开</strong>仓（最多 20 个）。
         </p>
@@ -1030,7 +1057,8 @@ export function GitHubAppPage() {
           </button>
         </div>
         {addExternal.isError ? <ApiErrorAlert error={addExternal.error} title="无法添加" /> : null}
-      </SettingsSection>
+        </SettingsSection>
+      ) : null}
 
       <CapabilityDrawer
         installation={activeDrawerInstallation}

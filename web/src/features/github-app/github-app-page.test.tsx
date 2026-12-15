@@ -155,6 +155,7 @@ describe("GitHubAppPage", () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+    window.history.replaceState(null, "", "/");
   });
 
   it("渲染账户列表、筛选与视图切换并持久化", async () => {
@@ -229,5 +230,18 @@ describe("GitHubAppPage", () => {
       path: "/api/v1/github/installations/101/capabilities",
       body: { module: "issues", write_enabled: true },
     });
+  });
+
+  it("支持分区 Tabs 切换并与 URL tab 查询参数双向同步", async () => {
+    window.history.replaceState(null, "", "/github?tab=setup");
+    renderPage();
+
+    expect(await screen.findByText("运行时配置")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "清理值守数据" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "外部公开仓" }));
+    expect(window.location.search).toContain("tab=external");
+    expect(screen.getByRole("group", { name: "登记外部公开仓库" })).toBeTruthy();
+    expect(screen.queryByText("运行时配置")).toBeNull();
   });
 });

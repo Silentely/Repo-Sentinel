@@ -61,6 +61,23 @@ describe("useUrlState", () => {
       });
     }
   });
+
+  it("更新 URL 时保留既有 history.state，并响应 popstate 与同页面兄弟 Hook 同步", () => {
+    window.history.replaceState({ __routerKey: "abc" }, "", "/fork-sync");
+    const first = renderHook(() => useUrlState("tab", "overview"));
+    const second = renderHook(() => useUrlState("tab", "overview"));
+
+    act(() => first.result.current[1]("history"));
+    expect(window.history.state).toEqual({ __routerKey: "abc" });
+    expect(second.result.current[0]).toBe("history");
+
+    window.history.replaceState({ __routerKey: "def" }, "", "/fork-sync?tab=settings");
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(first.result.current[0]).toBe("settings");
+    expect(second.result.current[0]).toBe("settings");
+  });
 });
 
 describe("parseIgnoredMode", () => {
