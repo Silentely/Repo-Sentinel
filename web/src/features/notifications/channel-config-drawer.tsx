@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Bell, Save } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { ConfigurationDrawer, ErrorAlert } from "../../components/module";
 import { toApiError } from "../../lib/api/errors";
@@ -44,6 +44,7 @@ export function ChannelConfigDrawer({
   onSaved,
   onClose,
 }: ChannelConfigDrawerProps) {
+  const formId = useId();
   const meta = channelType ? CHANNEL_META_BY_TYPE[channelType] : null;
 
   const [target, setTarget] = useState("");
@@ -63,6 +64,7 @@ export function ChannelConfigDrawer({
   const [testScenario, setTestScenario] = useState<TestScenario>("default");
   const [targetHint, setTargetHint] = useState("");
   const [saveError, setSaveError] = useState("");
+  const [initialSnapshot, setInitialSnapshot] = useState<string>("");
 
   // 每次打开不同渠道时重置表单；保存失败时不重置，保留用户输入。
   const initKeyRef = useRef<string>("");
@@ -75,24 +77,93 @@ export function ChannelConfigDrawer({
     if (initKeyRef.current === key) return;
     initKeyRef.current = key;
 
-    setTarget(channel?.target ?? "");
+    const nextTarget = channel?.target ?? "";
+    const nextKinds = uiCheckedKinds(channel?.event_kinds);
+    const nextDigest = channel?.digest_enabled ?? true;
+    const nextDaily = channel?.receive_daily_digest ?? true;
+    const nextWeekly = channel?.receive_weekly_report ?? true;
+    const nextMonthly = channel?.receive_monthly_report ?? true;
+    const nextIgnoreBots = channel?.ignore_bots ?? false;
+    const nextTags = channel?.incident_tags ?? [];
+    const nextQuietEnabled = channel?.quiet_hours_enabled ?? false;
+    const nextQuietStart = channel?.quiet_hours_start || "23:00";
+    const nextQuietEnd = channel?.quiet_hours_end || "08:00";
+    const nextQuietTz = channel?.quiet_hours_tz || "Asia/Shanghai";
+    const nextAllowedUsers = String(settings?.["chatops.telegram.allowed_user_ids"] ?? "");
+
+    setTarget(nextTarget);
     setSecret("");
-    setKinds(uiCheckedKinds(channel?.event_kinds));
-    setDigest(channel?.digest_enabled ?? true);
-    setDailyDigest(channel?.receive_daily_digest ?? true);
-    setWeeklyReport(channel?.receive_weekly_report ?? true);
-    setMonthlyReport(channel?.receive_monthly_report ?? true);
-    setIgnoreBots(channel?.ignore_bots ?? false);
-    setIncidentTags(channel?.incident_tags ?? []);
-    setQuietHoursEnabled(channel?.quiet_hours_enabled ?? false);
-    setQuietHoursStart(channel?.quiet_hours_start || "23:00");
-    setQuietHoursEnd(channel?.quiet_hours_end || "08:00");
-    setQuietHoursTimezone(channel?.quiet_hours_tz || "Asia/Shanghai");
-    setAllowedUserIDs(String(settings?.["chatops.telegram.allowed_user_ids"] ?? ""));
+    setKinds(nextKinds);
+    setDigest(nextDigest);
+    setDailyDigest(nextDaily);
+    setWeeklyReport(nextWeekly);
+    setMonthlyReport(nextMonthly);
+    setIgnoreBots(nextIgnoreBots);
+    setIncidentTags(nextTags);
+    setQuietHoursEnabled(nextQuietEnabled);
+    setQuietHoursStart(nextQuietStart);
+    setQuietHoursEnd(nextQuietEnd);
+    setQuietHoursTimezone(nextQuietTz);
+    setAllowedUserIDs(nextAllowedUsers);
     setTestScenario("default");
     setTargetHint("");
     setSaveError("");
+    setInitialSnapshot(
+      JSON.stringify({
+        target: nextTarget,
+        kinds: nextKinds,
+        digest: nextDigest,
+        dailyDigest: nextDaily,
+        weeklyReport: nextWeekly,
+        monthlyReport: nextMonthly,
+        ignoreBots: nextIgnoreBots,
+        incidentTags: nextTags,
+        quietHoursEnabled: nextQuietEnabled,
+        quietHoursStart: nextQuietStart,
+        quietHoursEnd: nextQuietEnd,
+        quietHoursTimezone: nextQuietTz,
+        allowedUserIDs: nextAllowedUsers,
+      }),
+    );
   }, [open, channelType, channel, settings]);
+
+  const isDirty = useMemo(() => {
+    if (!initialSnapshot) return false;
+    if (secret.trim() !== "") return true;
+    return (
+      JSON.stringify({
+        target,
+        kinds,
+        digest,
+        dailyDigest,
+        weeklyReport,
+        monthlyReport,
+        ignoreBots,
+        incidentTags,
+        quietHoursEnabled,
+        quietHoursStart,
+        quietHoursEnd,
+        quietHoursTimezone,
+        allowedUserIDs,
+      }) !== initialSnapshot
+    );
+  }, [
+    initialSnapshot,
+    secret,
+    target,
+    kinds,
+    digest,
+    dailyDigest,
+    weeklyReport,
+    monthlyReport,
+    ignoreBots,
+    incidentTags,
+    quietHoursEnabled,
+    quietHoursStart,
+    quietHoursEnd,
+    quietHoursTimezone,
+    allowedUserIDs,
+  ]);
 
   const saveMut = useMutation({
     mutationFn: async () => {
@@ -158,9 +229,36 @@ export function ChannelConfigDrawer({
       title={`配置 ${meta.title}`}
       subtitle={channel ? `当前状态：${channel.enabled ? "已启用" : "已停用"}` : "尚未配置，保存后自动启用"}
       bodyKey={`${channelType}-${channel?.id ?? "new"}`}
+      dirty={isDirty}
+      busy={saveMut.isPending}
       onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="quiet-button" onClick={onClose} disabled={saveMut.isPending}>
+            取消
+          </button>
+          <button
+            type="submit"
+            form={formId}
+            className="primary-button"
+            disabled={saveMut.isPending}
+          >
+            <Save size={14} aria-hidden="true" />
+            {saveMut.isPending ? "保存中…" : `保存 ${meta.title}`}
+          </button>
+        </>
+      }
     >
-      <div className="notif-drawer-form">
+      <form
+        id={formId}
+        className="notif-drawer-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!saveMut.isPending) {
+            saveMut.mutate();
+          }
+        }}
+      >
         <p className="field-hint">{meta.hint}</p>
 
         {saveError ? <ErrorAlert title="保存失败" message={saveError} /> : null}
@@ -409,22 +507,7 @@ export function ChannelConfigDrawer({
             </div>
           </section>
         ) : null}
-
-        <div className="notif-drawer-footer">
-          <button type="button" className="quiet-button" onClick={onClose} disabled={saveMut.isPending}>
-            取消
-          </button>
-          <button
-            type="button"
-            className="primary-button"
-            disabled={saveMut.isPending}
-            onClick={() => saveMut.mutate()}
-          >
-            <Save size={14} aria-hidden="true" />
-            {saveMut.isPending ? "保存中…" : `保存 ${meta.title}`}
-          </button>
-        </div>
-      </div>
+      </form>
     </ConfigurationDrawer>
   );
 }

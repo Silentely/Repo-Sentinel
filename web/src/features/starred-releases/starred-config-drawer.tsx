@@ -1,5 +1,5 @@
 import { ExternalLink, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 
 import {
   ConfigurationDrawer,
@@ -86,6 +86,7 @@ export function StarredConfigDrawer({
   onToggleTracker,
   onDeleteTracker,
 }: StarredConfigDrawerProps) {
+  const formId = useId();
   const [form, setForm] = useState<FormState>(() => formFromConfig(config));
   const [localError, setLocalError] = useState<string | null>(null);
   const [intervalHint, setIntervalHint] = useState<{
@@ -103,6 +104,11 @@ export function StarredConfigDrawer({
     // 仅在 open 切换时重置表单，避免后台 refetch 覆盖未保存编辑
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  const isDirty = useMemo(
+    () => open && Object.keys(buildConfigPatch(form, config)).length > 0,
+    [open, form, config],
+  );
 
   const setField = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -132,7 +138,19 @@ export function StarredConfigDrawer({
           ? "作用域：公开仓库匿名追踪（不依赖 GitHub App Installation）"
           : "匿名枚举公开 Star 仓库并按 ETag 条件请求轮询 Release"
       }
+      dirty={isDirty}
+      busy={saving || trackerBusy}
       onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="quiet-button" onClick={onClose} disabled={saving}>
+            取消
+          </button>
+          <button type="submit" form={formId} className="primary-button" disabled={saving}>
+            {saving ? "保存中…" : "保存配置"}
+          </button>
+        </>
+      }
     >
       <div className="sr-drawer-form">
         {localError ? <ErrorAlert title="配置校验未通过" message={localError} /> : null}
@@ -191,7 +209,7 @@ export function StarredConfigDrawer({
           </section>
         ) : null}
 
-        <form className="sr-drawer-form" onSubmit={handleSubmit}>
+        <form id={formId} className="sr-drawer-form" onSubmit={handleSubmit}>
           <section className="sr-drawer-section" aria-label="全局同步策略">
             <h3 className="sr-drawer-section__title">公开 Star 追踪策略</h3>
             <label className="check-row">
@@ -272,15 +290,6 @@ export function StarredConfigDrawer({
               <span>通知预发布版本（默认仅通知正式版）</span>
             </label>
           </section>
-
-          <div className="sr-drawer-footer">
-            <button type="button" className="quiet-button" onClick={onClose} disabled={saving}>
-              取消
-            </button>
-            <button type="submit" className="primary-button" disabled={saving}>
-              {saving ? "保存中…" : "保存配置"}
-            </button>
-          </div>
         </form>
       </div>
     </ConfigurationDrawer>

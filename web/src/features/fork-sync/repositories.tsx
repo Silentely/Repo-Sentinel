@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Play, PlayCircle, RefreshCw, ScanSearch, SlidersHorizontal } from "lucide-react";
-import { Fragment, useDeferredValue, useState, type FormEvent } from "react";
+import { Fragment, useDeferredValue, useId, useState, type FormEvent } from "react";
 
 import { EmptyState } from "../../components/empty-state";
 import {
@@ -478,6 +478,11 @@ function PolicyDrawer({
   onClose: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
+  const formId = useId();
+  const targetKey = editing?.ids.join(",") ?? "";
+  const [dirtyKey, setDirtyKey] = useState<string | null>(null);
+  const dirty = Boolean(open && targetKey && dirtyKey === targetKey);
+
   if (!open || !editing) {
     return null;
   }
@@ -496,10 +501,41 @@ function PolicyDrawer({
           : undefined
       }
       closeLabel="关闭策略面板"
-      onClose={onClose}
-      bodyKey={editing.ids.join(",")}
+      dirty={dirty}
+      busy={pending}
+      onClose={() => {
+        setDirtyKey(null);
+        onClose();
+      }}
+      bodyKey={targetKey}
+      footer={
+        <>
+          <button
+            type="button"
+            className="quiet-button"
+            disabled={pending}
+            onClick={() => {
+              setDirtyKey(null);
+              onClose();
+            }}
+          >
+            取消编辑
+          </button>
+          <button type="submit" form={formId} className="primary-button" disabled={pending}>
+            {pending ? "正在保存…" : "保存策略"}
+          </button>
+        </>
+      }
     >
-      <form className="rs-drawer-section rs-stack" onSubmit={onSubmit}>
+      <form
+        id={formId}
+        className="rs-drawer-section rs-stack"
+        onChange={() => setDirtyKey(targetKey)}
+        onSubmit={(event) => {
+          setDirtyKey(null);
+          onSubmit(event);
+        }}
+      >
         <div className="fork-section-head">
           <h3>同步策略</h3>
         </div>
@@ -516,13 +552,17 @@ function PolicyDrawer({
           </label>
         </div>
         {error ? <Failure error={error} /> : null}
-        <div className="rs-toolbar fork-drawer-actions">
-          <button type="button" className="quiet-button" disabled={pending} onClick={onClose}>取消编辑</button>
-          <button type="submit" className="primary-button" disabled={pending}>{pending ? "正在保存…" : "保存策略"}</button>
-        </div>
       </form>
 
-      {liveEditingRow && <BranchEditor row={liveEditingRow} onSaved={onClose} />}
+      {liveEditingRow && (
+        <BranchEditor
+          row={liveEditingRow}
+          onSaved={() => {
+            setDirtyKey(null);
+            onClose();
+          }}
+        />
+      )}
     </ConfigurationDrawer>
   );
 }

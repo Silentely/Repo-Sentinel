@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 
 import {
   ConfirmDialog,
@@ -55,6 +55,7 @@ export function RepoConfigDrawer({
   onSave,
   onDelete,
 }: RepoConfigDrawerProps) {
+  const formId = useId();
   const [draft, setDraft] = useState<DraftState | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -76,6 +77,21 @@ export function RepoConfigDrawer({
       setConfirmDelete(false);
     }
   }, [repo]);
+
+  const isDirty = useMemo(() => {
+    if (!repo || !draft) return false;
+    const base = createDraft(repo);
+    return (
+      draft.monitor_enabled !== base.monitor_enabled ||
+      draft.issues_enabled !== base.issues_enabled ||
+      draft.pr_enabled !== base.pr_enabled ||
+      draft.actions_enabled !== base.actions_enabled ||
+      draft.alerts_enabled !== base.alerts_enabled ||
+      draft.stars_enabled !== base.stars_enabled ||
+      draft.watches_enabled !== base.watches_enabled ||
+      draft.is_archived !== base.is_archived
+    );
+  }, [repo, draft]);
 
   if (!repo || !draft) {
     return null;
@@ -167,8 +183,20 @@ export function RepoConfigDrawer({
             : repoName
         }
         closeLabel="关闭配置面板"
+        dirty={isDirty}
+        busy={saving || deleting}
         onClose={onClose}
         bodyKey={repo.id}
+        footer={
+          <>
+            <button type="button" className="quiet-button" disabled={saving} onClick={onClose}>
+              取消
+            </button>
+            <button type="submit" form={formId} className="primary-button" disabled={saving}>
+              {saving ? "保存中…" : "保存配置"}
+            </button>
+          </>
+        }
       >
         {installationBlocked ? (
           <PermissionNotice tone="warning">
@@ -178,7 +206,7 @@ export function RepoConfigDrawer({
 
         {saveError ? <ErrorAlert title="保存配置失败" message={saveError} /> : null}
 
-        <form className="rs-stack" onSubmit={handleSubmit}>
+        <form id={formId} className="rs-stack" onSubmit={handleSubmit}>
           <SettingsSection legend="监控总开关与归档">
             <div className="repos-drawer-toggles">
               <label className="repos-drawer-toggle" data-disabled={saving || draft.is_archived ? "true" : undefined}>
@@ -256,15 +284,6 @@ export function RepoConfigDrawer({
               })}
             </div>
           </SettingsSection>
-
-          <div className="rs-toolbar repos-drawer-actions">
-            <button type="button" className="quiet-button" disabled={saving} onClick={onClose}>
-              取消
-            </button>
-            <button type="submit" className="primary-button" disabled={saving}>
-              {saving ? "保存中…" : "保存配置"}
-            </button>
-          </div>
         </form>
 
         <SettingsSection legend="危险操作">

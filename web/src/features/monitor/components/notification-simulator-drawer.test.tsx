@@ -92,4 +92,33 @@ describe("NotificationSimulatorDrawer", () => {
     fireEvent.click(closeBtn);
     expect(onClose).toHaveBeenCalled();
   });
+
+  it("escapes unsafe HTML tags and scripts in rendered preview", async () => {
+    vi.spyOn(api, "dryRunRules").mockResolvedValueOnce({
+      event_kind: "issues",
+      action: "opened",
+      repository: "octocat/Hello-World",
+      title: "XSS Probe",
+      body_text:
+        '<b>Safe Bold</b><img src="x" onerror="alert(1)"><script>window.__xss=1</script><a href="javascript:alert(2)">BadLink</a><a href="https://github.com/octocat">GoodLink</a>',
+      html_url: "javascript:alert(3)",
+      matched_rules: [],
+      channel_results: [],
+      is_muted: false,
+    });
+
+    renderDrawer(true);
+    fireEvent.click(screen.getByRole("button", { name: /运行模拟评估/i }));
+
+    const results = await screen.findByTestId("simulator-results");
+    expect(results.querySelector("script")).toBeNull();
+    expect(results.querySelector("img")).toBeNull();
+    expect(screen.getByText("Safe Bold").tagName).toBe("STRONG");
+    expect(screen.getByRole("link", { name: "GoodLink" })).toHaveAttribute(
+      "href",
+      "https://github.com/octocat",
+    );
+    expect(screen.queryByRole("link", { name: "BadLink" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /javascript:/ })).toBeNull();
+  });
 });
