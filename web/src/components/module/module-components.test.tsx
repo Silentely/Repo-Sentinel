@@ -193,4 +193,50 @@ describe("module design system components", () => {
     fireEvent.click(screen.getByRole("button", { name: "关闭面板" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("ConfigurationDrawer 支持 size、吸底 footer、navigation 切换与 dirty 未保存拦截", () => {
+    const onClose = vi.fn();
+    const onPrev = vi.fn();
+    const onNext = vi.fn();
+
+    render(
+      <ConfigurationDrawer
+        open
+        size="lg"
+        dirty
+        ariaLabel="高级抽屉"
+        title="策略详情"
+        onClose={onClose}
+        navigation={{
+          hasPrev: true,
+          hasNext: true,
+          onPrev,
+          onNext,
+          positionLabel: "2 / 5",
+        }}
+        footer={<button type="button">保存配置</button>}
+      >
+        <p>正文</p>
+      </ConfigurationDrawer>,
+    );
+
+    const drawer = screen.getByRole("dialog", { name: "高级抽屉" });
+    expect(drawer).toHaveClass("rs-drawer--lg");
+    expect(screen.getByText("2 / 5")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "保存配置" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "上一条" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一条" }));
+    expect(onPrev).toHaveBeenCalledTimes(1);
+    expect(onNext).toHaveBeenCalledTimes(1);
+
+    // dirty 为 true 时按关闭触发确认弹层
+    fireEvent.click(screen.getByRole("button", { name: "关闭面板" }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "放弃未保存的修改？" })).toBeInTheDocument();
+
+    // 确认放弃才真正关闭
+    fireEvent.click(screen.getByRole("button", { name: "放弃修改" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

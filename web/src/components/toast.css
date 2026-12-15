@@ -1,0 +1,160 @@
+/* 全局浮动通知中心 (Watchtower Toast Viewport) */
+
+.rs-toast-viewport {
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right, 0px));
+  bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  z-index: var(--z-toast, 140);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  width: min(24rem, calc(100vw - 2rem));
+  pointer-events: none;
+}
+
+.rs-toast {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.78rem 0.9rem;
+  border: 1px solid var(--border-strong);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--radius-panel, 12px);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-md);
+  pointer-events: auto;
+  animation: rs-toast-in var(--duration-normal, 180ms) var(--ease-out-expo, ease);
+}
+
+.rs-toast[data-tone="success"] {
+  border-inline-start-color: var(--success);
+}
+
+.rs-toast[data-tone="info"] {
+  border-inline-start-color: var(--info);
+}
+
+.rs-toast[data-tone="warning"] {
+  border-inline-start-color: var(--warning);
+}
+
+.rs-toast[data-tone="error"] {
+  border-inline-start-color: var(--danger);
+}
+
+.rs-toast__icon {
+  flex: 0 0 auto;
+  margin-top: 0.1rem;
+  color: var(--accent);
+}
+
+.rs-toast[data-tone="success"] .rs-toast__icon {
+  color: var(--success);
+}
+
+.rs-toast[data-tone="info"] .rs-toast__icon {
+  color: var(--info);
+}
+
+.rs-toast[data-tone="warning"] .rs-toast__icon {
+  color: var(--warning);
+}
+
+.rs-toast[data-tone="error"] .rs-toast__icon {
+  color: var(--danger);
+}
+
+.rs-toast__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 0.2rem;
+}
+
+.rs-toast__title {
+  font-size: 0.84rem;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.rs-toast__message {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.rs-toast__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  margin-top: -0.1rem;
+}
+
+.rs-toast__action {
+  min-height: 26px !important;
+  padding: 0.18rem 0.55rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control, 6px);
+  background: var(--bg-muted);
+  color: var(--accent);
+  font-size: 0.76rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background-color var(--duration-fast, 140ms) ease, border-color var(--duration-fast, 140ms) ease;
+}
+
+.rs-toast__action:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.rs-toast__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  min-height: 26px !important;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control, 6px);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color var(--duration-fast, 140ms) ease, color var(--duration-fast, 140ms) ease;
+}
+
+.rs-toast__close:hover {
+  background: var(--bg-muted);
+  color: var(--text-primary);
+}
+
+@keyframes rs-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 640px) {
+  .rs-toast-viewport {
+    left: max(0.75rem, env(safe-area-inset-left, 0px));
+    right: max(0.75rem, env(safe-area-inset-right, 0px));
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rs-toast {
+    animation: none;
+  }
+}

@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import "./status-tooltip.css";
 
 export interface StatusTooltipRow {
@@ -41,6 +41,8 @@ export function StatusTooltip({
   }, [isPinned]);
   const tooltipId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [shiftX, setShiftX] = useState(0);
   const enterTimerRef = useRef<number | null>(null);
   const leaveTimerRef = useRef<number | null>(null);
 
@@ -116,7 +118,7 @@ export function StatusTooltip({
     }
   }
 
-  // 点击外部自动收起已锁定的浮层
+  // 点击外部或全局按 Escape 自动收起已打开/锁定的浮层
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (
@@ -128,13 +130,45 @@ export function StatusTooltip({
       }
     }
 
+    function handleGlobalEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        clearTimers();
+        setIsPinned(false);
+        setIsOpen(false);
+      }
+    }
+
     if (isOpen || isPinned) {
       document.addEventListener("mousedown", handleClickOutside);
+      document.addEventListener("keydown", handleGlobalEscape);
     }
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleGlobalEscape);
     };
   }, [isOpen, isPinned]);
+
+  // 视口边缘防裁切：打开后检测面板左右边界并计算补偿偏移
+  useLayoutEffect(() => {
+    if (!isOpen && !isPinned) {
+      setShiftX(0);
+      return;
+    }
+    const panel = panelRef.current;
+    if (!panel || typeof window === "undefined") return;
+    const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
+    if (!viewportWidth) return;
+    const rect = panel.getBoundingClientRect();
+    if (rect.width === 0) return;
+    const margin = 12;
+    let delta = 0;
+    if (rect.right > viewportWidth - margin) {
+      delta = viewportWidth - margin - rect.right;
+    } else if (rect.left < margin) {
+      delta = margin - rect.left;
+    }
+    setShiftX(delta);
+  }, [isOpen, isPinned, align]);
 
   useEffect(() => {
     return () => clearTimers();
@@ -165,8 +199,14 @@ export function StatusTooltip({
 
       {(isOpen || isPinned) && (
         <div
+          ref={panelRef}
           id={tooltipId}
           className={`status-tooltip-panel ${alignClass}`}
+          style={
+            shiftX !== 0
+              ? ({ "--tooltip-shift-x": `${shiftX}px` } as React.CSSProperties)
+              : undefined
+          }
           role="tooltip"
           data-testid="status-tooltip-panel"
           onClick={(e) => e.stopPropagation()}

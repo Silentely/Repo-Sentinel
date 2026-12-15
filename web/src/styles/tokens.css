@@ -83,7 +83,20 @@
   --duration-fast: 140ms;
   --duration-normal: 180ms;
   --drawer-width: min(35rem, 100vw);
+  --drawer-width-sm: min(26rem, 100vw);
+  --drawer-width-md: min(35rem, 100vw);
+  --drawer-width-lg: min(48rem, 100vw);
   --overlay-scrim: rgb(12 16 18 / 46%);
+
+  /* 全局层叠层级（单一事实源） */
+  --z-sticky: 20;
+  --z-mobile-nav-scrim: 55;
+  --z-mobile-nav: 60;
+  --z-tooltip: 80;
+  --z-drawer: 100;
+  --z-dialog: 110;
+  --z-palette: 120;
+  --z-toast: 140;
 }
 
 .dark {

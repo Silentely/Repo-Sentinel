@@ -21,10 +21,10 @@
 .status-tooltip-panel {
   position: absolute;
   top: calc(100% + 8px);
-  z-index: 100;
+  z-index: var(--z-tooltip, 80);
   width: max-content;
   min-width: 232px;
-  max-width: 340px;
+  max-width: min(340px, calc(100vw - 24px));
   padding: 12px 14px;
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
@@ -40,38 +40,40 @@
 
 .status-tooltip-panel--left {
   left: 0;
+  transform: translateX(var(--tooltip-shift-x, 0px));
 }
 
 .status-tooltip-panel--right {
   right: 0;
   left: auto;
+  transform: translateX(var(--tooltip-shift-x, 0px));
 }
 
 .status-tooltip-panel--center {
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(calc(-50% + var(--tooltip-shift-x, 0px)));
   animation-name: tooltipFadeInCenter;
 }
 
 @keyframes tooltipFadeIn {
   from {
     opacity: 0;
-    transform: translateY(-4px);
+    transform: translateX(var(--tooltip-shift-x, 0px)) translateY(-4px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateX(var(--tooltip-shift-x, 0px)) translateY(0);
   }
 }
 
 @keyframes tooltipFadeInCenter {
   from {
     opacity: 0;
-    transform: translateX(-50%) translateY(-4px);
+    transform: translateX(calc(-50% + var(--tooltip-shift-x, 0px))) translateY(-4px);
   }
   to {
     opacity: 1;
-    transform: translateX(-50%) translateY(0);
+    transform: translateX(calc(-50% + var(--tooltip-shift-x, 0px))) translateY(0);
   }
 }
 

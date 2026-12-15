@@ -11,6 +11,9 @@ configure({ asyncUtilTimeout: 8000 });
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
+import { toast } from "../components/toast";
+import { resetModalLayerStateForTest } from "../lib/use-modal-layer";
+
 if (!window.localStorage) {
   const values = new Map<string, string>();
   const storage: Storage = {
@@ -45,6 +48,8 @@ if (typeof window.matchMedia !== "function") {
 
 afterEach(() => {
   cleanup();
+  toast.clear();
+  resetModalLayerStateForTest();
   window.localStorage.clear();
   document.documentElement.classList.remove("dark");
   for (const cookie of document.cookie.split(";")) {

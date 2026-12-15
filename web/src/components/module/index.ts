@@ -1,4 +1,4 @@
-export { ConfirmDialog } from "../confirm-dialog";
+export { ConfirmDialog, type ConfirmDialogProps } from "../confirm-dialog";
 export { EmptyState, type EmptyStateIllustration, type EmptyStateProps } from "../empty-state";
 export { ApiErrorAlert, ErrorAlert, type ErrorAlertProps } from "../error-alert";
 export { ListSkeleton as LoadingState } from "../list-skeleton";
@@ -14,7 +14,13 @@ export {
   type ResourceCardGridProps,
   type ResourceCardProps,
 } from "./data-table";
-export { ConfigurationDrawer, DetailDrawer, type DrawerBaseProps } from "./drawer";
+export {
+  ConfigurationDrawer,
+  DetailDrawer,
+  buildDrawerNavigation,
+  type DrawerBaseProps,
+  type DrawerNavigationProps,
+} from "./drawer";
 export {
   ErrorDetail,
   ExecutionProgress,

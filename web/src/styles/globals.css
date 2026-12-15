@@ -663,7 +663,7 @@ a.primary-button {
 .app-topbar {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: var(--z-sticky, 20);
   display: flex;
   justify-content: space-between;
   gap: 16px;
@@ -1612,7 +1612,7 @@ a.status-item--link:focus-visible {
     top: 0;
     bottom: 0;
     left: 0;
-    z-index: 60;
+    z-index: var(--z-mobile-nav, 60);
     align-items: stretch;
     width: min(300px, 84vw);
     padding: max(24px, env(safe-area-inset-top)) 18px
@@ -1697,10 +1697,10 @@ a.status-item--link:focus-visible {
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 55;
+    z-index: var(--z-mobile-nav-scrim, 55);
     border: 0;
     padding: 0;
-    background: color-mix(in oklch, var(--text-primary) 26%, transparent);
+    background: var(--overlay-scrim);
     backdrop-filter: blur(2px);
     -webkit-backdrop-filter: blur(2px);
     animation: scrim-fade 200ms ease both;
@@ -1710,7 +1710,7 @@ a.status-item--link:focus-visible {
   .app-topbar {
     position: sticky;
     top: 0;
-    z-index: 40;
+    z-index: calc(var(--z-sticky, 20) + 20);
     gap: 10px;
     min-height: 64px;
     padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) 0
@@ -3326,8 +3326,9 @@ a.status-item--link:focus-visible {
 .dialog-overlay {
   position: fixed;
   inset: 0;
-  z-index: 110;
-  background: color-mix(in oklch, var(--bg-canvas) 60%, transparent);
+  z-index: var(--z-dialog, 110);
+  background: var(--overlay-scrim);
+  backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3403,6 +3404,27 @@ a.status-item--link:focus-visible {
   display: flex;
   justify-content: flex-end;
   gap: 0.6rem;
+}
+
+.confirm-dialog__confirm-input {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+}
+
+.confirm-dialog__confirm-input label {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.confirm-dialog__confirm-input input {
+  padding: 0.48rem 0.65rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
 }
 
 .confirm-dialog__actions .primary-button {
@@ -3496,29 +3518,6 @@ a.status-item--link:focus-visible {
   .drawer-panel {
     width: 100vw;
   }
-}
-
-/* 滚动条适配深/浅主题：WebKit 默认滚动条在深色下刺眼，改用设计令牌渲染。 */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: var(--border-subtle);
-  border-radius: 6px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: var(--text-secondary);
-  border: 2px solid transparent;
-  background-clip: padding-box;
 }
 
 /* 侧边栏滚动条隐藏（保留滚动能力）：全局 WebKit 样式会把滚动条变成常驻
@@ -3692,7 +3691,7 @@ a.status-item--link:focus-visible {
 
 /* ── Command Palette (Cmd+K) 全局指令面板 ── */
 .command-palette-overlay {
-  z-index: 120;
+  z-index: var(--z-palette, 120);
 }
 
 .command-palette-dialog {
