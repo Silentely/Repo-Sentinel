@@ -10,7 +10,7 @@ import {
   RefreshCw,
   ShieldAlert,
 } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useMemo, useState } from "react";
 
 import {
   AccountSelector,
@@ -28,8 +28,10 @@ import {
   RepositorySelector,
   SegmentedActions,
   SemanticStatus,
+  buildDrawerNavigation,
 } from "../../components/module";
 import { RelativeTime } from "../../components/relative-time";
+import { toast } from "../../components/toast";
 import { toApiError } from "../../lib/api/errors";
 import { useUrlState } from "../../lib/use-url-state";
 import { ListFooter } from "../monitor/components/list-primitives";
@@ -115,7 +117,6 @@ function parseTimeRangeFilter(raw: string): SecurityTimeRangeFilter {
 
 function SecurityWorkspace() {
   const queryClient = useQueryClient();
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [search, setSearch] = useUrlState("q", "");
   const [account, setAccount] = useUrlState("account", "");
@@ -137,27 +138,6 @@ function SecurityWorkspace() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [selectedAlertId, setSelectedAlertId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-
-  // `/` 快捷键聚焦搜索框
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      event.preventDefault();
-      searchInputRef.current?.focus();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
 
   const { q: alertsQuery, items: allAlerts, total: loadedScopeTotal } = useSecurityAlertsList(repositoryId);
   const reposQuery = useQuery(repositoriesQueryOptions);
@@ -243,8 +223,18 @@ function SecurityWorkspace() {
     mutationFn: ({ id, ignored }: { id: string; ignored: boolean }) =>
       setSecurityAlertIgnored(id, ignored),
     onMutate: () => setActionError(null),
-    onSuccess: () => {
+    onSuccess: (_res, vars) => {
       void queryClient.invalidateQueries({ queryKey: ["security-alerts"] });
+      toast.success(vars.ignored ? "已本地忽略该安全告警" : "已恢复追踪该安全告警", {
+        action: {
+          label: "撤销",
+          onClick: async () => {
+            await setSecurityAlertIgnored(vars.id, !vars.ignored);
+            await queryClient.invalidateQueries({ queryKey: ["security-alerts"] });
+            toast.info("已恢复告警追踪状态");
+          },
+        },
+      });
     },
     onError: (err) => {
       setActionError(toApiError(err).message);
@@ -416,7 +406,6 @@ function SecurityWorkspace() {
       <FilterToolbar>
         <div className="sec-search-form">
           <input
-            ref={searchInputRef}
             type="search"
             className="sec-search-input"
             placeholder="搜索规则、依赖、仓库或 #编号（按 / 聚焦）"
@@ -706,6 +695,7 @@ function SecurityWorkspace() {
       <SecurityDetailDrawer
         alert={selectedAlert}
         busy={Boolean(selectedAlert && busyId === selectedAlert.id)}
+        navigation={buildDrawerNavigation(pagedAlerts, selectedAlertId, (a) => a.id, setSelectedAlertId)}
         onClose={() => setSelectedAlertId(null)}
         onToggleIgnore={(item) =>
           ignoreMutation.mutate({

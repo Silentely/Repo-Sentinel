@@ -33,6 +33,7 @@ import {
 } from "../../components/module";
 import { QueryGate } from "../../components/query-gate";
 import { RelativeTime } from "../../components/relative-time";
+import { toast } from "../../components/toast";
 import { toApiError } from "../../lib/api/errors";
 import { repoDisplayName } from "../../lib/format";
 import { useUrlState } from "../../lib/use-url-state";
@@ -187,7 +188,10 @@ export function ReposPage() {
       return reconcileRepository(id);
     },
     onSettled: () => setReconcilingId(null),
-    onSuccess: invalidateAfterMutation,
+    onSuccess: async () => {
+      await invalidateAfterMutation();
+      toast.success("已触发仓库对账同步");
+    },
     onError: (error) => {
       setActionError(toApiError(error).message || "触发同步失败");
     },
@@ -200,7 +204,10 @@ export function ReposPage() {
       return deleteRepository(id);
     },
     onSettled: () => setDeletingId(null),
-    onSuccess: invalidateAfterMutation,
+    onSuccess: async () => {
+      await invalidateAfterMutation();
+      toast.success("已彻底删除本地仓库数据");
+    },
     onError: (error) => {
       setActionError(toApiError(error).message || "删除仓库失败");
     },
@@ -367,16 +374,42 @@ export function ReposPage() {
   }
 
   async function handleQuickToggle(repo: Repository) {
+    const repoName = repo.full_name || repo.name;
     try {
       if (repo.is_archived) {
         await updateSettingsMutation.mutateAsync({
           id: repo.id,
           settings: { is_archived: false, monitor_enabled: true },
         });
+        toast.success(`已恢复 ${repoName} 监控`, {
+          action: {
+            label: "撤销",
+            onClick: async () => {
+              await updateSettingsMutation.mutateAsync({
+                id: repo.id,
+                settings: { is_archived: true, monitor_enabled: false },
+              });
+              toast.info(`已撤销对 ${repoName} 的恢复`);
+            },
+          },
+        });
       } else {
+        const nextEnabled = !repo.monitor_enabled;
         await updateSettingsMutation.mutateAsync({
           id: repo.id,
-          settings: { monitor_enabled: !repo.monitor_enabled },
+          settings: { monitor_enabled: nextEnabled },
+        });
+        toast.success(nextEnabled ? `已恢复 ${repoName} 监控` : `已停用 ${repoName} 监控`, {
+          action: {
+            label: "撤销",
+            onClick: async () => {
+              await updateSettingsMutation.mutateAsync({
+                id: repo.id,
+                settings: { monitor_enabled: !nextEnabled },
+              });
+              toast.info(`已恢复 ${repoName} 先前监控状态`);
+            },
+          },
         });
       }
     } catch (error) {
@@ -833,6 +866,7 @@ export function ReposPage() {
         onClose={() => setEditingRepoId(null)}
         onSave={async (id, nextSettings) => {
           await updateSettingsMutation.mutateAsync({ id, settings: nextSettings });
+          toast.success("仓库配置已保存");
         }}
         onDelete={async (id) => {
           await deleteMutation.mutateAsync(id);

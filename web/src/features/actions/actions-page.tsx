@@ -28,9 +28,11 @@ import {
   RepositorySelector,
   SegmentedActions,
   SemanticStatus,
+  buildDrawerNavigation,
 } from "../../components/module";
 import { QueryGate } from "../../components/query-gate";
 import { RelativeTime } from "../../components/relative-time";
+import { toast } from "../../components/toast";
 import { toApiError } from "../../lib/api/errors";
 import { useUrlState } from "../../lib/use-url-state";
 import { ListFooter } from "../monitor/components/list-primitives";
@@ -282,9 +284,22 @@ function ActionsWorkspace() {
       setActionError(null);
       await setWorkflowRunIgnored(id, ignored);
     },
-    onSuccess: () => {
+    onSuccess: (_res, vars) => {
       void queryClient.invalidateQueries({ queryKey: ["workflow-runs"] });
       void queryClient.invalidateQueries({ queryKey: ["actions-insights"] });
+      toast.success(vars.ignored ? "已忽略该运行记录" : "已恢复显示该运行记录", {
+        action: {
+          label: "撤销",
+          onClick: async () => {
+            await setWorkflowRunIgnored(vars.id, !vars.ignored);
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: ["workflow-runs"] }),
+              queryClient.invalidateQueries({ queryKey: ["actions-insights"] }),
+            ]);
+            toast.info("已恢复运行记录状态");
+          },
+        },
+      });
     },
     onError: (err) => {
       setActionError(toApiError(err).message);
@@ -363,14 +378,14 @@ function ActionsWorkspace() {
             />
             <button
               type="button"
-              className="btn-secondary btn-sm"
+              className="secondary-button"
               onClick={handleRefresh}
               disabled={runsQuery.isFetching}
             >
               <RefreshCw size={14} aria-hidden="true" />
               刷新
             </button>
-            <Link to="/github" className="btn-secondary btn-sm">
+            <Link to="/github" className="secondary-button">
               GitHub App 权限
             </Link>
           </>
@@ -596,7 +611,7 @@ function ActionsWorkspace() {
         {filtersActive ? (
           <button
             type="button"
-            className="btn-secondary btn-sm"
+            className="secondary-button"
             onClick={handleClearFilters}
           >
             清除筛选
@@ -626,7 +641,7 @@ function ActionsWorkspace() {
               filtersActive ? (
                 <button
                   type="button"
-                  className="btn-primary btn-sm"
+                  className="primary-button"
                   onClick={handleClearFilters}
                 >
                   清除筛选
@@ -822,6 +837,7 @@ function ActionsWorkspace() {
         run={detailRun}
         account={detailAccount}
         busyIgnore={Boolean(detailRun && busyIgnoreId === detailRun.id)}
+        navigation={buildDrawerNavigation(pagedRuns, detailRunId, (r) => r.id, setDetailRunId)}
         onClose={() => setDetailRunId(null)}
         onToggleIgnore={(target) =>
           ignoreMutation.mutate({

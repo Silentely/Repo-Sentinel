@@ -31,8 +31,10 @@ import {
   RepositorySelector,
   SegmentedActions,
   SemanticStatus,
+  buildDrawerNavigation,
 } from "../../components/module";
 import { RelativeTime } from "../../components/relative-time";
+import { toast } from "../../components/toast";
 import { apiRequest } from "../../lib/api/client";
 import { toApiError } from "../../lib/api/errors";
 import { parseSearchSyntax, serializeSearchSyntax } from "../../lib/search-syntax";
@@ -85,7 +87,6 @@ interface WorkItemsResponse {
 function PullRequestsWorkspace() {
   const queryClient = useQueryClient();
   const { active: activeRepos } = useActiveRepos();
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [searchQuery, setSearchQuery] = useUrlState("q", "");
   const [state, setState] = useUrlState<string>("state", "open");
@@ -110,27 +111,6 @@ function PullRequestsWorkspace() {
   const [textQuery, setTextQuery] = useState("");
   const [inputValue, setInputValue] = useState(searchQuery);
   const lastAppliedRef = useRef(searchQuery);
-
-  // `/` 快捷键聚焦搜索框
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      event.preventDefault();
-      searchInputRef.current?.focus();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
 
   // URL q 变更时同步到控件状态
   useEffect(() => {
@@ -295,12 +275,57 @@ function PullRequestsWorkspace() {
     ["work-items"],
   );
 
+  const toggleIgnoreWithToast = useCallback(
+    (id: string, nextIgnored: boolean) => {
+      ignoreMutation.mutate(
+        { id, ignored: nextIgnored },
+        {
+          onSuccess: () => {
+            toast.success(nextIgnored ? "已归档该 PR" : "已将 PR 移回收件箱", {
+              action: {
+                label: "撤销",
+                onClick: async () => {
+                  await setWorkItemIgnored(id, !nextIgnored);
+                  await Promise.all([
+                    queryClient.invalidateQueries({ queryKey: ["work-items"] }),
+                    queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+                  ]);
+                  toast.info("已恢复该 PR 先前状态");
+                },
+              },
+            });
+          },
+        },
+      );
+    },
+    [ignoreMutation, queryClient],
+  );
+
   const batchIgnoreMutation = useMutation({
-    mutationFn: (ids: string[]) => batchSetWorkItemIgnored(ids, ignoredMode !== "ignored"),
-    onSuccess: () => {
+    mutationFn: ({ ids, ignored }: { ids: string[]; ignored: boolean }) =>
+      batchSetWorkItemIgnored(ids, ignored),
+    onSuccess: (_res, vars) => {
       setSelectedIds(new Set());
-      queryClient.invalidateQueries({ queryKey: ["work-items"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["work-items"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success(
+        vars.ignored
+          ? `已归档 ${vars.ids.length} 条 PR`
+          : `已将 ${vars.ids.length} 条 PR 移回收件箱`,
+        {
+          action: {
+            label: "撤销",
+            onClick: async () => {
+              await batchSetWorkItemIgnored(vars.ids, !vars.ignored);
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ["work-items"] }),
+                queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+              ]);
+              toast.info("已恢复批量操作前的状态");
+            },
+          },
+        },
+      );
     },
     onError: (err) => setBatchError(toApiError(err).message || "批量操作失败"),
   });
@@ -312,13 +337,13 @@ function PullRequestsWorkspace() {
     onSuccess: (_, id) => {
       if (detailItemId === id) setDetailItemId(null);
       setConfirmDeleteItem(null);
+      toast.success("已从本地删除 PR 记录");
     },
     onSettled: () => {
       setDeleteBusyId(null);
-      queryClient.invalidateQueries({ queryKey: ["work-items"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["work-items"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
-    onError: (err) => setBatchError(toApiError(err).message || "删除失败"),
   });
 
   const detailItem = useMemo(
@@ -432,7 +457,6 @@ function PullRequestsWorkspace() {
           }}
         >
           <input
-            ref={searchInputRef}
             type="search"
             className="pr-search-input"
             placeholder="搜索 PR（支持 repo: is:open author: is:bot，按 / 聚焦）"
@@ -574,7 +598,12 @@ function PullRequestsWorkspace() {
             type="button"
             className="secondary-button"
             disabled={batchIgnoreMutation.isPending}
-            onClick={() => batchIgnoreMutation.mutate(Array.from(selectedIds))}
+            onClick={() =>
+              batchIgnoreMutation.mutate({
+                ids: Array.from(selectedIds),
+                ignored: ignoredMode !== "ignored",
+              })
+            }
           >
             {ignoredMode === "ignored" ? "批量移回收件箱" : "批量归档"}
           </button>
@@ -771,7 +800,7 @@ function PullRequestsWorkspace() {
                             label: isIgnored ? "恢复" : "归档",
                             icon: isIgnored ? <ArchiveRestore size={13} aria-hidden="true" /> : <Archive size={13} aria-hidden="true" />,
                             disabled: ignoreBusyId === it.id,
-                            onClick: () => ignoreMutation.mutate({ id: it.id, ignored: !isIgnored }),
+                            onClick: () => toggleIgnoreWithToast(it.id, !isIgnored),
                           },
                           {
                             key: "delete",
@@ -811,12 +840,10 @@ function PullRequestsWorkspace() {
         ignored={Boolean(detailItem?.ignored || ignoredMode === "ignored")}
         ignoreBusy={detailItem !== null && ignoreBusyId === detailItem.id}
         deleteBusy={detailItem !== null && deleteBusyId === detailItem.id}
+        navigation={buildDrawerNavigation(displayedItems, detailItemId, (it) => it.id, setDetailItemId)}
         onClose={() => setDetailItemId(null)}
         onToggleIgnore={(target) =>
-          ignoreMutation.mutate({
-            id: target.id,
-            ignored: !(target.ignored || ignoredMode === "ignored"),
-          })
+          toggleIgnoreWithToast(target.id, !(target.ignored || ignoredMode === "ignored"))
         }
         onRequestDelete={(target) => setConfirmDeleteItem(target)}
         onChatOpsSuccess={() => queryClient.invalidateQueries({ queryKey: ["work-items"] })}
@@ -831,10 +858,13 @@ function PullRequestsWorkspace() {
             : ""
         }
         confirmLabel="确认删除"
+        busyLabel="删除中…"
         danger={true}
         busy={confirmDeleteItem !== null && deleteBusyId === confirmDeleteItem.id}
-        onConfirm={() => {
-          if (confirmDeleteItem) deleteMutation.mutate(confirmDeleteItem.id);
+        onConfirm={async () => {
+          if (confirmDeleteItem) {
+            await deleteMutation.mutateAsync(confirmDeleteItem.id);
+          }
         }}
         onCancel={() => setConfirmDeleteItem(null)}
       />

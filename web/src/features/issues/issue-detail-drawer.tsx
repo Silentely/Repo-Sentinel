@@ -1,6 +1,6 @@
 import { Archive, ArchiveRestore, ExternalLink, Trash2 } from "lucide-react";
 
-import { DetailDrawer, SemanticStatus } from "../../components/module";
+import { DetailDrawer, SemanticStatus, type DrawerNavigationProps } from "../../components/module";
 import { RelativeTime } from "../../components/relative-time";
 import { IssueTriageCard } from "../monitor/components/issue-triage-card";
 import { BotBadge } from "../monitor/list-shared";
@@ -22,6 +22,7 @@ export interface IssueDetailDrawerProps {
   staleDays: number | null;
   busyIgnore: boolean;
   busyDelete: boolean;
+  navigation?: DrawerNavigationProps;
   onClose: () => void;
   onToggleIgnore: (item: WorkItem) => void;
   onDelete: (item: WorkItem) => void;
@@ -33,6 +34,7 @@ export function IssueDetailDrawer({
   staleDays,
   busyIgnore,
   busyDelete,
+  navigation,
   onClose,
   onToggleIgnore,
   onDelete,
@@ -64,6 +66,7 @@ export function IssueDetailDrawer({
       subtitle={
         account ? `${account.label} · ${account.kindLabel}` : undefined
       }
+      navigation={navigation}
       onClose={onClose}
       bodyKey={item.id}
     >

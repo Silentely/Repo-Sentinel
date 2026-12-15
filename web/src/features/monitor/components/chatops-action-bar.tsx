@@ -24,7 +24,7 @@ export function ChatOpsActionBar({
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
 
-  const handleAction = async (action: string, payload?: string) => {
+  const handleAction = async (action: string, payload?: string, throwOnError = false) => {
     setExecuting(action);
     setFeedback(null);
     try {
@@ -42,6 +42,9 @@ export function ChatOpsActionBar({
         type: "error",
         text: err instanceof Error ? err.message : "执行失败，请稍后重试",
       });
+      if (throwOnError) {
+        throw err;
+      }
     } finally {
       setExecuting(null);
     }
@@ -114,9 +117,10 @@ export function ChatOpsActionBar({
         confirmLabel="确认关闭"
         danger={true}
         busy={executing === "issue_mark_spam_and_close"}
+        busyLabel="处理中…"
         onConfirm={async () => {
+          await handleAction("issue_mark_spam_and_close", undefined, true);
           setConfirmCloseOpen(false);
-          await handleAction("issue_mark_spam_and_close");
         }}
         onCancel={() => setConfirmCloseOpen(false)}
       />

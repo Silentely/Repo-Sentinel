@@ -14,6 +14,7 @@ import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useRef, us
 
 import {
   ApiErrorAlert,
+  ConfirmDialog,
   DataTable,
   EmptyState,
   EnableDisableButton,
@@ -35,8 +36,8 @@ import {
   type ViewMode,
 } from "../../components/module";
 import { RelativeTime } from "../../components/relative-time";
+import { toast } from "../../components/toast";
 import { toApiError } from "../../lib/api/errors";
-import { useAutoDismiss } from "../../lib/use-auto-dismiss";
 import { useUrlState } from "../../lib/use-url-state";
 import {
   deleteStarredTracker,
@@ -112,7 +113,7 @@ export function StarredReleasesPage() {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeTrackerId, setActiveTrackerId] = useState<string | null>(null);
-  const [msg, setMsg] = useAutoDismiss();
+  const [confirmDeleteTracker, setConfirmDeleteTracker] = useState<{ id: string; fullName: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [nowMs] = useState(() => Date.now());
@@ -170,7 +171,7 @@ export function StarredReleasesPage() {
       await invalidateAll();
       setDrawerOpen(false);
       setActiveTrackerId(null);
-      setMsg("Star Release 追踪配置已保存。");
+      toast.success("Star Release 追踪配置已保存。");
     },
     onError: (err) => {
       setSaveError(toApiError(err).message);
@@ -201,11 +202,11 @@ export function StarredReleasesPage() {
       if ("unmounted" in res && res.unmounted) return;
       await invalidateAll();
       if (!res.started) {
-        setMsg("未配置用户名，无法同步。请先在追踪配置中填写 GitHub 用户名。");
+        toast.warning("未配置用户名，无法同步。请先在追踪配置中填写 GitHub 用户名。");
       } else if ("timeout" in res && res.timeout) {
-        setMsg("同步尚未完成，追踪列表请稍后刷新查看。");
+        toast.info("同步尚未完成，追踪列表请稍后刷新查看。");
       } else {
-        setMsg("Star 列表已同步，追踪列表已更新。");
+        toast.success("Star 列表已同步，追踪列表已更新。");
       }
     },
     onError: (err) => setActionError(toApiError(err).message),
@@ -217,7 +218,19 @@ export function StarredReleasesPage() {
     onSuccess: async (_res, vars) => {
       setActionError(null);
       await invalidateAll();
-      setMsg(vars.state === "disabled" ? "已停用该仓库追踪。" : "已恢复该仓库追踪。");
+      toast.success(vars.state === "disabled" ? "已停用该仓库追踪。" : "已恢复该仓库追踪。", {
+        action: {
+          label: "撤销",
+          onClick: async () => {
+            await setStarredTrackerState(
+              vars.id,
+              vars.state === "disabled" ? "tracking" : "disabled",
+            );
+            await invalidateAll();
+            toast.info("已恢复仓库追踪状态");
+          },
+        },
+      });
     },
     onError: (err) => setActionError(toApiError(err).message),
   });
@@ -229,7 +242,7 @@ export function StarredReleasesPage() {
       await invalidateAll();
       setDrawerOpen(false);
       setActiveTrackerId(null);
-      setMsg("追踪记录已删除；若该仓仍被 star，下次同步会重新拉回。");
+      toast.success("追踪记录已删除；若该仓仍被 star，下次同步会重新拉回。");
     },
     onError: (err) => setActionError(toApiError(err).message),
   });
@@ -291,17 +304,9 @@ export function StarredReleasesPage() {
 
   const handleDelete = useCallback(
     (id: string, fullName: string) => {
-      if (
-        typeof window !== "undefined" &&
-        !window.confirm(
-          `确定删除追踪记录「${fullName}」？删除后若该仓仍被 star，下次同步会重新拉回。`,
-        )
-      ) {
-        return;
-      }
-      deleteMut.mutate(id);
+      setConfirmDeleteTracker({ id, fullName });
     },
-    [deleteMut],
+    [],
   );
 
   const handleSelectStateFilter = useCallback(
@@ -376,11 +381,6 @@ export function StarredReleasesPage() {
         </div>
       ) : null}
 
-      {msg ? (
-        <p className="success-banner" role="status">
-          {msg}
-        </p>
-      ) : null}
       {actionError ? <ErrorAlert title="Star Release 操作失败" message={actionError} /> : null}
       {isForbidden ? (
         <PermissionNotice tone="danger">
@@ -858,6 +858,26 @@ export function StarredReleasesPage() {
         onSave={(body) => saveMut.mutate(body)}
         onToggleTracker={handleToggleState}
         onDeleteTracker={handleDelete}
+      />
+
+      <ConfirmDialog
+        open={confirmDeleteTracker !== null}
+        title="删除追踪记录"
+        message={
+          confirmDeleteTracker
+            ? `确定删除追踪记录「${confirmDeleteTracker.fullName}」？删除后若该仓仍被 star，下次同步会重新拉回。`
+            : ""
+        }
+        confirmLabel="删除"
+        busyLabel="删除中…"
+        danger
+        busy={deleteMut.isPending}
+        onConfirm={async () => {
+          if (!confirmDeleteTracker) return;
+          await deleteMut.mutateAsync(confirmDeleteTracker.id);
+          setConfirmDeleteTracker(null);
+        }}
+        onCancel={() => setConfirmDeleteTracker(null)}
       />
     </div>
   );

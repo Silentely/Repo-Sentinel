@@ -8,6 +8,7 @@ import {
   ErrorDetail,
   LoadingState,
   SemanticStatus,
+  type DrawerNavigationProps,
 } from "../../components/module";
 import {
   type Installation,
@@ -28,6 +29,7 @@ export interface WebhookDetailDrawerProps {
   repoByFullName: Map<string, Repository>;
   installationById: Map<string, Installation>;
   replaying: boolean;
+  navigation?: DrawerNavigationProps;
   onClose: () => void;
   onReplay: (id: string) => void;
 }
@@ -37,6 +39,7 @@ export function WebhookDetailDrawer({
   repoByFullName,
   installationById,
   replaying,
+  navigation,
   onClose,
   onReplay,
 }: WebhookDetailDrawerProps) {
@@ -71,10 +74,12 @@ export function WebhookDetailDrawer({
   return (
     <DetailDrawer
       open={deliveryId !== null}
+      size="lg"
       ariaLabel="Webhook 载荷检查 (Inspector)"
       eyebrow="Webhook Inspector"
       title="Webhook 载荷检查 (Inspector)"
       subtitle={delivery?.delivery_id ?? deliveryId ?? undefined}
+      navigation={navigation}
       onClose={onClose}
       bodyKey={deliveryId ?? "closed"}
     >

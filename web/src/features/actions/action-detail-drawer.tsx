@@ -1,6 +1,6 @@
 import { Archive, ArchiveRestore, ExternalLink } from "lucide-react";
 
-import { DetailDrawer, SemanticStatus } from "../../components/module";
+import { DetailDrawer, SemanticStatus, type DrawerNavigationProps } from "../../components/module";
 import { RelativeTime } from "../../components/relative-time";
 import type { WorkflowRun } from "./api";
 import {
@@ -17,6 +17,7 @@ export interface ActionDetailDrawerProps {
   run: WorkflowRun | null;
   account: ActionAccountInfo | null;
   busyIgnore: boolean;
+  navigation?: DrawerNavigationProps;
   onClose: () => void;
   onToggleIgnore: (run: WorkflowRun) => void;
 }
@@ -25,6 +26,7 @@ export function ActionDetailDrawer({
   run,
   account,
   busyIgnore,
+  navigation,
   onClose,
   onToggleIgnore,
 }: ActionDetailDrawerProps) {
@@ -43,7 +45,42 @@ export function ActionDetailDrawer({
       eyebrow="Actions 运行详情"
       title={`${workflowName} #${run.run_number ?? 0}`}
       subtitle={run.repository_full_name || "未知仓库"}
+      bodyKey={run.id}
+      navigation={navigation}
       onClose={onClose}
+      footer={
+        <>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busyIgnore}
+            onClick={() => onToggleIgnore(run)}
+          >
+            {run.ignored ? (
+              <>
+                <ArchiveRestore size={14} aria-hidden="true" />
+                恢复显示
+              </>
+            ) : (
+              <>
+                <Archive size={14} aria-hidden="true" />
+                忽略此运行
+              </>
+            )}
+          </button>
+          {run.html_url ? (
+            <a
+              href={run.html_url}
+              target="_blank"
+              rel="noreferrer"
+              className="primary-button"
+            >
+              <ExternalLink size={14} aria-hidden="true" />
+              前往 GitHub 查看日志
+            </a>
+          ) : null}
+        </>
+      }
     >
       <div className="actions-drawer__section">
         <h4 className="actions-drawer__section-title">运行概览</h4>
@@ -127,38 +164,6 @@ export function ActionDetailDrawer({
               : "暂无失败归因数据。"}
           </p>
         )}
-      </div>
-
-      <div className="actions-drawer__footer">
-        <button
-          type="button"
-          className="btn-secondary btn-sm"
-          disabled={busyIgnore}
-          onClick={() => onToggleIgnore(run)}
-        >
-          {run.ignored ? (
-            <>
-              <ArchiveRestore size={14} aria-hidden="true" />
-              恢复显示
-            </>
-          ) : (
-            <>
-              <Archive size={14} aria-hidden="true" />
-              忽略此运行
-            </>
-          )}
-        </button>
-        {run.html_url ? (
-          <a
-            href={run.html_url}
-            target="_blank"
-            rel="noreferrer"
-            className="btn-primary btn-sm"
-          >
-            <ExternalLink size={14} aria-hidden="true" />
-            前往 GitHub 查看日志
-          </a>
-        ) : null}
       </div>
     </DetailDrawer>
   );

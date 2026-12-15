@@ -15,6 +15,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import {
   AccountSelector,
   BatchActionBar,
+  ConfirmDialog,
   DataTable,
   EmptyState,
   ErrorAlert,
@@ -28,9 +29,11 @@ import {
   RepositorySelector,
   SegmentedActions,
   SemanticStatus,
+  buildDrawerNavigation,
 } from "../../components/module";
 import { QueryGate } from "../../components/query-gate";
 import { RelativeTime } from "../../components/relative-time";
+import { toast } from "../../components/toast";
 import { toApiError } from "../../lib/api/errors";
 import { parseSearchSyntax, serializeSearchSyntax } from "../../lib/search-syntax";
 import { useUrlState } from "../../lib/use-url-state";
@@ -114,7 +117,6 @@ function parsePage(raw: string): number {
 
 function IssuesWorkspace() {
   const queryClient = useQueryClient();
-  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [searchQuery, setSearchQuery] = useUrlState("q", "");
   const [statusFilter, setStatusFilterUrl] = useUrlState<StatusFilter>(
@@ -148,6 +150,7 @@ function IssuesWorkspace() {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [detailIssueId, setDetailIssueId] = useState<string | null>(null);
+  const [confirmDeleteItem, setConfirmDeleteItem] = useState<WorkItem | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyIgnoreId, setBusyIgnoreId] = useState<string | null>(null);
   const [busyDeleteId, setBusyDeleteId] = useState<string | null>(null);
@@ -187,29 +190,6 @@ function IssuesWorkspace() {
     }
     return map;
   }, [installations]);
-
-  // 快捷键：按 "/" 聚焦搜索框
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) {
-        return;
-      }
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      event.preventDefault();
-      searchInputRef.current?.focus();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
 
   // URL 中的 q 变更时同步解析到控件状态
   useEffect(() => {
@@ -331,7 +311,19 @@ function IssuesWorkspace() {
       return setWorkItemIgnored(id, ignored);
     },
     onSettled: () => setBusyIgnoreId(null),
-    onSuccess: invalidateAfterMutation,
+    onSuccess: async (_res, vars) => {
+      await invalidateAfterMutation();
+      toast.success(vars.ignored ? "已归档该 Issue" : "已将 Issue 移回收件箱", {
+        action: {
+          label: "撤销",
+          onClick: async () => {
+            await setWorkItemIgnored(vars.id, !vars.ignored);
+            await invalidateAfterMutation();
+            toast.info("已恢复该 Issue 先前状态");
+          },
+        },
+      });
+    },
     onError: (err) => setActionError(toApiError(err).message || "更新归档状态失败"),
   });
 
@@ -340,9 +332,24 @@ function IssuesWorkspace() {
       setActionError(null);
       return batchSetWorkItemIgnored(ids, ignored);
     },
-    onSuccess: async () => {
+    onSuccess: async (_res, vars) => {
       setSelectedIds(new Set());
       await invalidateAfterMutation();
+      toast.success(
+        vars.ignored
+          ? `已归档 ${vars.ids.length} 条 Issue`
+          : `已将 ${vars.ids.length} 条 Issue 移回收件箱`,
+        {
+          action: {
+            label: "撤销",
+            onClick: async () => {
+              await batchSetWorkItemIgnored(vars.ids, !vars.ignored);
+              await invalidateAfterMutation();
+              toast.info("已恢复批量操作前的状态");
+            },
+          },
+        },
+      );
     },
     onError: (err) => setActionError(toApiError(err).message || "批量操作失败"),
   });
@@ -363,6 +370,7 @@ function IssuesWorkspace() {
         return next;
       });
       await invalidateAfterMutation();
+      toast.success("已从本地删除 Issue 记录");
     },
     onError: (err) => setActionError(toApiError(err).message || "删除 Issue 失败"),
   });
@@ -523,10 +531,7 @@ function IssuesWorkspace() {
   const batchTargetIgnored = statusFilter !== "ignored";
 
   const handleDeleteIssue = (item: WorkItem) => {
-    const titleText = (item.title || "").trim() || "（无标题）";
-    if (window.confirm(`确定要从本地彻底删除 #${item.number} ${titleText} 吗？`)) {
-      deleteMutation.mutate(item.id);
-    }
+    setConfirmDeleteItem(item);
   };
 
   return (
@@ -600,7 +605,6 @@ function IssuesWorkspace() {
         <label className="rs-toolbar__search">
           <span className="sr-only">搜索 Issue</span>
           <input
-            ref={searchInputRef}
             type="search"
             className="rs-input"
             placeholder="搜索标题、编号或语法（repo: is:open author: is:bot），按 / 聚焦"
@@ -1022,11 +1026,37 @@ function IssuesWorkspace() {
         staleDays={detailEntry?.staleDays ?? null}
         busyIgnore={Boolean(detailEntry && busyIgnoreId === detailEntry.item.id)}
         busyDelete={Boolean(detailEntry && busyDeleteId === detailEntry.item.id)}
+        navigation={buildDrawerNavigation(
+          pageItems,
+          detailIssueId,
+          (entry) => entry.item.id,
+          setDetailIssueId,
+        )}
         onClose={() => setDetailIssueId(null)}
         onToggleIgnore={(item) =>
           ignoreMutation.mutate({ id: item.id, ignored: !item.ignored })
         }
         onDelete={handleDeleteIssue}
+      />
+
+      <ConfirmDialog
+        open={confirmDeleteItem !== null}
+        title="删除本地 Issue 记录"
+        message={
+          confirmDeleteItem
+            ? `确定要从本地彻底删除 #${confirmDeleteItem.number} ${(confirmDeleteItem.title || "").trim() || "（无标题）"} 吗？此操作不会删除 GitHub 远端 Issue。`
+            : ""
+        }
+        confirmLabel="确认删除"
+        busyLabel="删除中…"
+        danger
+        busy={Boolean(confirmDeleteItem && busyDeleteId === confirmDeleteItem.id)}
+        onConfirm={async () => {
+          if (!confirmDeleteItem) return;
+          await deleteMutation.mutateAsync(confirmDeleteItem.id);
+          setConfirmDeleteItem(null);
+        }}
+        onCancel={() => setConfirmDeleteItem(null)}
       />
     </div>
   );

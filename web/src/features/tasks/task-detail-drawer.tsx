@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, RotateCcw, Square } from "lucide-react";
 
-import { DetailDrawer, ErrorDetail, SemanticStatus } from "../../components/module";
+import { DetailDrawer, ErrorDetail, SemanticStatus, type DrawerNavigationProps } from "../../components/module";
 import { RelativeTime } from "../../components/relative-time";
 import type { TaskRunSummary } from "./api";
 import {
@@ -18,6 +18,7 @@ import {
 export interface TaskDetailDrawerProps {
   task: TaskRunSummary | null;
   busyKey: string | null;
+  navigation?: DrawerNavigationProps;
   onClose: () => void;
   onRequestCancel: (task: TaskRunSummary) => void;
   onRetry: (task: TaskRunSummary) => void;
@@ -26,6 +27,7 @@ export interface TaskDetailDrawerProps {
 export function TaskDetailDrawer({
   task,
   busyKey,
+  navigation,
   onClose,
   onRequestCancel,
   onRetry,
@@ -51,7 +53,43 @@ export function TaskDetailDrawer({
       eyebrow="任务运行详情"
       title={taskModuleLabel(task.module)}
       subtitle={task.run_id ? `运行 ID：${task.run_id}` : "模块聚合状态"}
+      navigation={navigation}
       onClose={onClose}
+      footer={
+        <>
+          {showCancel ? (
+            <button
+              type="button"
+              className="quiet-button"
+              disabled={isBusy}
+              onClick={() => onRequestCancel(task)}
+            >
+              <Square size={14} aria-hidden="true" />
+              <span>取消运行</span>
+            </button>
+          ) : null}
+          {showRetry ? (
+            <button
+              type="button"
+              className="quiet-button"
+              disabled={isBusy}
+              onClick={() => onRetry(task)}
+            >
+              <RotateCcw size={14} aria-hidden="true" />
+              <span>重试失败项</span>
+            </button>
+          ) : null}
+          <Link
+            to={drilldown.to}
+            search={drilldown.search}
+            className="primary-button primary-button--inline"
+            onClick={onClose}
+          >
+            <span>{drilldown.label}</span>
+            <ArrowUpRight size={14} aria-hidden="true" />
+          </Link>
+        </>
+      }
     >
       <div className="tasks-drawer-body">
         <div className="tasks-drawer-status">
@@ -111,40 +149,6 @@ export function TaskDetailDrawer({
             />
           </section>
         ) : null}
-
-        <div className="tasks-drawer-footer">
-          {showCancel ? (
-            <button
-              type="button"
-              className="quiet-button"
-              disabled={isBusy}
-              onClick={() => onRequestCancel(task)}
-            >
-              <Square size={14} aria-hidden="true" />
-              <span>取消运行</span>
-            </button>
-          ) : null}
-          {showRetry ? (
-            <button
-              type="button"
-              className="quiet-button"
-              disabled={isBusy}
-              onClick={() => onRetry(task)}
-            >
-              <RotateCcw size={14} aria-hidden="true" />
-              <span>重试失败项</span>
-            </button>
-          ) : null}
-          <Link
-            to={drilldown.to}
-            search={drilldown.search}
-            className="primary-button primary-button--inline"
-            onClick={onClose}
-          >
-            <span>{drilldown.label}</span>
-            <ArrowUpRight size={14} aria-hidden="true" />
-          </Link>
-        </div>
       </div>
     </DetailDrawer>
   );

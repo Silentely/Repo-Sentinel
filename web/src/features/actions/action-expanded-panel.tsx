@@ -76,7 +76,7 @@ export function ActionExpandedPanel({
       <div className="actions-expanded__footer">
         <button
           type="button"
-          className="btn-secondary btn-sm"
+          className="secondary-button"
           onClick={() => onOpenDetail(run)}
         >
           <PanelRightOpen size={13} aria-hidden="true" />
@@ -87,7 +87,7 @@ export function ActionExpandedPanel({
             href={run.html_url}
             target="_blank"
             rel="noreferrer"
-            className="btn-secondary btn-sm"
+            className="secondary-button"
           >
             <ExternalLink size={13} aria-hidden="true" />
             在 GitHub 打开

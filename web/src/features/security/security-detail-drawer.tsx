@@ -1,6 +1,6 @@
 import { Archive, ArchiveRestore, ExternalLink } from "lucide-react";
 
-import { DetailDrawer, SemanticStatus } from "../../components/module";
+import { DetailDrawer, SemanticStatus, type DrawerNavigationProps } from "../../components/module";
 import { RelativeTime } from "../../components/relative-time";
 import type { SecurityAlert } from "./api";
 import {
@@ -17,6 +17,7 @@ import {
 export interface SecurityDetailDrawerProps {
   alert: SecurityAlert | null;
   busy: boolean;
+  navigation?: DrawerNavigationProps;
   onClose: () => void;
   onToggleIgnore: (alert: SecurityAlert) => void;
 }
@@ -24,6 +25,7 @@ export interface SecurityDetailDrawerProps {
 export function SecurityDetailDrawer({
   alert,
   busy,
+  navigation,
   onClose,
   onToggleIgnore,
 }: SecurityDetailDrawerProps) {
@@ -45,6 +47,7 @@ export function SecurityDetailDrawer({
       eyebrow="安全告警详情"
       title={`#${alert.alert_number ?? 0} ${title}`}
       subtitle={alert.repository_full_name || "无数据"}
+      navigation={navigation}
       onClose={onClose}
       bodyKey={alert.id}
     >

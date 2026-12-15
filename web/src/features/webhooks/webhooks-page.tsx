@@ -25,11 +25,12 @@ import {
   RepositorySelector,
   SegmentedActions,
   SemanticStatus,
+  buildDrawerNavigation,
 } from "../../components/module";
 import { QueryGate } from "../../components/query-gate";
 import { RelativeTime } from "../../components/relative-time";
+import { toast } from "../../components/toast";
 import { ApiError, toApiError } from "../../lib/api/errors";
-import { useAutoDismiss } from "../../lib/use-auto-dismiss";
 import { useUrlState } from "../../lib/use-url-state";
 import {
   type Installation,
@@ -103,7 +104,6 @@ export function WebhookDeliveriesPage() {
 
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [notice, setNotice] = useAutoDismiss();
   const [actionError, setActionError] = useState("");
   const [nowMs] = useState(() => Date.now());
 
@@ -148,7 +148,7 @@ export function WebhookDeliveriesPage() {
   const replayMut = useMutation({
     mutationFn: (id: string) => replayWebhookDelivery(id),
     onSuccess: (data) => {
-      setNotice(`Webhook 已重放并重新排队处理（ID: ${data.delivery_id}）`);
+      toast.success(`Webhook 已重放并重新排队处理（ID: ${data.delivery_id}）`);
       setActionError("");
       void queryClient.invalidateQueries({ queryKey: ["webhook-deliveries"] });
     },
@@ -234,11 +234,6 @@ export function WebhookDeliveriesPage() {
         }
       />
 
-      {notice ? (
-        <p className="success-banner" role="status">
-          {notice}
-        </p>
-      ) : null}
       {actionError ? <ErrorAlert title="操作失败" message={actionError} /> : null}
 
       <MetricGrid>
@@ -540,6 +535,7 @@ export function WebhookDeliveriesPage() {
         repoByFullName={repoByFullName}
         installationById={installationById}
         replaying={replayMut.isPending}
+        navigation={buildDrawerNavigation(filteredItems, selectedId, (d) => d.id, setSelectedId)}
         onClose={() => setSelectedId(null)}
         onReplay={(id) => replayMut.mutate(id)}
       />

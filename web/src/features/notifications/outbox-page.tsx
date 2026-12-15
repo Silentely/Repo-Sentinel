@@ -28,9 +28,12 @@ import {
   Pagination,
   SegmentedActions,
   SemanticStatus,
+  buildDrawerNavigation,
+  type DrawerNavigationProps,
 } from "../../components/module";
 import { QueryGate } from "../../components/query-gate";
 import { RelativeTime } from "../../components/relative-time";
+import { toast } from "../../components/toast";
 import { toApiError } from "../../lib/api/errors";
 import { channelLabel, outboxErrorHint } from "../../lib/format";
 import { useCopyFeedback } from "../../lib/use-copy-feedback";
@@ -138,14 +141,21 @@ export function OutboxPage() {
       setRetryError(null);
     },
     onSettled: () => setRetryBusyId(null),
-    onSuccess: invalidateOutboxAndDashboard,
+    onSuccess: async () => {
+      await invalidateOutboxAndDashboard();
+      toast.success("已重新入队该通知投递");
+    },
     onError: (err) => setRetryError(toApiError(err).message || "重试失败"),
   });
 
   const retryBatchOptions = {
     onMutate: () => setBatchRetryResult(null),
     onSuccess: async (result: BatchRetryResult) => {
-      setBatchRetryResult(result);
+      if (result.failed > 0) {
+        setBatchRetryResult(result);
+      } else {
+        toast.success(`已重新排队 ${result.succeeded} 条失败投递。`);
+      }
       await invalidateOutboxAndDashboard();
     },
   } as const;
@@ -362,10 +372,6 @@ export function OutboxPage() {
           title="批量重试未全部成功"
           message={`已重新排队 ${batchRetryResult.succeeded} 条，另有 ${batchRetryResult.failed} 条失败；请查看错误码后重试。`}
         />
-      ) : batchRetryResult ? (
-        <p className="success-banner" role="status">
-          已重新排队 {batchRetryResult.succeeded} 条失败投递。
-        </p>
       ) : null}
 
       <QueryGate
@@ -508,6 +514,12 @@ export function OutboxPage() {
 
       <OutboxDetailDrawer
         item={selectedItem}
+        navigation={buildDrawerNavigation(
+          filteredItems,
+          selectedItem?.id,
+          (it) => it.id,
+          (id) => setSelectedItem(filteredItems.find((it) => it.id === id) ?? null),
+        )}
         onClose={() => setSelectedItem(null)}
         onRetry={(id) => retry.mutate(id)}
         retryDisabled={anyRetryPending}
@@ -520,9 +532,9 @@ export function OutboxPage() {
         confirmLabel="重新排队"
         busy={retryAllDeadAcrossPages.isPending}
         busyLabel="重新排队中…"
-        onConfirm={() => {
+        onConfirm={async () => {
+          await retryAllDeadAcrossPages.mutateAsync();
           setRetryAllConfirmOpen(false);
-          retryAllDeadAcrossPages.mutate();
         }}
         onCancel={() => setRetryAllConfirmOpen(false)}
       />
@@ -532,11 +544,13 @@ export function OutboxPage() {
 
 function OutboxDetailDrawer({
   item,
+  navigation,
   onClose,
   onRetry,
   retryDisabled,
 }: {
   item: OutboxItem | null;
+  navigation?: DrawerNavigationProps;
   onClose: () => void;
   onRetry: (id: string) => void;
   retryDisabled: boolean;
@@ -556,7 +570,21 @@ function OutboxDetailDrawer({
       title={item.title || "（无标题）"}
       subtitle={`${channelLabel(item.channel_type) || "未知渠道"} · 尝试 ${item.attempt_count} 次`}
       bodyKey={item.id}
+      navigation={navigation}
       onClose={onClose}
+      footer={
+        item.status === "dead" ? (
+          <button
+            type="button"
+            className="primary-button"
+            disabled={retryDisabled}
+            onClick={() => onRetry(item.id)}
+          >
+            <RotateCcw size={14} aria-hidden="true" />
+            立即重试此投递
+          </button>
+        ) : undefined
+      }
     >
       <dl className="drawer-panel__body">
         <div className="drawer-field">
@@ -624,20 +652,6 @@ function OutboxDetailDrawer({
           </dd>
         </div>
       </dl>
-
-      {item.status === "dead" ? (
-        <div className="notif-drawer-footer">
-          <button
-            type="button"
-            className="primary-button"
-            disabled={retryDisabled}
-            onClick={() => onRetry(item.id)}
-          >
-            <RotateCcw size={14} aria-hidden="true" />
-            立即重试此投递
-          </button>
-        </div>
-      ) : null}
     </DetailDrawer>
   );
 }

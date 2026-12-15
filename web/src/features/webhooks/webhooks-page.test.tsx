@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ToastViewport } from "../../components/toast";
 import { ApiError } from "../../lib/api/errors";
 import {
   formatPayloadPreview,
@@ -12,6 +13,8 @@ import { WebhookDeliveriesPage } from "./webhooks-page";
 
 vi.mock("../../lib/sse-client", () => ({
   subscribeDeliveryStage: () => () => {},
+  useSSEConnectionState: () => "connected",
+  reconnectSSE: () => {},
 }));
 
 const apiRequestMock = vi.fn();
@@ -30,6 +33,7 @@ function renderPage(initialUrl = "/webhooks") {
   return render(
     <QueryClientProvider client={queryClient}>
       <WebhookDeliveriesPage />
+      <ToastViewport />
     </QueryClientProvider>,
   );
 }

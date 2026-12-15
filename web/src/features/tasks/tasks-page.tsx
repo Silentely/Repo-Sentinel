@@ -29,9 +29,11 @@ import {
   PermissionNotice,
   SegmentedActions,
   SemanticStatus,
+  buildDrawerNavigation,
   type SegmentedActionItem,
 } from "../../components/module";
 import { RelativeTime } from "../../components/relative-time";
+import { toast } from "../../components/toast";
 import { ApiError, toApiError } from "../../lib/api/errors";
 import { useUrlState } from "../../lib/use-url-state";
 import {
@@ -144,13 +146,17 @@ export function TasksPage() {
   );
 
   const items = useMemo(() => listQuery.data?.items ?? [], [listQuery.data?.items]);
+  const indexedItems = useMemo(
+    () => items.map((item, idx) => ({ item, key: taskRowKey(item, idx) })),
+    [items],
+  );
   const total = listQuery.data?.total ?? 0;
 
   const detailTask: TaskRunSummary | null = useMemo(() => {
     if (!detailTaskKey) return null;
-    const found = items.find((item, i) => taskRowKey(item, i) === detailTaskKey);
-    return found ?? null;
-  }, [detailTaskKey, items]);
+    const found = indexedItems.find((entry) => entry.key === detailTaskKey);
+    return found?.item ?? null;
+  }, [detailTaskKey, indexedItems]);
 
   const invalidateTasks = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: tasksQueryKey });
@@ -162,12 +168,10 @@ export function TasksPage() {
       setActionError(null);
       setBusyKey(task.run_id ?? task.module);
     },
-    onSuccess: () => {
+    onSuccess: (_res, task) => {
       setCancelTarget(null);
       invalidateTasks();
-    },
-    onError: (err) => {
-      setActionError(toApiError(err).message);
+      toast.success(`已向「${taskModuleLabel(task.module)}」发送取消信号`);
     },
     onSettled: () => {
       setBusyKey(null);
@@ -180,8 +184,9 @@ export function TasksPage() {
       setActionError(null);
       setBusyKey(task.run_id ?? task.module);
     },
-    onSuccess: () => {
+    onSuccess: (_res, task) => {
       invalidateTasks();
+      toast.success(`已重新触发「${taskModuleLabel(task.module)}」失败项重试`);
     },
     onError: (err) => {
       setActionError(toApiError(err).message);
@@ -521,6 +526,12 @@ export function TasksPage() {
       <TaskDetailDrawer
         task={detailTask}
         busyKey={busyKey}
+        navigation={buildDrawerNavigation(
+          indexedItems,
+          detailTaskKey,
+          (entry) => entry.key,
+          setDetailTaskKey,
+        )}
         onClose={() => setDetailTaskKey(null)}
         onRequestCancel={(task) => setCancelTarget(task)}
         onRetry={(task) => retryMutation.mutate(task)}
@@ -536,11 +547,14 @@ export function TasksPage() {
         }
         confirmLabel="确认取消"
         cancelLabel="暂不取消"
+        busyLabel="取消中…"
         danger
         busy={cancelMutation.isPending}
         onCancel={() => setCancelTarget(null)}
-        onConfirm={() => {
-          if (cancelTarget) cancelMutation.mutate(cancelTarget);
+        onConfirm={async () => {
+          if (cancelTarget) {
+            await cancelMutation.mutateAsync(cancelTarget);
+          }
         }}
       />
     </div>

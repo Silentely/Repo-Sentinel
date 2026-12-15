@@ -32,9 +32,9 @@ import {
   type ViewMode,
 } from "../../components/module";
 import { QueryGate } from "../../components/query-gate";
+import { toast } from "../../components/toast";
 import { toApiError } from "../../lib/api/errors";
 import { channelLabel } from "../../lib/format";
-import { useAutoDismiss } from "../../lib/use-auto-dismiss";
 import { useCopyFeedback } from "../../lib/use-copy-feedback";
 import { useUrlState } from "../../lib/use-url-state";
 import { NotificationSimulatorDrawer } from "../monitor/components/notification-simulator-drawer";
@@ -109,7 +109,6 @@ export function NotificationsPage() {
   const [drawerChannelType, setDrawerChannelType] = useState<ChannelType | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ChannelType | null>(null);
   const [simulatorOpen, setSimulatorOpen] = useState(false);
-  const [message, setMessage] = useAutoDismiss();
   const [error, setError] = useState("");
   const { isCopied: copiedTarget, copy: copyTarget } = useCopyFeedback();
 
@@ -195,7 +194,7 @@ export function NotificationsPage() {
             : scenario === "periodic_digest"
               ? "（周期简报场景）"
               : "";
-      setMessage(`${channelLabel(type)} 测试通知已发送${scenarioText}，请检查您的通知渠道。`);
+      toast.success(`${channelLabel(type)} 测试通知已发送${scenarioText}，请检查您的通知渠道。`);
       setError("");
     },
     onError: (err) => setError(toApiError(err).message || "测试通知发送失败"),
@@ -205,9 +204,18 @@ export function NotificationsPage() {
     mutationFn: ({ type, enabled }: { type: ChannelType; enabled: boolean }) =>
       toggleChannel(type, enabled),
     onSuccess: async (_data, { type, enabled }) => {
-      setMessage(`${channelLabel(type)} 渠道已${enabled ? "启用" : "停用"}。`);
       setError("");
       await invalidateAll();
+      toast.success(`${channelLabel(type)} 渠道已${enabled ? "启用" : "停用"}。`, {
+        action: {
+          label: "撤销",
+          onClick: async () => {
+            await toggleChannel(type, !enabled);
+            await invalidateAll();
+            toast.info(`已撤销 ${channelLabel(type)} 状态切换`);
+          },
+        },
+      });
     },
     onError: (err) => setError(toApiError(err).message || "切换渠道状态失败"),
   });
@@ -215,7 +223,7 @@ export function NotificationsPage() {
   const deleteMut = useMutation({
     mutationFn: (type: ChannelType) => deleteChannel(type),
     onSuccess: async (_data, type) => {
-      setMessage(`${channelLabel(type)} 渠道已删除。`);
+      toast.success(`${channelLabel(type)} 渠道已删除。`);
       setError("");
       await invalidateAll();
     },
@@ -257,11 +265,6 @@ export function NotificationsPage() {
         }
       />
 
-      {message ? (
-        <p className="success-banner" role="status">
-          {message}
-        </p>
-      ) : null}
       {error ? <ErrorAlert title="操作失败" message={error} /> : null}
 
       <OverviewPanel title="渠道状态总览" subtitle="点击指标快速筛选对应状态的通知渠道">
@@ -597,7 +600,7 @@ export function NotificationsPage() {
         testPending={testingType === drawerChannelType && drawerChannelType !== null}
         onTest={(type, scenario) => testMut.mutate({ type, scenario })}
         onSaved={async (msg) => {
-          setMessage(msg);
+          toast.success(msg);
           setError("");
           await invalidateAll();
         }}
@@ -616,10 +619,11 @@ export function NotificationsPage() {
         danger
         busy={deleteMut.isPending}
         busyLabel="删除中…"
-        onConfirm={() => {
+        onConfirm={async () => {
           const target = deleteTarget;
+          if (!target) return;
+          await deleteMut.mutateAsync(target);
           setDeleteTarget(null);
-          if (target) deleteMut.mutate(target);
         }}
         onCancel={() => setDeleteTarget(null)}
       />

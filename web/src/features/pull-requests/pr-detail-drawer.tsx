@@ -1,6 +1,6 @@
 import { Archive, ArchiveRestore, ExternalLink, Trash2 } from "lucide-react";
 
-import { DetailDrawer, SemanticStatus } from "../../components/module";
+import { DetailDrawer, SemanticStatus, type DrawerNavigationProps } from "../../components/module";
 import { RelativeTime } from "../../components/relative-time";
 import { AIReviewCard } from "../monitor/components/ai-review-card";
 import { ChatOpsActionBar } from "../monitor/components/chatops-action-bar";
@@ -23,6 +23,7 @@ export interface PRDetailDrawerProps {
   ignored: boolean;
   ignoreBusy: boolean;
   deleteBusy: boolean;
+  navigation?: DrawerNavigationProps;
   onClose: () => void;
   onToggleIgnore: (item: WorkItem) => void;
   onRequestDelete: (item: WorkItem) => void;
@@ -34,6 +35,7 @@ export function PRDetailDrawer({
   ignored,
   ignoreBusy,
   deleteBusy,
+  navigation,
   onClose,
   onToggleIgnore,
   onRequestDelete,
@@ -77,6 +79,7 @@ export function PRDetailDrawer({
         </>
       }
       bodyKey={item.id}
+      navigation={navigation}
       onClose={onClose}
     >
       <section className="pr-drawer-section">
