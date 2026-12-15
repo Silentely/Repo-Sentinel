@@ -5,11 +5,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -207,6 +209,42 @@ type httpTestFixture struct {
 	githubRuntime  *githubx.RuntimeConfig
 }
 
+// Run the SQLite migrations once. Each fixture gets a private copy of the
+// closed database and still opens it through the normal Store path.
+var httpTestDatabaseTemplate = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "reposentinel-httpapi-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+
+	path := filepath.Join(dir, "template.db")
+	opened, err := store.Open(context.Background(), config.DatabaseConfig{
+		Driver: "sqlite",
+		URL:    "file:" + path,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := opened.Close(); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
+
+func TestHTTPFixturesIsolateDatabaseWrites(t *testing.T) {
+	first := newHTTPTestFixture(t, httpTestOptions{})
+	setting := store.SystemSetting{Key: "test.fixture.isolation", ValueJSON: json.RawMessage("true")}
+	if _, err := first.store.Settings().Upsert(t.Context(), setting); err != nil {
+		t.Fatal(err)
+	}
+
+	second := newHTTPTestFixture(t, httpTestOptions{})
+	if _, err := second.store.Settings().Get(t.Context(), setting.Key); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("expected an isolated database, got %v", err)
+	}
+}
+
 func seedHTTPInstallation(t *testing.T, data store.Store) *string {
 	t.Helper()
 	installation, err := data.Installations().Upsert(t.Context(), store.GitHubInstallation{
@@ -222,9 +260,17 @@ func newHTTPTestFixture(t *testing.T, options httpTestOptions) *httpTestFixture 
 	t.Helper()
 	temporaryDir := t.TempDir()
 	t.Setenv("TMPDIR", temporaryDir)
+	path := filepath.Join(temporaryDir, "httpapi.db")
+	template, err := httpTestDatabaseTemplate()
+	if err != nil {
+		t.Fatalf("创建 HTTP 测试数据库模板失败: %v", err)
+	}
+	if err := os.WriteFile(path, template, 0o600); err != nil {
+		t.Fatalf("复制 HTTP 测试数据库模板失败: %v", err)
+	}
 	opened, err := store.Open(t.Context(), config.DatabaseConfig{
 		Driver:       "sqlite",
-		URL:          "file:" + filepath.Join(temporaryDir, "httpapi.db"),
+		URL:          "file:" + path,
 		MaxOpenConns: 1,
 		MaxIdleConns: 1,
 	})
