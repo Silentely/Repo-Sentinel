@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -175,24 +174,6 @@ func TestTMAAuth_ValidateTelegramInitData(t *testing.T) {
 	})
 }
 
-func setupTestStore(t *testing.T) store.Store {
-	t.Helper()
-	tempDir := t.TempDir()
-	st, err := store.Open(context.Background(), config.DatabaseConfig{
-		Driver:       "sqlite",
-		URL:          "file:" + filepath.Join(tempDir, "tma_test.db"),
-		MaxOpenConns: 1,
-		MaxIdleConns: 1,
-	})
-	if err != nil {
-		t.Fatalf("打开测试数据库失败: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = st.Close()
-	})
-	return st
-}
-
 func deleteExistingTelegramChannels(ctx context.Context, st store.Store) {
 	if ch, err := st.Channels().GetEnabledByType(ctx, store.ChannelTelegram); err == nil {
 		_ = st.Channels().Delete(ctx, ch.ID)
@@ -215,7 +196,7 @@ func setupTestKeyRing(t *testing.T) cryptox.KeyRing {
 
 func TestTMAAuth_ResolveBotToken_PriorityAndFailClosed(t *testing.T) {
 	ctx := context.Background()
-	st := setupTestStore(t)
+	st := openHTTPTestStore(t)
 	kr := setupTestKeyRing(t)
 	const (
 		channelToken = "token_from_db_channel"
@@ -348,7 +329,7 @@ func TestTMAAuth_ResolveBotToken_PriorityAndFailClosed(t *testing.T) {
 func TestTMAAuth_Middleware(t *testing.T) {
 	InvalidateResolvedBotTokenCache()
 	ctx := context.Background()
-	st := setupTestStore(t)
+	st := openHTTPTestStore(t)
 	kr := setupTestKeyRing(t)
 	const botToken = "99887766:AA_TMA_SECRET_BOT_TOKEN_123"
 
@@ -497,7 +478,7 @@ func TestTMAAuth_ZeroSensitiveTokensInLogs(t *testing.T) {
 	logBuf := &bytes.Buffer{}
 	logger := slog.New(slog.NewTextHandler(logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	st := setupTestStore(t)
+	st := openHTTPTestStore(t)
 	kr := setupTestKeyRing(t)
 
 	// 插入损坏信封以触发解密错误日志
@@ -549,7 +530,7 @@ func TestTMAAuth_A1_DecryptErrorNeverLeaksUnderlyingErrorText(t *testing.T) {
 	//       2. 日志中绝对不含底层 error 文本（0 命中），只记稳定错误码与 channel_id
 	//       3. HTTP 错误响应体中绝对不含底层 error 文本（0 命中）
 	const sensitiveLeak = "SUPER_SECRET_KEY_PLAINTEXT_SHOULD_NEVER_LEAK_12345"
-	st := setupTestStore(t)
+	st := openHTTPTestStore(t)
 	kr := setupTestKeyRing(t)
 
 	ctx := context.Background()
@@ -605,7 +586,7 @@ func TestTMAAuth_A1_DecryptErrorNeverLeaksUnderlyingErrorText(t *testing.T) {
 
 func TestTMAAuth_A2_ChannelMutationInvalidatesTokenCacheImmediately(t *testing.T) {
 	// A2【P1】：通道修改/启用/禁用以及系统设置修改后，缓存立刻失效，无需等待 5 分钟
-	st := setupTestStore(t)
+	st := openHTTPTestStore(t)
 	kr := setupTestKeyRing(t)
 	ctx := context.Background()
 
@@ -644,7 +625,7 @@ func TestTMAAuth_A2_ChannelMutationInvalidatesTokenCacheImmediately(t *testing.T
 
 func TestTMAAuth_A3_EnabledChannelWithoutSecretEnvelopeFailsClosed(t *testing.T) {
 	// A3【P1】：启用的 Telegram 渠道 SecretEnvelope 为空时，显式 fail-closed，绝不静默回退
-	st := setupTestStore(t)
+	st := openHTTPTestStore(t)
 	kr := setupTestKeyRing(t)
 	ctx := context.Background()
 
@@ -673,7 +654,7 @@ func TestTMAAuth_A3_EnabledChannelWithoutSecretEnvelopeFailsClosed(t *testing.T)
 
 func TestTMAAuth_A4_SingleSourceOfTruthForWhitelistNoSecondPath(t *testing.T) {
 	// A4【P1】：断言白名单单一真源，仅通过 chatops.telegram.allowed_user_ids 配置
-	st := setupTestStore(t)
+	st := openHTTPTestStore(t)
 	kr := setupTestKeyRing(t)
 	ctx := context.Background()
 	const botToken = "12345:TEST_TOKEN"
@@ -711,7 +692,7 @@ func TestTMAAuth_A4_SingleSourceOfTruthForWhitelistNoSecondPath(t *testing.T) {
 
 func TestTMAAuth_A5_AuditLogMetadataContainsStableReasonAndRequestInfo(t *testing.T) {
 	// A5【P1】：认证失败时，审计日志记录 stable error_code + reason + request_id + remote_ip
-	st := setupTestStore(t)
+	st := openHTTPTestStore(t)
 	kr := setupTestKeyRing(t)
 	ctx := context.Background()
 	const botToken = "12345:TEST_TOKEN"

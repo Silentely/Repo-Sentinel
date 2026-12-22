@@ -256,7 +256,8 @@ func seedHTTPInstallation(t *testing.T, data store.Store) *string {
 	return &installation.ID
 }
 
-func newHTTPTestFixture(t *testing.T, options httpTestOptions) *httpTestFixture {
+// Each HTTP fixture owns a private copy of the migrated SQLite database.
+func openHTTPTestStore(t *testing.T) store.Store {
 	t.Helper()
 	temporaryDir := t.TempDir()
 	t.Setenv("TMPDIR", temporaryDir)
@@ -282,6 +283,12 @@ func newHTTPTestFixture(t *testing.T, options httpTestOptions) *httpTestFixture 
 			t.Errorf("关闭 HTTP 测试 Store 失败: %v", err)
 		}
 	})
+	return opened
+}
+
+func newHTTPTestFixture(t *testing.T, options httpTestOptions) *httpTestFixture {
+	t.Helper()
+	opened := openHTTPTestStore(t)
 
 	publicBaseURL := options.publicBaseURL
 	if publicBaseURL == "" {
@@ -442,6 +449,24 @@ func (f *httpTestFixture) login(t *testing.T, password string) []*http.Cookie {
 		t.Fatalf("登录失败: 状态=%d, 响应=%s", response.Code, response.Body.String())
 	}
 	return response.Result().Cookies()
+}
+
+// sessionCookies is for endpoint tests that need a session, but do not test
+// password verification or login responses. Requests still use the real middleware.
+func (f *httpTestFixture) sessionCookies(t *testing.T) []*http.Cookie {
+	t.Helper()
+	admin, err := f.store.Admins().GetOnly(t.Context())
+	if err != nil {
+		t.Fatalf("load fixture administrator: %v", err)
+	}
+	created, err := f.sessionService.Create(t.Context(), admin.ID, "127.0.0.1", "")
+	if err != nil {
+		t.Fatalf("create fixture session: %v", err)
+	}
+	return []*http.Cookie{
+		{Name: SessionCookieName, Value: created.Token},
+		{Name: CSRFCookieName, Value: created.CSRFToken},
+	}
 }
 
 func assertAPIError(t *testing.T, response *httptest.ResponseRecorder, status int, errorCode string) {

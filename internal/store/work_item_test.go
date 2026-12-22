@@ -1,25 +1,15 @@
 package store_test
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/Silentely/Repo-Sentinel/internal/config"
 	"github.com/Silentely/Repo-Sentinel/internal/store"
 )
 
 func TestWorkItem_StateMachine_AntiReplayClosed(t *testing.T) {
 	ctx := t.Context()
-	db, err := store.Open(ctx, config.DatabaseConfig{
-		Driver:       "sqlite",
-		URL:          "file:" + filepath.Join(t.TempDir(), "work-item.db"),
-		MaxOpenConns: 1,
-	})
-	if err != nil {
-		t.Fatalf("failed to open store: %v", err)
-	}
-	defer db.Close()
+	db := store.OpenSQLiteFixture(t)
 
 	repo, err := db.Repositories().Upsert(ctx, store.Repository{
 		ID:             "repo-sm-1",

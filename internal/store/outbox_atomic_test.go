@@ -17,7 +17,7 @@ func openTestStoreForOutbox(t *testing.T) store.Store {
 	t.Helper()
 	cfg := config.DatabaseConfig{
 		Driver:       "sqlite",
-		URL:          "file:" + t.TempDir() + "/outbox-atomic-test.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)",
+		URL:          "file:" + store.CopySQLiteFixture(t, t.TempDir(), "outbox-atomic-test.db") + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)",
 		MaxOpenConns: 10,
 		MaxIdleConns: 5,
 	}

@@ -2,26 +2,14 @@ package store
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/Silentely/Repo-Sentinel/internal/config"
 )
 
 // openTestStore 为 store 包内部测试建 sqlite 文件库（store_test 包另有一个同名辅助，互不冲突）。
 func openTestStore(t *testing.T) Store {
 	t.Helper()
-	dir := t.TempDir()
-	s, err := Open(context.Background(), config.DatabaseConfig{
-		Driver: "sqlite",
-		URL:    "file:" + filepath.Join(dir, "test.db") + "?_fk=1",
-	})
-	if err != nil {
-		t.Fatalf("打开测试 Store 失败: %v", err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	return s
+	return OpenSQLiteFixture(t)
 }
 
 // TestKindDisplayName 守护领域层事件类型中文名（通知正文与 AI 分诊共用）。

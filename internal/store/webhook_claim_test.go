@@ -3,7 +3,6 @@ package store_test
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -18,7 +17,7 @@ func openDualSQLiteStores(t *testing.T) (store.Store, store.Store) {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("TMPDIR", dir)
-	dbURL := "file:" + filepath.Join(dir, "shared.db") + "?_journal=WAL&_busy_timeout=5000"
+	dbURL := "file:" + store.CopySQLiteFixture(t, dir, "shared.db") + "?_journal=WAL&_busy_timeout=5000"
 
 	cfg := config.DatabaseConfig{
 		Driver:       "sqlite",

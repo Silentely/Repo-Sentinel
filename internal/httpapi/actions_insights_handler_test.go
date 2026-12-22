@@ -17,27 +17,32 @@ func seedWorkflowRuns(t *testing.T, ctx context.Context, st store.Store, repoID 
 	base := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
 	success := "success"
 	failure := "failure"
-	for i := range count {
-		conclusion := &success
-		if i%5 == 0 {
-			conclusion = &failure
+	if err := st.WithTx(ctx, func(tx store.Store) error {
+		for i := range count {
+			conclusion := &success
+			if i%5 == 0 {
+				conclusion = &failure
+			}
+			started := base.Add(time.Duration(i) * time.Minute)
+			completed := started.Add(90 * time.Second)
+			if _, _, err := tx.WorkflowRuns().UpsertIfNewer(ctx, store.WorkflowRun{
+				ID:             fmt.Sprintf("wf-seed-%s-%d", repoID, i),
+				RepositoryID:   repoID,
+				GitHubRunID:    int64(1000 + i),
+				WorkflowName:   "CI",
+				RunNumber:      i + 1,
+				Status:         "completed",
+				Conclusion:     conclusion,
+				RunStartedAt:   &started,
+				RunCompletedAt: &completed,
+				RunUpdatedAt:   started,
+			}); err != nil {
+				return fmt.Errorf("seed workflow run %d: %w", i, err)
+			}
 		}
-		started := base.Add(time.Duration(i) * time.Minute)
-		completed := started.Add(90 * time.Second)
-		if _, _, err := st.WorkflowRuns().UpsertIfNewer(ctx, store.WorkflowRun{
-			ID:             fmt.Sprintf("wf-seed-%s-%d", repoID, i),
-			RepositoryID:   repoID,
-			GitHubRunID:    int64(1000 + i),
-			WorkflowName:   "CI",
-			RunNumber:      i + 1,
-			Status:         "completed",
-			Conclusion:     conclusion,
-			RunStartedAt:   &started,
-			RunCompletedAt: &completed,
-			RunUpdatedAt:   started,
-		}); err != nil {
-			t.Fatalf("seed workflow run %d: %v", i, err)
-		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -47,7 +52,7 @@ func fetchInsights(t *testing.T, fixture *httpTestFixture, query string) Actions
 	if query != "" {
 		path += "?" + query
 	}
-	resp := fixture.request(t, http.MethodGet, path, "", "127.0.0.1:45301", fixture.login(t, httpTestPassword), nil)
+	resp := fixture.request(t, http.MethodGet, path, "", "127.0.0.1:45301", fixture.sessionCookies(t), nil)
 	if resp.Code != http.StatusOK {
 		t.Fatalf("actions-insights status=%d body=%s", resp.Code, resp.Body.String())
 	}

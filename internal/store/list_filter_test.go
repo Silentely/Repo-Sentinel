@@ -2,27 +2,15 @@ package store_test
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/Silentely/Repo-Sentinel/internal/config"
 	"github.com/Silentely/Repo-Sentinel/internal/store"
 )
 
 func openTestStore(t *testing.T) store.Store {
 	t.Helper()
-	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "test.db")
-	s, err := store.Open(context.Background(), config.DatabaseConfig{
-		Driver: "sqlite",
-		URL:    "file:" + dbPath + "?_fk=1",
-	})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	return s
+	return store.OpenSQLiteFixture(t)
 }
 
 func seedMonitorInstallation(t *testing.T, data store.Store) string {

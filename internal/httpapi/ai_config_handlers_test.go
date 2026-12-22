@@ -34,7 +34,7 @@ func aiTestFixture(t *testing.T) (*httpTestFixture, *ai.RuntimeConfig, *ai.Clien
 func TestAIConfigAPI(t *testing.T) {
 	fixture, _, client := aiTestFixture(t)
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 
 	getUnauthorized := fixture.request(t, http.MethodGet, "/api/v1/ai/config", "", "127.0.0.1:45001", nil, nil)
@@ -117,7 +117,7 @@ func TestAIConfigEnvLockedField(t *testing.T) {
 		aiClient:  rt.Client(),
 	})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	headers := map[string]string{CSRFHeaderName: csrf.Value}
 
@@ -145,7 +145,7 @@ func TestAIConfigEnvLockedField(t *testing.T) {
 func TestAIConfigValidation(t *testing.T) {
 	fixture, _, _ := aiTestFixture(t)
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	headers := map[string]string{CSRFHeaderName: csrf.Value}
 
@@ -172,7 +172,7 @@ func TestAIConfigValidation(t *testing.T) {
 func TestAIConfigUnavailable(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 
 	get := fixture.request(t, http.MethodGet, "/api/v1/ai/config", "", "127.0.0.1:45201", cookies, nil)
@@ -191,7 +191,7 @@ func TestAIConfigUnavailable(t *testing.T) {
 func TestAIConfigTimeoutRoundTrip(t *testing.T) {
 	fixture, _, _ := aiTestFixture(t)
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	headers := map[string]string{CSRFHeaderName: csrf.Value}
 
@@ -213,7 +213,7 @@ func TestAIConfigTimeoutRoundTrip(t *testing.T) {
 func TestAIConfigRetriesRoundTrip(t *testing.T) {
 	fixture, _, _ := aiTestFixture(t)
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	headers := map[string]string{CSRFHeaderName: csrf.Value}
 
@@ -262,7 +262,7 @@ func TestAIConnectivityTest(t *testing.T) {
 
 	fixture, _, _ := aiTestFixture(t)
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	headers := map[string]string{CSRFHeaderName: csrf.Value}
 
@@ -348,7 +348,7 @@ func TestAIConnectivityEnvLocked(t *testing.T) {
 		aiClient:  rt.Client(),
 	})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	headers := map[string]string{CSRFHeaderName: csrf.Value}
 
@@ -382,7 +382,7 @@ func TestAIConnectivityProbeTimeout(t *testing.T) {
 
 	fixture, _, _ := aiTestFixture(t)
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	headers := map[string]string{CSRFHeaderName: csrf.Value}
 
@@ -438,7 +438,7 @@ func TestValidAIBaseURL_SSRF(t *testing.T) {
 func TestAIConfigPut_BlocksSSRF(t *testing.T) {
 	fixture, _, _ := aiTestFixture(t)
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	headers := map[string]string{CSRFHeaderName: csrf.Value}
 

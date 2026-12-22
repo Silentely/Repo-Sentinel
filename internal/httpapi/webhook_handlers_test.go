@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -52,23 +51,7 @@ type webhookTestFixture struct {
 
 func newWebhookTestFixture(t *testing.T, opts webhookTestOptions) *webhookTestFixture {
 	t.Helper()
-	// Atlas 直接使用 sql.DB 时会在 TMPDIR 下取固定 SQLite 锁名，每个测试必须隔离。
-	temporaryDir := t.TempDir()
-	t.Setenv("TMPDIR", temporaryDir)
-	opened, err := store.Open(t.Context(), config.DatabaseConfig{
-		Driver:       "sqlite",
-		URL:          "file:" + filepath.Join(temporaryDir, "webhook.db"),
-		MaxOpenConns: 1,
-		MaxIdleConns: 1,
-	})
-	if err != nil {
-		t.Fatalf("打开 webhook 测试 Store 失败: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := opened.Close(); err != nil {
-			t.Errorf("关闭 webhook 测试 Store 失败: %v", err)
-		}
-	})
+	opened := openHTTPTestStore(t)
 
 	cfg := config.Config{
 		HTTP:     config.HTTPConfig{PublicBaseURL: "https://reposentinel.example"},
@@ -563,15 +546,8 @@ func TestWebhook关闭期状态标记不受Background取消影响(t *testing.T) 
 }
 
 func TestWebhook规则评估失败标记rule_failed(t *testing.T) {
-	burstStore, err := store.Open(t.Context(), config.DatabaseConfig{
-		Driver:       "sqlite",
-		URL:          "file:" + filepath.Join(t.TempDir(), "burst.db"),
-		MaxOpenConns: 1,
-		MaxIdleConns: 1,
-	})
-	if err != nil {
-		t.Fatalf("打开 Store 失败: %v", err)
-	}
+	burstStore := openHTTPTestStore(t)
+
 	if _, err := burstStore.Channels().Upsert(t.Context(), store.NotificationChannel{
 		ID: "ch-burst", Name: "burst-ch", ChannelType: store.ChannelTelegram,
 		Enabled: true, EventKinds: []string{store.WorkItemKindIssue},

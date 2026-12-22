@@ -21,7 +21,7 @@ import (
 func TestListInstallationsCountsVisibleRepositoriesWithBothBindingFormats(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 
 	active, err := fixture.store.Installations().Upsert(t.Context(), store.GitHubInstallation{
 		InstallationID: 7001, AccountID: 8001, AccountLogin: "acme", AccountType: "User",
@@ -77,7 +77,7 @@ func TestListInstallationsCountsVisibleRepositoriesWithBothBindingFormats(t *tes
 func TestActivateRepositoryWritesBaselineFinishedAt(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	ctx := t.Context()
 	now := time.Now().UTC()
@@ -131,7 +131,7 @@ func Test工作项忽略API需要认证与CSRF并支持列表筛选(t *testing.T
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	installationRef := seedHTTPInstallation(t, fixture.store)
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	ctx := t.Context()
 	now := time.Now().UTC()
@@ -237,7 +237,7 @@ func Test工作项忽略API需要认证与CSRF并支持列表筛选(t *testing.T
 func Test系统设置保留天数校验与回读(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 
 	// 默认值应包含保留天数。
@@ -305,7 +305,7 @@ func TestDashboard统计排除归档仓与已忽略项(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	installationRef := seedHTTPInstallation(t, fixture.store)
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	ctx := t.Context()
 	now := time.Now().UTC()
 
@@ -358,7 +358,7 @@ func TestDashboard统计排除归档仓与已忽略项(t *testing.T) {
 func Test渠道订阅配置API(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	csrfHeader := map[string]string{CSRFHeaderName: csrf.Value}
 
@@ -469,7 +469,7 @@ func Test渠道订阅配置API(t *testing.T) {
 func TestSettingsPutValidatesAllBeforeWriting(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	headers := map[string]string{CSRFHeaderName: csrf.Value}
 
@@ -626,7 +626,7 @@ func TestDeleteRepository审计写入失败仍完成删除并留痕(t *testing.T
 		},
 	})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	if _, err := fixture.store.Repositories().Upsert(t.Context(), store.Repository{
 		ID: "repo-audit-fail-1", Type: store.RepositoryTypeInstallation,
@@ -673,7 +673,7 @@ func Test渠道Upsert在渠道存储故障时返回500而非静默创建(t *test
 		},
 	})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	headers := map[string]string{CSRFHeaderName: csrf.Value}
 
@@ -722,7 +722,7 @@ func Test渠道Upsert在底层存储关闭后绝不静默成功(t *testing.T) {
 	// 注意：database/sql 的 Close 幂等，fixture 清理阶段再次 Close 不会报错。
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	headers := map[string]string{CSRFHeaderName: csrf.Value}
 
@@ -751,7 +751,7 @@ func TestOutbox空渠道匹配置退分支归一化分页参数(t *testing.T) {
 	// 路由以 server.go 为准：GET /api/v1/notifications/outbox。
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 
 	const path = "/api/v1/notifications/outbox?channel_type=does-not-exist&page=0&per_page=0"
 	unauth := fixture.request(t, http.MethodGet, path, "", "127.0.0.1:46321", nil, nil)
@@ -781,7 +781,7 @@ func TestOutbox空渠道匹配置退分支归一化分页参数(t *testing.T) {
 func TestHandleStarTrend(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	ctx := t.Context()
 
 	// 造一个活跃仓 + 两条快照（08-02 缺，聚合应向前补值）。
@@ -832,7 +832,7 @@ func TestHandleStarTrend(t *testing.T) {
 func TestDeleteRepositoryCascadeViaAPI(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	ctx := t.Context()
 	now := time.Now().UTC()
@@ -895,7 +895,7 @@ func TestDeleteRepositoryCascadeViaAPI(t *testing.T) {
 func TestDeleteWorkItem(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	ctx := t.Context()
 	now := time.Now().UTC()
@@ -943,7 +943,7 @@ func TestDeleteWorkItem(t *testing.T) {
 func TestTestChannelCreatesDatedOutbox(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	csrfHeader := map[string]string{CSRFHeaderName: csrf.Value}
 
@@ -979,7 +979,7 @@ func TestTestChannelCreatesDatedOutbox(t *testing.T) {
 func TestRetryAllOutboxDeadHandler(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	ctx := t.Context()
 	if _, err := fixture.store.Channels().Upsert(ctx, store.NotificationChannel{
@@ -1040,7 +1040,7 @@ func TestRetryAllOutboxDeadHandler(t *testing.T) {
 func TestDeleteRepositoryRequiresAuthAndHandlesErrors(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 
 	// 未授权应拒绝
@@ -1058,7 +1058,7 @@ func TestUpsertChannelInputTrimmingAndRetryOutboxBlankID(t *testing.T) {
 	ring := testHTTPKeyRing(t)
 	fixture := newHTTPTestFixture(t, httpTestOptions{keyRing: ring})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 
 	// 空白 ID 重试返回 404 或 400
@@ -1082,7 +1082,7 @@ func TestUpsertChannelInputTrimmingAndRetryOutboxBlankID(t *testing.T) {
 func TestGetWorkItemAIReview(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	ctx := t.Context()
 
 	// 1. 未生成审查报告时返回 404
@@ -1116,7 +1116,7 @@ func TestGetWorkItemAIReview(t *testing.T) {
 func TestTriggerWorkItemAIReview(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	extraHeaders := map[string]string{CSRFHeaderName: csrf.Value}
 	ctx := t.Context()
@@ -1195,7 +1195,7 @@ func TestTriggerWorkItemAIReviewQueued(t *testing.T) {
 	}
 	fixture := newHTTPTestFixture(t, httpTestOptions{aiClient: aiClient, githubClient: ghClient})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	ctx := t.Context()
 	now := time.Now().UTC()
@@ -1285,7 +1285,7 @@ func TestTriggerWorkItemAIReviewForceOption(t *testing.T) {
 
 	fixture := newHTTPTestFixture(t, httpTestOptions{aiClient: aiClient, githubClient: ghClient})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	ctx := t.Context()
 
@@ -1331,7 +1331,7 @@ func TestTriggerWorkItemAIReviewForceOption(t *testing.T) {
 func TestGetWorkItemAITriage(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	ctx := t.Context()
 
 	// 1. 未生成分诊时返回 404
@@ -1379,7 +1379,7 @@ func TestTriggerWorkItemAITriage(t *testing.T) {
 	}
 	fixture := newHTTPTestFixture(t, httpTestOptions{aiClient: aiClient})
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 	extraHeaders := map[string]string{CSRFHeaderName: csrf.Value}
 	ctx := t.Context()
@@ -1442,7 +1442,7 @@ func TestListWorkItemsFiltersByAuthorAndIsBot(t *testing.T) {
 	fixture := newHTTPTestFixture(t, httpTestOptions{})
 	installationRef := seedHTTPInstallation(t, fixture.store)
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	ctx := t.Context()
 	now := time.Now().UTC()
 
@@ -1601,7 +1601,7 @@ func TestManualIssueTriageRespectsMonitorCleanup(t *testing.T) {
 	}
 
 	fixture.bootstrapAdmin(t)
-	cookies := fixture.login(t, httpTestPassword)
+	cookies := fixture.sessionCookies(t)
 	csrf := cookieByName(t, cookies, CSRFCookieName)
 
 	s := &server{dependencies: Dependencies{Store: fixture.store, AI: client, Background: ctx}}
