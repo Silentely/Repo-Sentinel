@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Silentely/Repo-Sentinel/internal/auth"
@@ -524,63 +524,46 @@ func TestHandleEnable2FARequiresSession(t *testing.T) {
 	assertAPIError(t, rec, http.StatusUnauthorized, errorCodeUnauthorized)
 }
 
-type syncPasswordHasher struct {
-	auth.PasswordHasher
-	onVerifyDone func()
-}
-
-func (s *syncPasswordHasher) Verify(password, hash string) (bool, error) {
-	ok, err := s.PasswordHasher.Verify(password, hash)
-	if s.onVerifyDone != nil {
-		s.onVerifyDone()
-	}
-	return ok, err
-}
-
-// TestLoginSemReleasedBeforeRateLimitDelay 回归：Argon2id 认证并发信号量 loginSem 必须在 Authenticate 完成后立即释放，
-// 不得持有跨越登录惩罚延迟 time.After(delay)。否则当并发失败请求占满信号量容量（容量为3）时，后续其他正常请求将全部误报 429 concurrency limit reached。
+// TestLoginSemReleasedBeforeRateLimitDelay verifies that a valid login can
+// authenticate while three failed logins are still serving their penalty.
 func TestLoginSemReleasedBeforeRateLimitDelay(t *testing.T) {
-	fixture := newHTTPTestFixture(t, httpTestOptions{})
-	fixture.bootstrapAdmin(t)
+	synctest.Test(t, func(t *testing.T) {
+		fixture := newHTTPTestFixture(t, httpTestOptions{})
+		fixture.bootstrapAdmin(t)
 
-	// 先让账号累积 5 次失败，使后续每次失败惩罚延时均达到上限 2 秒
-	for i := 0; i < 5; i++ {
-		fixture.loginLimiter.RecordFailure("Repo Admin")
-	}
-	if d := fixture.loginLimiter.DelayFor("Repo Admin"); d < 2*time.Second {
-		t.Fatalf("expected >= 2s delay, got %v", d)
-	}
+		for i := 0; i < 5; i++ {
+			fixture.loginLimiter.RecordFailure("Repo Admin")
+		}
+		if d := fixture.loginLimiter.DelayFor("Repo Admin"); d < 2*time.Second {
+			t.Fatalf("expected at least a two-second penalty, got %v", d)
+		}
 
-	// 启动 3 个来自不同 IP 的并发失败登录请求，打满容量为 3 的 loginSem 并进入 2 秒延时
-	var wg sync.WaitGroup
-	for i := 0; i < 3; i++ {
-		wg.Add(1)
-		ip := fmt.Sprintf("198.51.100.%d:420%02d", 21+i, i)
-		go func(remoteIP string) {
-			defer wg.Done()
-			_ = fixture.request(
-				t, http.MethodPost, "/api/v1/auth/login",
-				`{"username":"Repo Admin","password":"wrong-password-123"}`,
-				remoteIP, nil, nil,
-			)
-		}(ip)
-	}
+		const failures = 3
+		responses := make(chan *httptest.ResponseRecorder, failures)
+		for i := 0; i < failures; i++ {
+			ip := fmt.Sprintf("198.51.100.%d:420%02d", 21+i, i)
+			go func() {
+				responses <- fixture.request(t, http.MethodPost, "/api/v1/auth/login",
+					`{"username":"Repo Admin","password":"incorrect fixture password"}`,
+					ip, nil, nil)
+			}()
+		}
 
-	// 等待 1s：在 -race 与完整套件负载下，Argon2id 认证可能明显慢于本地空载；
-	// 该等待仍短于失败惩罚的 2s，旧实现若跨越惩罚延迟持有信号量仍会返回 429。
-	time.Sleep(time.Second)
-
-	// 并发发送合法登录请求（来自第 4 个独立 IP），此时 3 个失败请求均处于 2 秒延时睡眠中：
-	// 若信号量在 Authenticate 完成后已及时释放，该请求应立即成功返回 200；
-	// 若旧实现持锁跨越 delay，信号量被占满，该请求将在 1 秒后超时并返回 429。
-	validResp := fixture.request(
-		t, http.MethodPost, "/api/v1/auth/login",
-		fmt.Sprintf(`{"username":"Repo Admin","password":%q}`, httpTestPassword),
-		"198.51.100.25:42099", nil, nil,
-	)
-	if validResp.Code != http.StatusOK {
-		t.Fatalf("concurrent valid login should succeed with 200, got status=%d body=%s", validResp.Code, validResp.Body.String())
-	}
-
-	wg.Wait()
+		// Wait for the failure handlers to reach the delay without advancing time.
+		synctest.Wait()
+		if len(responses) != 0 {
+			t.Fatal("a failed login returned before serving the penalty")
+		}
+		response := fixture.request(t, http.MethodPost, "/api/v1/auth/login",
+			fmt.Sprintf(`{"username":"Repo Admin","password":%q}`, httpTestPassword),
+			"198.51.100.25:42099", nil, nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("concurrent valid login returned %d: %s", response.Code, response.Body.String())
+		}
+		for i := 0; i < failures; i++ {
+			if code := (<-responses).Code; code != http.StatusUnauthorized {
+				t.Errorf("invalid login returned %d, want %d", code, http.StatusUnauthorized)
+			}
+		}
+	})
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -68,10 +70,14 @@ func (r *recordingExecutor) callCount() int {
 
 func newTestChatOpsStore(t *testing.T) store.Store {
 	t.Helper()
-	tempDir := t.TempDir()
+	return openTestChatOpsStore(t, filepath.Join(t.TempDir(), "chatops.db"))
+}
+
+func openTestChatOpsStore(t *testing.T, path string) store.Store {
+	t.Helper()
 	opened, err := store.Open(t.Context(), config.DatabaseConfig{
 		Driver:       "sqlite",
-		URL:          "file:" + tempDir + "/chatops_jev_test.db",
+		URL:          "file:" + path,
 		MaxOpenConns: 1,
 		MaxIdleConns: 1,
 	})
@@ -82,6 +88,29 @@ func newTestChatOpsStore(t *testing.T) store.Store {
 		_ = opened.Close()
 	})
 	return opened
+}
+
+func chatOpsMatrixStore(t *testing.T) func(*testing.T) store.Store {
+	t.Helper()
+	templatePath := filepath.Join(t.TempDir(), "template.db")
+	// Let the template subtest close SQLite and checkpoint its WAL before copying.
+	if !t.Run("database_template", func(t *testing.T) {
+		openTestChatOpsStore(t, templatePath)
+	}) {
+		t.FailNow()
+	}
+	template, err := os.ReadFile(templatePath)
+	if err != nil {
+		t.Fatalf("read migrated SQLite template: %v", err)
+	}
+	return func(t *testing.T) store.Store {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "chatops.db")
+		if err := os.WriteFile(path, template, 0o600); err != nil {
+			t.Fatalf("copy migrated SQLite template: %v", err)
+		}
+		return openTestChatOpsStore(t, path)
+	}
 }
 
 func TestJevActionMatrix(t *testing.T) {
@@ -144,6 +173,7 @@ func setupChatOpsTestService(
 }
 
 func TestChatOps_9ActionsDecisionMatrix(t *testing.T) {
+	newCaseStore := chatOpsMatrixStore(t)
 	actions := []string{
 		"pr_snooze",
 		"issue_snooze",
@@ -216,7 +246,7 @@ func TestChatOps_9ActionsDecisionMatrix(t *testing.T) {
 		risk, _ := chatops.ActionRisk(act)
 		for _, dec := range decisions {
 			t.Run(act+"_"+dec.name+"_active", func(t *testing.T) {
-				st := newTestChatOpsStore(t)
+				st := newCaseStore(t)
 				mockJev := &mockChatOpsJevClient{judgeFunc: dec.judgeFunc}
 				exec := &recordingExecutor{}
 				svc := setupChatOpsTestService(t, st, "active", mockJev, exec)
@@ -296,7 +326,7 @@ func TestChatOps_9ActionsDecisionMatrix(t *testing.T) {
 			// Shadow mode: 即使 high/critical 且 Jev 返回 deny/error，也仅审计，不拦截 (Executor=1)
 			if risk == "high" || risk == "critical" {
 				t.Run(act+"_"+dec.name+"_shadow", func(t *testing.T) {
-					st := newTestChatOpsStore(t)
+					st := newCaseStore(t)
 					mockJev := &mockChatOpsJevClient{judgeFunc: dec.judgeFunc}
 					exec := &recordingExecutor{}
 					svc := setupChatOpsTestService(t, st, "shadow", mockJev, exec)
