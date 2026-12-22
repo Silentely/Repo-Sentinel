@@ -1,15 +1,21 @@
 # RepoSentinel 多阶段生产镜像
 # syntax=docker/dockerfile:1.7
 
-FROM node:24-bookworm AS frontend
+ARG WEB_ASSETS=frontend-assets
+FROM --platform=$BUILDPLATFORM node:24-bookworm AS frontend
 WORKDIR /src/web
 COPY web/package.json web/pnpm-lock.yaml ./
 RUN corepack enable && corepack prepare pnpm@10.34.10 --activate \
   && pnpm install --frozen-lockfile
 COPY web/ ./
-RUN pnpm build
+RUN pnpm build && cp -a dist /verified-web
 
-FROM golang:1.27-bookworm AS backend
+FROM scratch AS frontend-assets
+COPY --from=frontend /verified-web/ /
+
+FROM ${WEB_ASSETS} AS web-assets
+
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS backend
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -18,14 +24,16 @@ COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY migrations/ ./migrations/
 COPY web/*.go ./web/
-COPY --from=frontend /src/web/dist ./web/dist
+COPY --from=web-assets / ./web/dist
+ARG TARGETOS
+ARG TARGETARCH
 # 默认版本与根目录 VERSION 保持一致（CI 经 build-arg 覆盖）；本地 docker build 不应产出错误版本号。
 ARG VERSION=0.11.0
 ARG GIT_SHA=unknown
 ARG GIT_BRANCH=unknown
 ARG BUILD_TIME=unknown
 ARG BUILD_CHANNEL=release
-RUN CGO_ENABLED=0 GOOS=linux go build -tags production \
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags production \
   -ldflags "-s -w \
     -X github.com/Silentely/Repo-Sentinel/internal/buildinfo.version=${VERSION} \
     -X github.com/Silentely/Repo-Sentinel/internal/buildinfo.gitSHA=${GIT_SHA} \
