@@ -244,7 +244,9 @@ jobs:
       contents: read
       packages: write
     needs: [test, frontend]
-    if: github.event_name != 'pull_request'
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' &&
+      needs.test.result == 'success' && needs.frontend.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     concurrency:
