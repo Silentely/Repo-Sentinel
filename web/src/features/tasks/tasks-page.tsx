@@ -221,7 +221,6 @@ export function TasksPage() {
       <ModulePageHeader
         icon={<ListChecks size={20} />}
         title="任务中心"
-        description="查看后台任务的运行状态与失败原因。上游同步展示最近 100 批，完整历史可在上游同步页面查看。"
         actions={
           <>
             <ModuleStatusIndicator active={metrics.running > 0 || metrics.failed === 0} label={headerLabel} />
@@ -244,22 +243,23 @@ export function TasksPage() {
         <MetricFilterLink
           label="全部任务"
           value={metrics.total}
-          caption={metrics.neverRun > 0 ? `含 ${metrics.neverRun} 个未运行模块` : "当前筛选范围内"}
+          caption={metrics.neverRun > 0 ? `含 ${metrics.neverRun} 个未运行模块` : undefined}
           rail={statusFilter === "" ? "accent" : undefined}
+          active={statusFilter === ""}
           onClick={() => setStatusFilter("")}
         />
         <MetricFilterLink
           label="运行中"
           value={metrics.running}
-          caption="运行中与排队中任务"
           rail="info"
+          active={statusFilter === ACTIVE_STATUS_FILTER}
           onClick={() => setStatusFilter(ACTIVE_STATUS_FILTER)}
         />
         <MetricFilterLink
           label="失败"
           value={metrics.failed}
-          caption="失败、部分失败与中断"
           rail={metrics.failed > 0 ? "danger" : undefined}
+          active={statusFilter === FAILED_STATUS_FILTER}
           onClick={() => setStatusFilter(FAILED_STATUS_FILTER)}
         />
         <MetricFilterLink
@@ -270,11 +270,10 @@ export function TasksPage() {
               <span>
                 最近 <RelativeTime date={metrics.latestSucceededAt} />
               </span>
-            ) : (
-              "暂无成功记录"
-            )
+            ) : undefined
           }
           rail="success"
+          active={statusFilter === SUCCEEDED_STATUS_FILTER}
           onClick={() => setStatusFilter(SUCCEEDED_STATUS_FILTER)}
         />
       </MetricGrid>

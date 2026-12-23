@@ -287,9 +287,7 @@ function SecurityWorkspace() {
     <div className="sec-page">
       <ModulePageHeader
         icon={<ShieldAlert size={20} aria-hidden="true" />}
-        eyebrow="安全"
         title="安全告警"
-        description="统一追踪 Dependabot、Code Scanning 与 Secret Scanning 风险，支持严重级别联动筛选与详情下钻。"
         actions={
           <>
             <ModuleStatusIndicator active={moduleActive} label={moduleStatusLabel} />
@@ -316,6 +314,7 @@ function SecurityWorkspace() {
           value={summary.totalOpen}
           caption={`本地已忽略 ${summary.localIgnored} 项`}
           rail={summary.totalOpen > 0 ? "danger" : "success"}
+          active={state === "open" && severity === "" && kind === ""}
           onClick={() => applyMetricFilter({ state: "open", severity: "", kind: "" })}
         />
         <MetricFilterLink
@@ -323,6 +322,7 @@ function SecurityWorkspace() {
           value={summary.criticalAndHigh}
           caption={`严重 ${summary.critical} · 高危 ${summary.high}`}
           rail="danger"
+          active={state === "open" && severity === "critical_high" && kind === ""}
           onClick={() => applyMetricFilter({ state: "open", severity: "critical_high", kind: "" })}
         />
         <MetricFilterLink
@@ -330,6 +330,7 @@ function SecurityWorkspace() {
           value={summary.mediumAndLow}
           caption={`中危 ${summary.medium} · 低危 ${summary.low}`}
           rail="warning"
+          active={state === "open" && severity === "medium_low" && kind === ""}
           onClick={() => applyMetricFilter({ state: "open", severity: "medium_low", kind: "" })}
         />
         <MetricFilterLink
@@ -337,6 +338,7 @@ function SecurityWorkspace() {
           value={summary.affectedRepos}
           caption={`Dep ${summary.dependabotOpen} · Code ${summary.codeScanningOpen} · Secret ${summary.secretScanningOpen}`}
           rail="info"
+          active={state === "open" && severity === "" && kind === ""}
           onClick={() => applyMetricFilter({ state: "open", severity: "", kind: "" })}
         />
       </MetricGrid>

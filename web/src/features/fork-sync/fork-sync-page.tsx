@@ -116,9 +116,7 @@ export function ForkSyncPage() {
     <div className="fork-sync rs-module rs-stack">
       <ModulePageHeader
         icon={<GitFork size={20} />}
-        eyebrow="UPSTREAM WATCH · FORK SYNC"
         title="上游同步"
-        description="检查 GitHub Fork 与上游的差异，管理同步策略和运行记录。"
         actions={
           <>
             <button type="button" className="secondary-button" disabled={busy} onClick={() => perform("check")}><ScanSearch aria-hidden="true" size={15} /> 检查全部</button>

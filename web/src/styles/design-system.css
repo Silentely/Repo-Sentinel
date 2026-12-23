@@ -88,8 +88,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  inline-size: 2.5rem;
-  block-size: 2.5rem;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
   flex: 0 0 auto;
   border-radius: var(--radius-control);
   border: 1px solid var(--border-subtle);
@@ -274,6 +274,13 @@
 .rs-metric-card--clickable:hover {
   border-color: var(--accent) !important;
   background: var(--bg-panel-warm-light);
+}
+
+.rs-metric-card--clickable[data-active="true"],
+.rs-metric-card--clickable[data-active="true"]:hover {
+  border-color: var(--accent) !important;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 .rs-metric-card--clickable:focus-visible {

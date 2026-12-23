@@ -539,7 +539,6 @@ function IssuesWorkspace() {
       <ModulePageHeader
         icon={<CircleDot size={22} aria-hidden="true" />}
         title="Issues"
-        description="统一管理自有仓与外部公开仓的 Issue 分诊收件箱、优先级与停滞跟进。"
         actions={
           <>
             <ModuleStatusIndicator
@@ -574,29 +573,29 @@ function IssuesWorkspace() {
         <MetricFilterLink
           label="待处理"
           value={metrics.openCount}
-          caption="未关闭且未归档的 Issue"
           rail="info"
+          active={statusFilter === "open" && priorityFilter === "" && staleFilter === ""}
           onClick={() => applyMetricFilter("open")}
         />
         <MetricFilterLink
           label="停滞 ≥ 7 天"
           value={metrics.stale7Count}
-          caption="超过 7 天未更新的待处理项"
           rail="warning"
+          active={statusFilter === "open" && priorityFilter === "" && staleFilter === "7"}
           onClick={() => applyMetricFilter("stale7")}
         />
         <MetricFilterLink
           label="高优先级"
           value={metrics.highPriorityCount}
-          caption="带有 P0 / P1 优先级标签"
           rail="danger"
+          active={statusFilter === "open" && priorityFilter === "high" && staleFilter === ""}
           onClick={() => applyMetricFilter("high")}
         />
         <MetricFilterLink
           label="已归档 / 已关闭"
           value={metrics.closedOrIgnoredCount}
-          caption="已关闭或本地归档的 Issue"
           rail="accent"
+          active={statusFilter === "closed_or_ignored" && priorityFilter === "" && staleFilter === ""}
           onClick={() => applyMetricFilter("closed_or_ignored")}
         />
       </MetricGrid>

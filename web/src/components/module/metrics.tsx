@@ -30,10 +30,11 @@ export function MetricCard({ label, value, caption, rail, className }: MetricCar
 }
 
 export interface MetricFilterLinkProps extends MetricCardProps {
+  active?: boolean;
   onClick: () => void;
 }
 
-export function MetricFilterLink({ label, value, caption, rail, className, onClick }: MetricFilterLinkProps) {
+export function MetricFilterLink({ label, value, caption, rail, active, className, onClick }: MetricFilterLinkProps) {
   return (
     <div
       className={
@@ -42,7 +43,9 @@ export function MetricFilterLink({ label, value, caption, rail, className, onCli
           : "rs-metric-card rs-metric-card--clickable"
       }
       data-rail={rail}
+      data-active={active ? "true" : undefined}
       role="button"
+      aria-pressed={active}
       tabIndex={0}
       onClick={onClick}
       onKeyDown={(event) => {

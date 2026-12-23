@@ -338,9 +338,7 @@ export function DashboardPage() {
     <div className="rs-module rs-stack rs-dashboard">
       <ModulePageHeader
         icon={<LayoutDashboard size={20} />}
-        eyebrow="值守概览"
         title="现在是否健康，今天发生了什么。"
-        description="聚合全站仓库值守、代码协作、CI/CD、安全风险、Fork Sync、后台任务与通知投递的实时运行态势。"
         actions={
           <button
             type="button"
@@ -384,7 +382,6 @@ export function DashboardPage() {
               {setupDone} / {setupSteps.length} 完成
             </span>
           </div>
-          <p className="field-hint">按步骤完成即可开始值守；已完成的步骤会打勾。</p>
           {repos.isError ? <ApiErrorAlert error={repos.error} title="无法加载仓库状态" /> : null}
           <ol className="setup-progress__list">
             {setupSteps.map((step, index) => (
@@ -418,11 +415,7 @@ export function DashboardPage() {
           <MetricFilterLink
             label="活跃仓库"
             value={formatMetricValue(stats?.repos_active)}
-            caption={
-              (stats?.repos_baseline ?? 0) > 0
-                ? `${stats?.repos_baseline} 个基线中`
-                : "当前作用域内值守仓库"
-            }
+            caption={(stats?.repos_baseline ?? 0) > 0 ? `${stats?.repos_baseline} 个基线中` : undefined}
             rail="accent"
             onClick={() => goTarget(DASHBOARD_METRIC_LINKS.reposActive)}
           />
@@ -430,7 +423,6 @@ export function DashboardPage() {
             <MetricFilterLink
               label="开放 Issue"
               value={formatMetricValue(stats?.open_issues)}
-              caption="点击进入待处理 Issue"
               rail={(stats?.open_issues ?? 0) > 0 ? "info" : undefined}
               onClick={() => goTarget(DASHBOARD_METRIC_LINKS.openIssues)}
             />
@@ -439,7 +431,6 @@ export function DashboardPage() {
             <MetricFilterLink
               label="开放 PR"
               value={formatMetricValue(stats?.open_pulls)}
-              caption="点击进入 PR 审查台"
               rail={(stats?.open_pulls ?? 0) > 0 ? "info" : undefined}
               onClick={() => goTarget(DASHBOARD_METRIC_LINKS.openPulls)}
             />
@@ -448,7 +439,6 @@ export function DashboardPage() {
             <MetricFilterLink
               label="失败 Actions"
               value={formatMetricValue(stats?.failed_actions)}
-              caption="点击仅看失败运行"
               rail={(stats?.failed_actions ?? 0) > 0 ? "warning" : "success"}
               onClick={() => goTarget(DASHBOARD_METRIC_LINKS.failedActions)}
             />
@@ -457,7 +447,6 @@ export function DashboardPage() {
             <MetricFilterLink
               label="开放安全告警"
               value={formatMetricValue(stats?.open_security)}
-              caption="点击仅看开放风险"
               rail={(stats?.open_security ?? 0) > 0 ? "danger" : "success"}
               onClick={() => goTarget(DASHBOARD_METRIC_LINKS.openSecurity)}
             />
@@ -465,7 +454,6 @@ export function DashboardPage() {
           <MetricCard
             label="24h 事件"
             value={formatMetricValue(stats?.events_24h)}
-            caption="近 24 小时入库事件"
           />
         </MetricGrid>
       </section>
@@ -473,7 +461,6 @@ export function DashboardPage() {
       <div className="rs-dashboard-split">
         <OverviewPanel
           title="Fork Sync 状态"
-          subtitle="上游分支跟踪与同步健康"
           className="rs-dashboard-panel"
         >
           {forkOverview.isError ? (
@@ -536,7 +523,6 @@ export function DashboardPage() {
 
         <OverviewPanel
           title="后台任务与通知健康"
-          subtitle="实时任务中心与 Outbox 投递管道"
           className="rs-dashboard-panel"
         >
           <div className="rs-dashboard-panel-head">

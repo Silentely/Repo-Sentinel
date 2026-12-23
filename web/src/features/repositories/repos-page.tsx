@@ -421,9 +421,7 @@ export function ReposPage() {
     <section className="rs-module rs-stack repos-page">
       <ModulePageHeader
         icon={<FolderGit2 size={20} />}
-        eyebrow="REPOSITORIES"
         title="仓库管理"
-        description="统一管理仓库监控开关、账户级模块能力与同步状态；点击配置可在右侧抽屉调整子能力。"
         actions={
           <>
             <ModuleStatusIndicator
@@ -449,29 +447,29 @@ export function ReposPage() {
         <MetricFilterLink
           label="未归档仓库"
           value={metrics.activeTotal}
-          caption="点击查看全部未归档"
           rail="accent"
+          active={statusFilter === "active_scope"}
           onClick={() => setStatusFilter("active_scope")}
         />
         <MetricFilterLink
           label="正常监控"
           value={metrics.healthyCount}
-          caption="同步正常且监控开启"
           rail="success"
+          active={statusFilter === "healthy"}
           onClick={() => setStatusFilter("healthy")}
         />
         <MetricFilterLink
           label="待关注 / 异常"
           value={metrics.attentionCount}
-          caption="运行中、未检查或权限/同步异常"
           rail={metrics.attentionCount > 0 ? "warning" : "info"}
+          active={statusFilter === "attention"}
           onClick={() => setStatusFilter("attention")}
         />
         <MetricFilterLink
           label="已停用 / 归档"
           value={metrics.disabledOrArchivedCount}
-          caption="监控关闭或本系统归档"
           rail="info"
+          active={statusFilter === "disabled_or_archived"}
           onClick={() => setStatusFilter("disabled_or_archived")}
         />
       </MetricGrid>

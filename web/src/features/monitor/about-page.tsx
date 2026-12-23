@@ -51,9 +51,7 @@ export function AboutPage() {
     <div className="rs-module rs-stack">
       <ModulePageHeader
         icon={<Info size={20} />}
-        eyebrow="系统"
         title="关于"
-        description="版本信息、更新检查与运维提示。运行偏好与账号请在「设置」维护。"
       />
 
       <section className="onboarding-card" aria-labelledby="about-product-title">

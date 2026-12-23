@@ -437,9 +437,7 @@ export function GitHubAppPage() {
     <div className="rs-module rs-stack">
       <ModulePageHeader
         icon={<GithubIcon size={20} aria-hidden="true" />}
-        eyebrow="系统"
         title="GitHub App"
-        description="统一管理 GitHub App 凭据、个人与组织 Installation 授权、模块能力矩阵及历史值守数据治理。"
         actions={
           <div className="rs-toolbar">
             <ModuleStatusIndicator
@@ -488,7 +486,6 @@ export function GitHubAppPage() {
         <MetricCard
           label="凭据就绪度"
           value={cfg ? `${readyCount} / ${checklist.length}` : "—"}
-          caption={inboundReady && outboundReady ? "Webhook 与 API 均已就绪" : "请检查下方运行时配置"}
           rail={inboundReady && outboundReady ? "success" : "warning"}
         />
         <MetricFilterLink
@@ -496,6 +493,7 @@ export function GitHubAppPage() {
           value={stats.total}
           caption={`个人 ${stats.userCount} · 组织 ${stats.orgCount}`}
           rail="accent"
+          active={statusFilter === "all"}
           onClick={() => {
             setStatusFilter("all");
             if (activeTab !== "all" && activeTab !== "installations") setActiveTab("installations");
@@ -504,8 +502,8 @@ export function GitHubAppPage() {
         <MetricFilterLink
           label="正常授权"
           value={stats.active}
-          caption="可正常执行值守与同步"
           rail="success"
+          active={statusFilter === "active"}
           onClick={() => {
             setStatusFilter("active");
             if (activeTab !== "all" && activeTab !== "installations") setActiveTab("installations");
@@ -514,8 +512,8 @@ export function GitHubAppPage() {
         <MetricFilterLink
           label="异常 / 待处理"
           value={stats.attention}
-          caption="已挂起、已撤权或待授权"
           rail={stats.attention > 0 ? "danger" : undefined}
+          active={statusFilter === "attention"}
           onClick={() => {
             setStatusFilter("attention");
             if (activeTab !== "all" && activeTab !== "installations") setActiveTab("installations");

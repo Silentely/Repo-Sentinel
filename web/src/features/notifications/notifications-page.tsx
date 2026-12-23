@@ -242,7 +242,6 @@ export function NotificationsPage() {
       <ModulePageHeader
         icon={<Bell size={20} aria-hidden="true" />}
         title="通知渠道"
-        description="统一管理实时告警渠道、事件订阅规则与免打扰静默时段。"
         actions={
           <div className="notif-header-actions">
             <ModuleStatusIndicator
@@ -267,24 +266,27 @@ export function NotificationsPage() {
 
       {error ? <ErrorAlert title="操作失败" message={error} /> : null}
 
-      <OverviewPanel title="渠道状态总览" subtitle="点击指标快速筛选对应状态的通知渠道">
+      <OverviewPanel title="渠道状态总览">
         <MetricGrid>
           <MetricFilterLink
             label="已启用渠道"
             value={stats.enabled}
             rail="success"
+            active={statusFilter === "enabled"}
             onClick={() => setStatusFilter(statusFilter === "enabled" ? "all" : "enabled")}
           />
           <MetricFilterLink
             label="已停用渠道"
             value={stats.disabled}
             rail="warning"
+            active={statusFilter === "disabled"}
             onClick={() => setStatusFilter(statusFilter === "disabled" ? "all" : "disabled")}
           />
           <MetricFilterLink
             label="未配置渠道"
             value={stats.unconfigured}
             rail="accent"
+            active={statusFilter === "unconfigured"}
             onClick={() =>
               setStatusFilter(statusFilter === "unconfigured" ? "all" : "unconfigured")
             }

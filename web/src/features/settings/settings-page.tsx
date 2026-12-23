@@ -310,7 +310,6 @@ export function SettingsPage() {
       <ModulePageHeader
         icon={<Settings size={20} aria-hidden="true" />}
         title="系统设置"
-        description="统一管理系统级运行偏好、数据保留与清理、全局功能开关及管理员安全策略；模块专属业务配置已归入各自独立页面。"
         actions={
           <ModuleStatusIndicator
             active={!settings.isError}

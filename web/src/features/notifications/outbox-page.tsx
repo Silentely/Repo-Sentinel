@@ -240,7 +240,6 @@ export function OutboxPage() {
       <ModulePageHeader
         icon={<History size={20} aria-hidden="true" />}
         title="投递记录"
-        description="追踪各渠道通知投递状态、排查脱敏错误原因并重试死信消息。"
         actions={
           <div className="notif-header-actions">
             {statusFilter === "dead" && pageStats.dead > 0 ? (
@@ -287,30 +286,34 @@ export function OutboxPage() {
         }
       />
 
-      <OverviewPanel title="投递状态总览" subtitle="点击指标快速筛选对应投递状态">
+      <OverviewPanel title="投递状态总览">
         <MetricGrid>
           <MetricFilterLink
             label="总投递记录"
             value={totalItems}
             rail="accent"
+            active={statusFilter === ""}
             onClick={() => setStatusFilter("")}
           />
           <MetricFilterLink
             label="本页已发送"
             value={pageStats.sent}
             rail="success"
+            active={statusFilter === "sent"}
             onClick={() => setStatusFilter(statusFilter === "sent" ? "" : "sent")}
           />
           <MetricFilterLink
             label="本页待发/发送中"
             value={pageStats.active}
             rail="warning"
+            active={statusFilter === "pending"}
             onClick={() => setStatusFilter(statusFilter === "pending" ? "" : "pending")}
           />
           <MetricFilterLink
             label="死信失败"
             value={totalDead}
             rail="danger"
+            active={statusFilter === "dead"}
             onClick={() => setStatusFilter(statusFilter === "dead" ? "" : "dead")}
           />
         </MetricGrid>

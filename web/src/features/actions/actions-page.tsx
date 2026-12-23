@@ -361,9 +361,7 @@ function ActionsWorkspace() {
     <div className="actions-page rs-module-page">
       <ModulePageHeader
         icon={<PlayCircle size={20} aria-hidden="true" />}
-        eyebrow="CI / CD"
         title="Actions"
-        description="Workflow Run 运行历史、失败归因、重试记录与 CI 耗时效能分析。"
         actions={
           <>
             <ModuleStatusIndicator
@@ -399,15 +397,16 @@ function ActionsWorkspace() {
         <MetricFilterLink
           label="全部运行"
           value={metrics.total}
-          caption={metrics.retryRuns > 0 ? `含 ${metrics.retryRuns} 次重试` : "当前作用域非忽略记录"}
+          caption={metrics.retryRuns > 0 ? `含 ${metrics.retryRuns} 次重试` : undefined}
           rail="info"
+          active={statusFilter === "all"}
           onClick={() => handleStatusChange("all")}
         />
         <MetricFilterLink
           label="失败运行"
           value={metrics.failed}
-          caption={metrics.failed > 0 ? "点击筛选失败记录" : "当前无失败"}
           rail={metrics.failed > 0 ? "danger" : undefined}
+          active={statusFilter === "failure"}
           onClick={() => handleStatusChange("failure")}
         />
         <MetricFilterLink
@@ -416,16 +415,18 @@ function ActionsWorkspace() {
           caption={
             metrics.successRate !== null
               ? `成功率 ${metrics.successRate.toFixed(1)}%`
-              : "未检查"
+              : undefined
           }
           rail="success"
+          active={statusFilter === "success"}
           onClick={() => handleStatusChange("success")}
         />
         <MetricFilterLink
           label="运行中 / 排队"
           value={metrics.inProgress}
-          caption={metrics.cancelled > 0 ? `已取消 ${metrics.cancelled} 次` : "实时状态"}
+          caption={metrics.cancelled > 0 ? `已取消 ${metrics.cancelled} 次` : undefined}
           rail={metrics.inProgress > 0 ? "info" : undefined}
+          active={statusFilter === "in_progress"}
           onClick={() => handleStatusChange("in_progress")}
         />
         <MetricCard
@@ -433,12 +434,12 @@ function ActionsWorkspace() {
           value={
             metrics.avgDurationSeconds !== null
               ? formatDurationSeconds(metrics.avgDurationSeconds)
-              : "无数据"
+              : "—"
           }
           caption={
             metrics.p95DurationSeconds !== null
               ? `P95 ${formatDurationSeconds(metrics.p95DurationSeconds)} · ${metrics.durationSampleCount} 样本`
-              : "缺少完整起止时间"
+              : undefined
           }
         />
       </MetricGrid>

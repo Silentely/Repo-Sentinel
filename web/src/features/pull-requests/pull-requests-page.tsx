@@ -392,7 +392,6 @@ function PullRequestsWorkspace() {
       <ModulePageHeader
         icon={<GitPullRequest size={20} aria-hidden="true" />}
         title="Pull Requests"
-        description="统一 PR 审查工作台：聚合审核状态、CI Checks、Merge Readiness、AI 审查与 ChatOps 快捷操作。"
         actions={
           <>
             <ModuleStatusIndicator
@@ -420,29 +419,30 @@ function PullRequestsWorkspace() {
         <MetricFilterLink
           label="当前视图 PR"
           value={metrics.total}
-          caption={ignoredMode === "ignored" ? "已归档列表" : "本页活跃 PR"}
+          caption={ignoredMode === "ignored" ? "已归档列表" : undefined}
           rail="accent"
+          active={readinessFilter === ""}
           onClick={() => setReadinessFilter("")}
         />
         <MetricFilterLink
           label="可合入"
           value={metrics.ready}
-          caption="审核与检查已满足"
           rail="success"
+          active={readinessFilter === "ready"}
           onClick={() => setReadinessFilter(readinessFilter === "ready" ? "" : "ready")}
         />
         <MetricFilterLink
           label="受阻 / 需关注"
           value={metrics.blocked}
-          caption="需修改或检查失败"
           rail="danger"
+          active={readinessFilter === "blocked"}
           onClick={() => setReadinessFilter(readinessFilter === "blocked" ? "" : "blocked")}
         />
         <MetricFilterLink
           label="等待审核 / 检查"
           value={metrics.pending}
-          caption="进行中或待人工审核"
           rail="warning"
+          active={readinessFilter === "pending"}
           onClick={() => setReadinessFilter(readinessFilter === "pending" ? "" : "pending")}
         />
       </MetricGrid>

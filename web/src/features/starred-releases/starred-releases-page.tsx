@@ -331,9 +331,7 @@ export function StarredReleasesPage() {
     <div className="sr-page">
       <ModulePageHeader
         icon={<Star size={20} />}
-        eyebrow="追踪"
         title="Star Release"
-        description="匿名追踪公开 Star 仓库的新版本发布，展示版本变化、AI 摘要与依赖影响。"
         actions={
           <>
             <ModuleStatusIndicator
@@ -414,26 +412,26 @@ export function StarredReleasesPage() {
           label="追踪中"
           value={counts?.tracking ?? 0}
           rail="success"
-          caption={stateFilter === "tracking" ? "已选中 · 点击取消筛选" : "正常按 ETag 轮询最新 Release"}
+          active={stateFilter === "tracking"}
           onClick={() => handleSelectStateFilter(stateFilter === "tracking" ? "" : "tracking")}
         />
         <MetricFilterLink
           label="无 Release"
           value={counts?.inactive ?? 0}
-          caption={stateFilter === "inactive" ? "已选中 · 点击取消筛选" : "仓库暂未发布正式 Release"}
+          active={stateFilter === "inactive"}
           onClick={() => handleSelectStateFilter(stateFilter === "inactive" ? "" : "inactive")}
         />
         <MetricFilterLink
           label="已停用"
           value={counts?.disabled ?? 0}
-          caption={stateFilter === "disabled" ? "已选中 · 点击取消筛选" : "已手动暂停追踪，可随时恢复"}
+          active={stateFilter === "disabled"}
           onClick={() => handleSelectStateFilter(stateFilter === "disabled" ? "" : "disabled")}
         />
         <MetricFilterLink
           label="不可用"
           value={counts?.unavailable ?? 0}
           rail="danger"
-          caption={stateFilter === "unavailable" ? "已选中 · 点击取消筛选" : "仓库已删除、转私有或不可访问"}
+          active={stateFilter === "unavailable"}
           onClick={() =>
             handleSelectStateFilter(stateFilter === "unavailable" ? "" : "unavailable")
           }

@@ -212,9 +212,7 @@ export function WebhookDeliveriesPage() {
     <div className="webhooks-page">
       <ModulePageHeader
         icon={<Webhook size={20} aria-hidden="true" />}
-        eyebrow="系统 / 排障"
         title="Webhook 投递检查与回放"
-        description="查看 GitHub 投递的历史 Webhook 记录、验签与处理状态、排障错误码与脱敏载荷，支持安全门控下的一键重放。"
         actions={
           <>
             <ModuleStatusIndicator
@@ -240,8 +238,8 @@ export function WebhookDeliveriesPage() {
         <MetricFilterLink
           label="投递总数"
           value={metrics.total}
-          caption="查看全部记录"
           rail="info"
+          active={statusFilter === ""}
           onClick={() => {
             setStatusFilterUrl("");
             setPage(1);
@@ -250,8 +248,8 @@ export function WebhookDeliveriesPage() {
         <MetricFilterLink
           label="当前页已处理"
           value={metrics.processed}
-          caption="筛选已处理"
           rail="success"
+          active={statusFilter === "processed"}
           onClick={() => {
             setStatusFilterUrl("processed");
             setPage(1);
@@ -260,8 +258,8 @@ export function WebhookDeliveriesPage() {
         <MetricFilterLink
           label="当前页已接收"
           value={metrics.accepted}
-          caption="筛选已接收"
           rail="warning"
+          active={statusFilter === "accepted"}
           onClick={() => {
             setStatusFilterUrl("accepted");
             setPage(1);
@@ -270,8 +268,8 @@ export function WebhookDeliveriesPage() {
         <MetricFilterLink
           label="当前页失败"
           value={metrics.failed}
-          caption="筛选处理失败"
           rail="danger"
+          active={statusFilter === "failed"}
           onClick={() => {
             setStatusFilterUrl("failed");
             setPage(1);

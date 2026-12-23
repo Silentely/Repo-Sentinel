@@ -58,7 +58,6 @@ export function AIPage() {
       <ModulePageHeader
         icon={<Sparkles size={20} aria-hidden="true" />}
         title="AI 审查与配置"
-        description="统一管理大模型端点与密钥、AI 审查策略开关、判别式决策引擎预算熔断与 PR 审查历史。"
         actions={
           <ModuleStatusIndicator
             active={aiStatus === "active"}
@@ -87,10 +86,7 @@ export function AIPage() {
 
       {activeTab === "overview" ? (
         <div className="rs-stack">
-          <OverviewPanel
-            title="AI 运行态势与用量总览"
-            subtitle="点击指标卡片可直达对应配置或状态分区；所有运行指标均来自后端实时快照。"
-          >
+          <OverviewPanel title="AI 运行态势与用量总览">
             <MetricGrid>
               <MetricFilterLink
                 label="大模型引擎状态"
