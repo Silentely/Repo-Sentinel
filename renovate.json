@@ -3,7 +3,32 @@
   "extends": [
     "config:recommended"
   ],
+  "schedule": ["* * * * 1"],
+  "prConcurrentLimit": 3,
+  "prHourlyLimit": 1,
   "packageRules": [
+    {
+      "description": "Review major upgrades in the Dependency Dashboard first",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Go dependencies"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["dependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "npm runtime dependencies"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "npm development dependencies"
+    },
     {
       "description": "Keep VitePress documentation overrides on compatible versions",
       "matchFileNames": ["docs/package.json"],
