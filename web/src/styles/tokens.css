@@ -79,9 +79,15 @@
   --table-head-y: 0.6rem;
 
   /* 动效与抽屉 */
-  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  --duration-fast: 140ms;
-  --duration-normal: 180ms;
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-snap: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-tactile: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-out-expo: var(--ease-enter);
+  --duration-micro: 120ms;
+  --duration-fast: 160ms;
+  --duration-normal: 220ms;
+  --duration-panel: 260ms;
   --drawer-width: min(35rem, 100vw);
   --drawer-width-sm: min(26rem, 100vw);
   --drawer-width-md: min(35rem, 100vw);

@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 
 import { ErrorAlert } from "../../components/error-alert";
 import { GithubIcon } from "../../components/github-icon";
+import { WatchtowerAmbientGrid } from "../../components/motion";
 import { ThemeToggle } from "../../components/theme-toggle";
 import { ApiError, toApiError } from "../../lib/api/errors";
 import { AuthCardHeader, AuthField, applyZodErrors } from "./auth-card";
@@ -54,6 +55,7 @@ export function SetupPage({
 
   return (
     <main className="auth-shell auth-shell--setup">
+      <WatchtowerAmbientGrid />
       <div className="auth-shell__theme">
         {/* 仓库入口：初始化页右上角 GitHub 图标直达源码/Issue。 */}
         <a

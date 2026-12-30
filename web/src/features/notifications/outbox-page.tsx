@@ -4,7 +4,6 @@ import {
   Bell,
   ChevronDown,
   ChevronRight,
-  Copy,
   ExternalLink,
   History,
   Loader2,
@@ -34,6 +33,7 @@ import {
 import { QueryGate } from "../../components/query-gate";
 import { RelativeTime } from "../../components/relative-time";
 import { toast } from "../../components/toast";
+import { CopyButton } from "../../components/motion";
 import { toApiError } from "../../lib/api/errors";
 import { channelLabel, outboxErrorHint } from "../../lib/format";
 import { useCopyFeedback } from "../../lib/use-copy-feedback";
@@ -558,7 +558,7 @@ function OutboxDetailDrawer({
   onRetry: (id: string) => void;
   retryDisabled: boolean;
 }) {
-  const { isCopied: copiedId, copy: copyText } = useCopyFeedback();
+  const { isCopied: copiedId, isFailed: failedId, copy: copyText } = useCopyFeedback();
 
   if (!item) return null;
 
@@ -643,15 +643,14 @@ function OutboxDetailDrawer({
           <dt>投递 ID</dt>
           <dd>
             <code>{item.id}</code>{" "}
-            <button
-              type="button"
-              className="quiet-button quiet-button--compact"
-              onClick={() => void copyText("id", item.id)}
-              aria-label="复制投递 ID"
-            >
-              <Copy size={12} aria-hidden="true" />
-              {copiedId("id") ? "已复制" : "复制"}
-            </button>
+            <CopyButton
+              compact
+              iconSize={12}
+              copied={copiedId("id")}
+              failed={failedId("id")}
+              ariaLabel="复制投递 ID"
+              onCopy={() => copyText("id", item.id)}
+            />
           </dd>
         </div>
       </dl>

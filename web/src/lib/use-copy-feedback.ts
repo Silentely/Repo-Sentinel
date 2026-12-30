@@ -12,21 +12,33 @@ type CopyFeedback = { key: string; state: "ok" | "fail" } | null;
 export function useCopyFeedback(okMs = 1500, failMs = 2200) {
   const [feedback, setFeedback] = useState<CopyFeedback>(null);
   const timerRef = useRef<number | null>(null);
+  const requestSeqRef = useRef(0);
 
   useEffect(() => {
     return () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      // 卸载后在途 writeText 仍可能落定：递增序号使其失效，并清空定时器引用。
+      requestSeqRef.current += 1;
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
     };
   }, []);
 
   const copy = useCallback(
     async (key: string, text: string) => {
+      const seq = ++requestSeqRef.current;
       try {
+        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+          throw new Error("clipboard unavailable");
+        }
         await navigator.clipboard.writeText(text);
+        if (seq !== requestSeqRef.current) return;
         setFeedback({ key, state: "ok" });
         if (timerRef.current !== null) window.clearTimeout(timerRef.current);
         timerRef.current = window.setTimeout(() => setFeedback(null), okMs);
       } catch {
+        if (seq !== requestSeqRef.current) return;
         setFeedback({ key, state: "fail" });
         if (timerRef.current !== null) window.clearTimeout(timerRef.current);
         timerRef.current = window.setTimeout(() => setFeedback(null), failMs);

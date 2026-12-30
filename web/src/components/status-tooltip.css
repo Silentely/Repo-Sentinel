@@ -8,7 +8,10 @@
 .status-tooltip-wrapper .system-badge,
 .status-tooltip-wrapper .freshness-badge {
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
+  transition:
+    border-color var(--duration-fast) var(--ease-snap),
+    background-color var(--duration-fast) var(--ease-snap),
+    transform var(--duration-fast) var(--ease-snap);
 }
 
 .status-tooltip-wrapper .system-badge:hover,
@@ -35,24 +38,22 @@
   color: var(--text-primary);
   text-align: left;
   pointer-events: auto;
-  animation: tooltipFadeIn 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .status-tooltip-panel--left {
   left: 0;
-  transform: translateX(var(--tooltip-shift-x, 0px));
+  translate: var(--tooltip-shift-x, 0px) 0;
 }
 
 .status-tooltip-panel--right {
   right: 0;
   left: auto;
-  transform: translateX(var(--tooltip-shift-x, 0px));
+  translate: var(--tooltip-shift-x, 0px) 0;
 }
 
 .status-tooltip-panel--center {
   left: 50%;
-  transform: translateX(calc(-50% + var(--tooltip-shift-x, 0px)));
-  animation-name: tooltipFadeInCenter;
+  translate: calc(-50% + var(--tooltip-shift-x, 0px)) 0;
 }
 
 @keyframes tooltipFadeIn {

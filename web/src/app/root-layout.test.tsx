@@ -8,9 +8,18 @@ import type { AuthenticationResponse } from "../features/auth/api";
 
 // 抽屉交互与真实路由解耦：链接渲染为普通锚点，路径固定为 "/"。
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ to, children }: { to: string; children?: ReactNode }) => (
+  Link: ({
+    to,
+    children,
+    activeOptions,
+  }: {
+    to: string;
+    children?: ReactNode;
+    activeOptions?: { exact?: boolean; includeSearch?: boolean };
+  }) => (
     <a
       href={to}
+      data-include-search={activeOptions?.includeSearch === undefined ? "" : String(activeOptions.includeSearch)}
       onClick={(event) => {
         // jsdom 不实现页面跳转，静默默认行为避免控制台噪音。
         event.preventDefault();
@@ -49,7 +58,8 @@ vi.mock("../features/monitor/api", () => ({
   },
 }));
 
-import { RootLayout, mobileTitleFor, pageTitleFor } from "./root-layout";
+import { RootLayout, isNavItemActive, mobileTitleFor, pageTitleFor } from "./root-layout";
+import { NAV_GROUPS } from "./navigation";
 
 const session: AuthenticationResponse = {
   admin: { id: "admin-1", username: "admin" },
@@ -259,5 +269,25 @@ describe("浏览器标签页标题 pageTitleFor", () => {
   it("渲染壳层后按当前路由更新 document.title", () => {
     renderLayout();
     expect(document.title).toBe("仪表盘 · RepoSentinel");
+  });
+
+  it("侧栏链接忽略查询参数匹配并统一路径归一化", () => {
+    renderLayout();
+    const links = Array.from(document.querySelectorAll(".app-nav a"));
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) {
+      expect(link).toHaveAttribute("data-include-search", "false");
+    }
+
+    const notifications = NAV_GROUPS.flatMap((g) => g.items).find((item) => item.to === "/notifications");
+    const repos = NAV_GROUPS.flatMap((g) => g.items).find((item) => item.to === "/repos");
+    expect(notifications).toBeDefined();
+    expect(repos).toBeDefined();
+    expect(isNavItemActive(notifications!, "/notifications")).toBe(true);
+    expect(isNavItemActive(notifications!, "/notifications/")).toBe(true);
+    expect(isNavItemActive(notifications!, "/notifications/outbox")).toBe(false);
+    expect(isNavItemActive(repos!, "/repos")).toBe(true);
+    expect(isNavItemActive(repos!, "/repos/")).toBe(true);
+    expect(isNavItemActive(repos!, "/repos/archive")).toBe(true);
   });
 });

@@ -1,8 +1,10 @@
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
+import { motion } from "motion/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
 import { toApiError } from "../lib/api/errors";
+import { SPRINGS } from "../lib/motion";
 
 export type ToastTone = "success" | "info" | "warning" | "error";
 
@@ -131,11 +133,15 @@ function ToastItem({ item }: { item: ToastEntry }) {
   const isAssertive = item.tone === "error" || item.tone === "warning";
 
   return (
-    <div
+    <motion.div
+      layout="position"
       className="rs-toast"
       data-tone={item.tone}
       role={isAssertive ? "alert" : "status"}
       aria-live={isAssertive ? "assertive" : "polite"}
+      initial={{ opacity: 0, y: 12, scale: 0.97 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={SPRINGS.panel}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}
@@ -172,7 +178,7 @@ function ToastItem({ item }: { item: ToastEntry }) {
           <X size={14} aria-hidden="true" />
         </button>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -180,7 +186,7 @@ function ToastItem({ item }: { item: ToastEntry }) {
 export function ToastViewport() {
   const toasts = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
-  if (toasts.length === 0 || typeof document === "undefined") {
+  if (typeof document === "undefined") {
     return null;
   }
 

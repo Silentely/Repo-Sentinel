@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 
 import { ErrorAlert } from "../../components/error-alert";
 import { GithubIcon } from "../../components/github-icon";
+import { WatchtowerAmbientGrid } from "../../components/motion";
 import { ThemeToggle } from "../../components/theme-toggle";
 import { apiRequest } from "../../lib/api/client";
 import { ApiError, toApiError } from "../../lib/api/errors";
@@ -151,6 +152,7 @@ export function LoginPage({
 
   return (
     <main className="auth-shell">
+      <WatchtowerAmbientGrid />
       <div className="auth-shell__theme">
         {/* 仓库入口：登录页右上角 GitHub 图标直达源码/Issue。 */}
         <a

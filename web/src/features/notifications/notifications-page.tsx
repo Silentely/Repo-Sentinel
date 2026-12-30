@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   Bell,
-  Copy,
   History,
   Send,
   Settings2,
@@ -10,6 +9,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+
+import { CopyButton } from "../../components/motion";
 
 import {
   ConfirmDialog,
@@ -110,7 +111,7 @@ export function NotificationsPage() {
   const [deleteTarget, setDeleteTarget] = useState<ChannelType | null>(null);
   const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [error, setError] = useState("");
-  const { isCopied: copiedTarget, copy: copyTarget } = useCopyFeedback();
+  const { isCopied: copiedTarget, isFailed: failedTarget, copy: copyTarget } = useCopyFeedback();
 
   const setViewMode = (mode: ViewMode) => {
     setViewModeState(mode);
@@ -505,15 +506,14 @@ export function NotificationsPage() {
                         {row?.target ? sanitizeTargetPreview(row.target) : "—"}
                       </span>
                       {row?.target ? (
-                        <button
-                          type="button"
-                          className="quiet-button quiet-button--compact"
-                          aria-label={`复制 ${entry.title} 目标`}
-                          onClick={() => void copyTarget(entry.type, row.target)}
-                        >
-                          <Copy size={12} aria-hidden="true" />
-                          {copiedTarget(entry.type) ? "已复制" : "复制"}
-                        </button>
+                        <CopyButton
+                          compact
+                          iconSize={12}
+                          copied={copiedTarget(entry.type)}
+                          failed={failedTarget(entry.type)}
+                          ariaLabel={`复制 ${entry.title} 目标`}
+                          onCopy={() => copyTarget(entry.type, row.target)}
+                        />
                       ) : null}
                     </div>
                   </td>

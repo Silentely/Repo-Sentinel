@@ -130,6 +130,7 @@
 }
 
 .rs-tabbar button {
+  position: relative;
   min-height: 32px !important;
   padding: .35rem .95rem;
   border: 0;
@@ -139,7 +140,7 @@
   font-weight: 500;
   font-size: .85rem;
   cursor: pointer;
-  transition: color 150ms var(--ease-out-expo), background-color 150ms ease, box-shadow 150ms ease;
+  transition: color var(--duration-fast) var(--ease-snap);
 }
 
 .rs-tabbar button:hover {
@@ -147,10 +148,22 @@
 }
 
 .rs-tabbar button[aria-pressed="true"] {
-  background: var(--bg-surface);
   color: var(--text-primary);
   font-weight: 650;
+}
+
+.rs-tabbar__pill {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
   box-shadow: var(--shadow-sm);
+  z-index: 0;
+}
+
+.rs-tabbar__label {
+  position: relative;
+  z-index: 1;
 }
 
 .rs-beacon {
@@ -259,7 +272,10 @@
   border-radius: var(--radius-panel);
   background: var(--bg-surface);
   overflow: hidden;
-  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease, background-color var(--duration-fast) ease;
+  transition:
+    border-color var(--duration-fast) var(--ease-snap),
+    box-shadow var(--duration-fast) var(--ease-snap),
+    background-color var(--duration-fast) var(--ease-snap);
 }
 
 .rs-metric-card:hover {
@@ -376,6 +392,7 @@
 }
 
 .rs-view-switch button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: .3rem;
@@ -388,14 +405,29 @@
   font-size: var(--text-sm);
   font-weight: 500;
   cursor: pointer;
-  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
+  transition: color var(--duration-fast) var(--ease-snap);
 }
 
 .rs-view-switch button[aria-pressed="true"] {
-  background: var(--bg-surface);
   color: var(--text-primary);
   font-weight: 650;
+}
+
+.rs-view-switch__pill {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
   box-shadow: var(--shadow-sm);
+  z-index: 0;
+}
+
+.rs-view-switch__content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
 }
 
 .rs-batch-bar {
@@ -565,7 +597,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-surface);
   background: var(--bg-surface);
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+  transition: border-color var(--duration-fast) var(--ease-snap), box-shadow var(--duration-fast) var(--ease-snap);
 }
 
 .rs-resource-card:hover {
@@ -740,7 +772,6 @@
   justify-content: flex-end;
   background: var(--overlay-scrim);
   backdrop-filter: blur(2px);
-  animation: rs-fade-in 150ms var(--ease-out-expo);
 }
 
 .rs-drawer {
@@ -752,7 +783,6 @@
   border-inline-start: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-md);
   outline: none;
-  animation: rs-drawer-slide-in var(--duration-normal) var(--ease-out-expo);
 }
 
 .rs-drawer--sm {

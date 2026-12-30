@@ -1,5 +1,8 @@
 import { LayoutGrid, List } from "lucide-react";
-import type { ReactNode } from "react";
+import { LayoutGroup, motion } from "motion/react";
+import { useId, type ReactNode } from "react";
+
+import { SPRINGS } from "../../lib/motion";
 
 export interface FilterToolbarProps {
   children: ReactNode;
@@ -95,15 +98,38 @@ export function ViewModeSwitch({
   listLabel = "列表",
   cardsLabel = "卡片",
 }: ViewModeSwitchProps) {
+  const switchId = useId();
   return (
-    <div className="rs-view-switch" role="group" aria-label={ariaLabel}>
-      <button type="button" aria-pressed={value === "list"} onClick={() => onChange("list")}>
-        <List size={14} aria-hidden="true" /> {listLabel}
-      </button>
-      <button type="button" aria-pressed={value === "cards"} onClick={() => onChange("cards")}>
-        <LayoutGrid size={14} aria-hidden="true" /> {cardsLabel}
-      </button>
-    </div>
+    <LayoutGroup id={switchId}>
+      <div className="rs-view-switch" role="group" aria-label={ariaLabel}>
+        <button type="button" aria-pressed={value === "list"} onClick={() => onChange("list")}>
+          {value === "list" ? (
+            <motion.span
+              layoutId="rs-view-switch-pill"
+              className="rs-view-switch__pill"
+              aria-hidden="true"
+              transition={SPRINGS.snappy}
+            />
+          ) : null}
+          <span className="rs-view-switch__content">
+            <List size={14} aria-hidden="true" /> {listLabel}
+          </span>
+        </button>
+        <button type="button" aria-pressed={value === "cards"} onClick={() => onChange("cards")}>
+          {value === "cards" ? (
+            <motion.span
+              layoutId="rs-view-switch-pill"
+              className="rs-view-switch__pill"
+              aria-hidden="true"
+              transition={SPRINGS.snappy}
+            />
+          ) : null}
+          <span className="rs-view-switch__content">
+            <LayoutGrid size={14} aria-hidden="true" /> {cardsLabel}
+          </span>
+        </button>
+      </div>
+    </LayoutGroup>
   );
 }
 

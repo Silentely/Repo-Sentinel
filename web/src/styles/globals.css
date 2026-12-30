@@ -122,23 +122,14 @@ button:disabled {
 }
 
 .auth-shell::before {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  content: "";
-  opacity: 0.55;
-  background-image:
-    linear-gradient(var(--border-subtle) 1px, transparent 1px),
-    linear-gradient(90deg, var(--border-subtle) 1px, transparent 1px);
-  background-size: 40px 40px;
-  mask-image: radial-gradient(ellipse 70% 60% at 50% 42%, black 20%, transparent 80%);
+  content: none;
 }
 
 .auth-shell__theme {
   position: absolute;
   top: 20px;
   right: 20px;
+  z-index: 3;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -498,7 +489,7 @@ a.primary-button {
 }
 
 .app-nav a,
-.app-nav a > span:not(.nav-badge),
+.app-nav a > span:not(.nav-badge):not(.app-nav__active-rail),
 .app-nav > span {
   display: flex;
   gap: 9px;
@@ -510,7 +501,11 @@ a.primary-button {
   font-size: 0.84rem;
   font-weight: 500;
   text-decoration: none;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color var(--duration-fast) var(--ease-snap), color var(--duration-fast) var(--ease-snap);
+}
+
+.app-nav a {
+  position: relative;
 }
 
 .app-nav a:hover {
@@ -518,7 +513,7 @@ a.primary-button {
   background: var(--bg-muted);
 }
 
-/* 选中态：Watchtower Signal Rail（3px 左侧信号竖条 + 柔和铜绿高亮） */
+/* 选中态：Watchtower Signal Rail（Motion layoutId 滑动 3px 左侧信号竖条 + 柔和铜绿高亮） */
 .app-nav a[aria-current="page"] {
   position: relative;
   color: var(--accent);
@@ -526,7 +521,7 @@ a.primary-button {
   font-weight: 600;
 }
 
-.app-nav a[aria-current="page"]::before {
+.app-nav__active-rail {
   position: absolute;
   top: 7px;
   bottom: 7px;
@@ -534,7 +529,7 @@ a.primary-button {
   width: 3px;
   border-radius: 0 3px 3px 0;
   background: var(--accent);
-  content: "";
+  pointer-events: none;
 }
 
 .app-nav a[aria-current="page"]:hover {
@@ -671,7 +666,11 @@ a.primary-button {
   min-height: 56px;
   padding: 0 28px;
   border-bottom: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
+  background: color-mix(in oklch, var(--bg-surface) 84%, transparent);
+}
+
+.app-topbar.rs-liquid-glass {
+  position: sticky;
 }
 
 .app-topbar__lead {
@@ -783,7 +782,11 @@ a.primary-button {
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+  transition:
+    border-color var(--duration-fast) var(--ease-snap),
+    background-color var(--duration-fast) var(--ease-snap),
+    color var(--duration-fast) var(--ease-snap),
+    transform var(--duration-micro) var(--ease-snap);
 }
 
 .quiet-button:hover:not(:disabled) {
@@ -840,7 +843,7 @@ a.primary-button {
   line-height: 1.2;
   cursor: pointer;
   outline: none;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color var(--duration-fast) var(--ease-snap), background-color var(--duration-fast) var(--ease-snap);
 }
 
 .quiet-select:hover:not(:disabled) {
@@ -1258,6 +1261,13 @@ a.status-item--link:focus-visible {
   margin-bottom: 12px;
 }
 
+.collapsible-panel__lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .collapsible-panel__toggle {
   display: inline-flex;
   gap: 8px;
@@ -1275,18 +1285,20 @@ a.status-item--link:focus-visible {
   margin: 0;
 }
 
+.collapsible-panel__chevron-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
 .collapsible-panel__chevron {
   flex: 0 0 auto;
   color: var(--text-muted);
-  transition: transform 160ms ease;
 }
 
-.collapsible-panel.is-open .collapsible-panel__chevron {
-  transform: rotate(0deg);
-}
-
-.collapsible-panel:not(.is-open) .collapsible-panel__chevron {
-  transform: rotate(-90deg);
+.collapsible-panel__inner {
+  min-width: 0;
 }
 
 .collapsible-panel__count {
@@ -1578,7 +1590,7 @@ a.status-item--link:focus-visible {
 
   .app-brand span:not(.app-brand__mark),
   .app-nav__label,
-  .app-nav a > span:not(.nav-badge) {
+  .app-nav a > span:not(.nav-badge):not(.app-nav__active-rail) {
     display: none;
   }
 
@@ -1661,7 +1673,7 @@ a.status-item--link:focus-visible {
 
   /* 恢复抽屉内的完整导航内容（覆盖 900px 折叠态的 display:none） */
   .app-brand span:not(.app-brand__mark),
-  .app-nav a > span:not(.nav-badge) {
+  .app-nav a > span:not(.nav-badge):not(.app-nav__active-rail) {
     display: inline;
   }
 
@@ -1675,7 +1687,7 @@ a.status-item--link:focus-visible {
 
   .app-nav a {
     justify-content: flex-start;
-    position: static;
+    position: relative;
     width: auto;
     min-height: 44px;
     padding: 0 11px;
@@ -3329,7 +3341,6 @@ a.status-item--link:focus-visible {
   align-items: center;
   justify-content: center;
   padding: 1rem;
-  animation: drawer-fade-in 0.15s ease;
 }
 
 .confirm-dialog {
@@ -3342,7 +3353,6 @@ a.status-item--link:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
-  animation: dialog-pop-in 0.16s ease;
 }
 
 @keyframes dialog-pop-in {
@@ -3643,13 +3653,34 @@ a.status-item--link:focus-visible {
 
 /* ── Command Palette (Cmd+K) 全局指令面板 ── */
 .command-palette-overlay {
+  position: fixed;
+  inset: 0;
   z-index: var(--z-palette, 120);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.command-palette-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--overlay-scrim);
+  pointer-events: none;
+}
+
+.command-palette-shell {
+  position: relative;
+  z-index: 1;
+  width: min(42rem, 92vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
 }
 
 .command-palette-dialog {
-  width: min(42rem, 92vw);
+  width: 100%;
   max-height: 82vh;
-  background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-md);
@@ -3657,7 +3688,7 @@ a.status-item--link:focus-visible {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: dialog-pop-in 0.16s ease;
+  outline: none;
 }
 
 .command-palette-header {

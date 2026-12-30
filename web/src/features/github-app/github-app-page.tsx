@@ -3,7 +3,6 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import {
   CheckCircle2,
   Circle,
-  Copy,
   ExternalLink,
   RefreshCw,
   Rocket,
@@ -35,6 +34,7 @@ import {
 } from "../../components/module";
 import { toast } from "../../components/toast";
 import { useAutoDismiss } from "../../lib/use-auto-dismiss";
+import { CopyButton } from "../../components/motion";
 import { useCopyFeedback } from "../../lib/use-copy-feedback";
 import { useUrlState } from "../../lib/use-url-state";
 import {
@@ -966,22 +966,19 @@ export function GitHubAppPage() {
         </p>
         <div className="copy-row">
           <code className="copy-row__value">{webhookURL}</code>
-          <button
-            className="quiet-button"
-            type="button"
-            onClick={() => void copyText("webhook", webhookURL)}
-            aria-live="polite"
-            aria-label={
+          <CopyButton
+            iconSize={15}
+            copied={copiedWebhook("webhook")}
+            failed={copyWebhookFailed("webhook")}
+            onCopy={() => copyText("webhook", webhookURL)}
+            ariaLabel={
               copiedWebhook("webhook")
                 ? "Webhook URL 已复制"
                 : copyWebhookFailed("webhook")
                   ? "复制失败，请手动复制"
                   : "复制 Webhook URL"
             }
-          >
-            <Copy size={15} aria-hidden="true" />
-            {copiedWebhook("webhook") ? "已复制" : copyWebhookFailed("webhook") ? "复制失败" : "复制"}
-          </button>
+          />
         </div>
         <div className="link-row">
           <a className="quiet-button" href={GITHUB_NEW_APP} target="_blank" rel="noopener noreferrer" title="在新窗口打开">

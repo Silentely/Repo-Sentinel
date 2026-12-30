@@ -504,6 +504,9 @@ func assertSecurityHeaders(t *testing.T, header http.Header) {
 	if strings.Contains(header.Get("Content-Security-Policy"), "'unsafe-inline'") {
 		t.Fatal("CSP 不应为计划中的外部样式资源开放 unsafe-inline")
 	}
+	if !strings.Contains(header.Get("Content-Security-Policy"), "style-src 'self' "+numberFlowStyleCSPHash) {
+		t.Fatalf("CSP 缺少 NumberFlow 固定样式哈希，实际: %q", header.Get("Content-Security-Policy"))
+	}
 	if !strings.Contains(header.Get("Permissions-Policy"), "camera=()") {
 		t.Fatal("Permissions-Policy 未禁用无关传感器")
 	}

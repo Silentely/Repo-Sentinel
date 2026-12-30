@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import type { FieldValues, UseFormRegisterReturn, UseFormSetError } from "react-hook-form";
 import type { ZodIssue } from "zod";
 
+import { RevealText } from "../../components/motion";
+
 // ---- 登录/首次安装共用的卡片头部与表单字段 ----
 // 两页的 auth-card 头部（产品标识 + eyebrow + 标题）与字段结构（label + 图标 + input + 校验错误）
 // 逐字重复，收敛为共享组件避免漂移。
@@ -23,7 +25,7 @@ export function AuthCardHeader({ titleId, eyebrow, title, subtitle, productMark 
       </span>
       <div>
         <p className="eyebrow">{eyebrow}</p>
-        <h1 id={titleId}>{title}</h1>
+        <RevealText as="h1" id={titleId} text={title} />
         <p>{subtitle}</p>
       </div>
     </header>

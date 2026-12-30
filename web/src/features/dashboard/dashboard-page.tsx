@@ -1,9 +1,36 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { LayoutGroup } from "motion/react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowUpRight, LayoutDashboard, RefreshCw } from "lucide-react";
+import { ArrowUpRight, GripVertical, LayoutDashboard, RefreshCw, RotateCcw } from "lucide-react";
 
 import { CollapsiblePanel } from "../../components/collapsible-panel";
+import {
+  ActionFeedbackButton,
+  AnimatedNumber,
+  AnimatedProgressBar,
+  ProgressRing,
+  type ActionButtonStatus,
+} from "../../components/motion";
 import {
   ApiErrorAlert,
   EmptyState,
@@ -18,6 +45,7 @@ import {
 import { QueryGate } from "../../components/query-gate";
 import { RelativeTime } from "../../components/relative-time";
 import { ApiError, toApiError } from "../../lib/api/errors";
+import { BEZIER_CSS, usePrefersReducedMotion } from "../../lib/motion";
 import {
   channelLabel,
   eventActionLabel,
@@ -61,12 +89,102 @@ const StarTrendChart = lazy(() =>
 type PanelKey = "outbox" | "events" | "stars";
 
 const PANEL_STORAGE_KEY = "reposentinel-dashboard-panels";
+const PANEL_ORDER_STORAGE_KEY = "reposentinel-dashboard-panel-order";
+const DEFAULT_PANEL_ORDER: PanelKey[] = ["stars", "events", "outbox"];
 
 const DEFAULT_OPEN_PANELS: Record<PanelKey, boolean> = {
   outbox: true,
   events: true,
   stars: true,
 };
+
+function isPanelKey(value: unknown): value is PanelKey {
+  return value === "stars" || value === "events" || value === "outbox";
+}
+
+function readPanelOrder(): PanelKey[] {
+  if (typeof window === "undefined") return [...DEFAULT_PANEL_ORDER];
+  try {
+    const raw = window.localStorage.getItem(PANEL_ORDER_STORAGE_KEY);
+    if (!raw) return [...DEFAULT_PANEL_ORDER];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...DEFAULT_PANEL_ORDER];
+    const deduped: PanelKey[] = [];
+    for (const item of parsed) {
+      if (isPanelKey(item) && !deduped.includes(item)) {
+        deduped.push(item);
+      }
+    }
+    for (const key of DEFAULT_PANEL_ORDER) {
+      if (!deduped.includes(key)) {
+        deduped.push(key);
+      }
+    }
+    return deduped;
+  } catch {
+    return [...DEFAULT_PANEL_ORDER];
+  }
+}
+
+function writePanelOrder(order: PanelKey[]) {
+  try {
+    window.localStorage.setItem(PANEL_ORDER_STORAGE_KEY, JSON.stringify(order));
+  } catch {
+    // 隐私模式或配额满时静默忽略。
+  }
+}
+
+function SortableDashboardPanel({
+  id,
+  title,
+  reducedMotion,
+  children,
+}: {
+  id: PanelKey;
+  title: string;
+  reducedMotion: boolean;
+  children: (dragHandle: ReactNode) => ReactNode;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition: reducedMotion ? "none" : (transition ?? `transform 220ms ${BEZIER_CSS.enter}`),
+  };
+
+  const dragHandle = (
+    <button
+      ref={setActivatorNodeRef}
+      type="button"
+      className="rs-drag-handle"
+      aria-label={`拖拽调整「${title}」顺序`}
+      title={`拖拽调整「${title}」顺序`}
+      {...attributes}
+      {...listeners}
+    >
+      <GripVertical size={15} aria-hidden="true" />
+    </button>
+  );
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`rs-sortable-panel${isDragging ? " is-dragging" : ""}`}
+      data-panel-key={id}
+    >
+      {children(dragHandle)}
+    </div>
+  );
+}
 
 function readOpenPanels(): Record<PanelKey, boolean> {
   if (typeof window === "undefined") return { ...DEFAULT_OPEN_PANELS };
@@ -109,34 +227,48 @@ export function DashboardPage() {
   const forkOverview = useQuery(forkSyncOverviewQueryOptions);
   const tasksOverview = useQuery(tasksOverviewQueryOptions());
 
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshStatus, setRefreshStatus] = useState<ActionButtonStatus>("idle");
+  const isRefreshing = refreshStatus === "pending";
   const refreshTimerRef = useRef<number | null>(null);
 
   const handleRefreshAll = useCallback(async () => {
-    setIsRefreshing(true);
-    try {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["system-health"] }),
-        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
-        queryClient.invalidateQueries({ queryKey: ["system", "jev"] }),
-        queryClient.invalidateQueries({ queryKey: ["events"] }),
-        queryClient.invalidateQueries({ queryKey: ["outbox"] }),
-        queryClient.invalidateQueries({ queryKey: ["repositories"] }),
-        queryClient.invalidateQueries({ queryKey: forkQueryKey }),
-        queryClient.invalidateQueries({ queryKey: tasksQueryKey }),
-      ]);
-    } finally {
-      if (refreshTimerRef.current !== null) {
-        window.clearTimeout(refreshTimerRef.current);
-      }
-      refreshTimerRef.current = window.setTimeout(() => {
-        setIsRefreshing(false);
-        refreshTimerRef.current = null;
-      }, 500);
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
     }
+    setRefreshStatus("pending");
+    const results = await Promise.allSettled([
+      queryClient.invalidateQueries({ queryKey: ["system-health"] }, { throwOnError: true }),
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] }, { throwOnError: true }),
+      queryClient.invalidateQueries({ queryKey: ["system", "jev"] }, { throwOnError: true }),
+      queryClient.invalidateQueries({ queryKey: ["events"] }, { throwOnError: true }),
+      queryClient.invalidateQueries({ queryKey: ["outbox"] }, { throwOnError: true }),
+      queryClient.invalidateQueries({ queryKey: ["repositories"] }, { throwOnError: true }),
+      queryClient.invalidateQueries({ queryKey: forkQueryKey }, { throwOnError: true }),
+      queryClient.invalidateQueries({ queryKey: tasksQueryKey }, { throwOnError: true }),
+    ]);
+    const ok = results.every((result) => result.status === "fulfilled");
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+    }
+    refreshTimerRef.current = window.setTimeout(() => {
+      setRefreshStatus(ok ? "success" : "error");
+      refreshTimerRef.current = window.setTimeout(() => {
+        setRefreshStatus("idle");
+        refreshTimerRef.current = null;
+      }, 1200);
+    }, 320);
   }, [queryClient]);
 
+  const reducedMotion = usePrefersReducedMotion();
+
   const [openPanels, setOpenPanels] = useState<Record<PanelKey, boolean>>(readOpenPanels);
+  const [panelOrder, setPanelOrder] = useState<PanelKey[]>(readPanelOrder);
+  const [activeDragPanel, setActiveDragPanel] = useState<PanelKey | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
   const [eventsLimit, setEventsLimit] = useState(DASHBOARD_FEED_LIMIT);
   const [outboxLimit, setOutboxLimit] = useState(DASHBOARD_FEED_LIMIT);
   const events = useQuery({ ...eventsQueryOptions(eventsLimit), enabled: openPanels.events });
@@ -327,11 +459,50 @@ export function DashboardPage() {
     });
   }
 
+  const visiblePanelOrder = useMemo(
+    () => panelOrder.filter((key) => (key === "stars" ? featureStars : true)),
+    [panelOrder, featureStars],
+  );
+  const isDefaultOrder = panelOrder.every((key, idx) => key === DEFAULT_PANEL_ORDER[idx]);
+
+  const handlePanelDragStart = useCallback((event: DragStartEvent) => {
+    const id = event.active.id;
+    if (isPanelKey(id)) {
+      setActiveDragPanel(id);
+    }
+  }, []);
+
+  const handlePanelDragEnd = useCallback((event: DragEndEvent) => {
+    setActiveDragPanel(null);
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    if (!isPanelKey(active.id) || !isPanelKey(over.id)) return;
+    setPanelOrder((prev) => {
+      const oldIndex = prev.indexOf(active.id as PanelKey);
+      const newIndex = prev.indexOf(over.id as PanelKey);
+      if (oldIndex < 0 || newIndex < 0) return prev;
+      const next = arrayMove(prev, oldIndex, newIndex);
+      writePanelOrder(next);
+      return next;
+    });
+  }, []);
+
+  const handleResetPanelOrder = useCallback(() => {
+    setPanelOrder([...DEFAULT_PANEL_ORDER]);
+    writePanelOrder([...DEFAULT_PANEL_ORDER]);
+  }, []);
+
   const formatMetricValue = (v?: number) => {
     if (dashboard.isPending) {
       return <span className="status-item__skeleton" aria-hidden="true" />;
     }
     return v === undefined ? "—" : v;
+  };
+
+  const panelMeta: Record<PanelKey, { title: string; count?: string | number }> = {
+    stars: { title: "Star 增长" },
+    events: { title: "最近事件", count: eventTotal > eventsLimit ? `${eventsLimit}+` : eventItems.length },
+    outbox: { title: "通知投递", count: outboxTotal > outboxLimit ? `${outboxLimit}+` : outboxItems.length },
   };
 
   return (
@@ -340,18 +511,20 @@ export function DashboardPage() {
         icon={<LayoutDashboard size={20} />}
         title="现在是否健康，今天发生了什么。"
         actions={
-          <button
-            type="button"
-            className={`quiet-button quiet-button--compact dashboard-refresh-btn${isRefreshing ? " is-refreshing" : ""}`}
-            onClick={handleRefreshAll}
+          <ActionFeedbackButton
+            status={refreshStatus}
+            icon={<RefreshCw size={14} />}
+            idleLabel="刷新"
+            pendingLabel="检测中…"
+            successLabel="已刷新"
+            errorLabel="刷新失败"
+            className="quiet-button quiet-button--compact dashboard-refresh-btn"
+            onClick={() => void handleRefreshAll()}
             disabled={isRefreshing}
             title="立即重新检测系统健康并刷新大盘数据"
             aria-label="刷新大盘数据"
             data-testid="dashboard-refresh-btn"
-          >
-            <RefreshCw className={`w-3.5 h-3.5${isRefreshing ? " animate-spin" : ""}`} aria-hidden="true" />
-            <span>{isRefreshing ? "检测中…" : "刷新"}</span>
-          </button>
+          />
         }
       />
 
@@ -378,10 +551,27 @@ export function DashboardPage() {
         <section className="onboarding-card setup-progress" aria-labelledby="setup-progress-title">
           <div className="onboarding-card__header">
             <h2 id="setup-progress-title">接入进度</h2>
-            <span className="muted">
-              {setupDone} / {setupSteps.length} 完成
-            </span>
+            <div className="setup-progress__summary">
+              <ProgressRing
+                value={setupDone}
+                max={setupSteps.length}
+                size={44}
+                strokeWidth={3.5}
+                showPercent
+                ariaLabel={`接入完成度 ${setupSteps.length > 0 ? Math.round((setupDone / setupSteps.length) * 100) : 0}%`}
+              />
+              <span className="muted">
+                {setupDone} / {setupSteps.length} 完成
+              </span>
+            </div>
           </div>
+          <AnimatedProgressBar
+            value={setupDone}
+            max={setupSteps.length}
+            active={showSetup}
+            ariaLabel="接入进度条"
+            className="setup-progress__bar"
+          />
           {repos.isError ? <ApiErrorAlert error={repos.error} title="无法加载仓库状态" /> : null}
           <ol className="setup-progress__list">
             {setupSteps.map((step, index) => (
@@ -484,32 +674,32 @@ export function DashboardPage() {
               <dl className="rs-dashboard-kv-grid">
                 <Link className="rs-dashboard-kv-item rs-dashboard-kv-item--link" to="/fork-sync">
                   <dt>纳管 Fork</dt>
-                  <dd>{forkOverview.isPending ? "…" : forkHealth.total}</dd>
+                  <dd>{forkOverview.isPending ? "…" : <AnimatedNumber value={forkHealth.total} />}</dd>
                 </Link>
                 <div className="rs-dashboard-kv-item" data-tone="success">
                   <dt>已最新</dt>
-                  <dd>{forkOverview.isPending ? "…" : forkHealth.current}</dd>
+                  <dd>{forkOverview.isPending ? "…" : <AnimatedNumber value={forkHealth.current} />}</dd>
                 </div>
                 <div
                   className="rs-dashboard-kv-item"
                   data-tone={forkHealth.behindOrDiverged > 0 ? "warning" : undefined}
                 >
                   <dt>落后 / 分歧</dt>
-                  <dd>{forkOverview.isPending ? "…" : forkHealth.behindOrDiverged}</dd>
+                  <dd>{forkOverview.isPending ? "…" : <AnimatedNumber value={forkHealth.behindOrDiverged} />}</dd>
                 </div>
                 <div
                   className="rs-dashboard-kv-item"
                   data-tone={forkHealth.pendingPr > 0 ? "info" : undefined}
                 >
                   <dt>待审 PR</dt>
-                  <dd>{forkOverview.isPending ? "…" : forkHealth.pendingPr}</dd>
+                  <dd>{forkOverview.isPending ? "…" : <AnimatedNumber value={forkHealth.pendingPr} />}</dd>
                 </div>
                 <div
                   className="rs-dashboard-kv-item"
                   data-tone={forkHealth.failed > 0 ? "danger" : undefined}
                 >
                   <dt>同步失败</dt>
-                  <dd>{forkOverview.isPending ? "…" : forkHealth.failed}</dd>
+                  <dd>{forkOverview.isPending ? "…" : <AnimatedNumber value={forkHealth.failed} />}</dd>
                 </div>
               </dl>
               {forkHealth.disabled > 0 ? (
@@ -553,7 +743,7 @@ export function DashboardPage() {
               data-tone={tasksSummary.running > 0 ? "info" : undefined}
             >
               <dt>运行中任务</dt>
-              <dd>{tasksOverview.isPending ? "…" : tasksSummary.running}</dd>
+              <dd>{tasksOverview.isPending ? "…" : <AnimatedNumber value={tasksSummary.running} />}</dd>
             </Link>
             <Link
               className="rs-dashboard-kv-item rs-dashboard-kv-item--link"
@@ -561,7 +751,7 @@ export function DashboardPage() {
               data-tone={tasksSummary.failed > 0 ? "danger" : undefined}
             >
               <dt>异常任务</dt>
-              <dd>{tasksOverview.isPending ? "…" : tasksSummary.failed}</dd>
+              <dd>{tasksOverview.isPending ? "…" : <AnimatedNumber value={tasksSummary.failed} />}</dd>
             </Link>
             <Link
               className="rs-dashboard-kv-item rs-dashboard-kv-item--link"
@@ -569,7 +759,7 @@ export function DashboardPage() {
               data-tone={notifyHealth.channelsEnabled > 0 ? "success" : undefined}
             >
               <dt>已启用渠道</dt>
-              <dd>{dashboard.isPending ? "…" : notifyHealth.channelsEnabled}</dd>
+              <dd>{dashboard.isPending ? "…" : <AnimatedNumber value={notifyHealth.channelsEnabled} />}</dd>
             </Link>
             <Link
               className="rs-dashboard-kv-item rs-dashboard-kv-item--link"
@@ -577,7 +767,7 @@ export function DashboardPage() {
               data-tone={notifyHealth.deadCount > 0 ? "danger" : undefined}
             >
               <dt>投递失败</dt>
-              <dd>{dashboard.isPending ? "…" : notifyHealth.deadCount}</dd>
+              <dd>{dashboard.isPending ? "…" : <AnimatedNumber value={notifyHealth.deadCount} />}</dd>
             </Link>
           </dl>
 
@@ -604,233 +794,309 @@ export function DashboardPage() {
         </OverviewPanel>
       </div>
 
-      {featureStars ? (
-        <CollapsiblePanel
-          id="stars"
-          title="Star 增长"
-          open={openPanels.stars}
-          onToggle={() => togglePanel("stars")}
-        >
-          {starTrend.isError ? (
-            <ApiErrorAlert error={starTrend.error} title="无法加载 Star 趋势" />
-          ) : (
-            <Suspense
-              fallback={
-                <div className="chart-wrapper p-4 text-center text-sm text-muted">
-                  加载图表组件中…
-                </div>
-              }
+      <div className="rs-dashboard-panels-wrap">
+        {!isDefaultOrder ? (
+          <div className="rs-dashboard-panels-toolbar">
+            <button
+              type="button"
+              className="quiet-button quiet-button--compact"
+              onClick={handleResetPanelOrder}
             >
-              <StarTrendChart
-                points={starTrend.data ?? []}
-                days={trendDays}
-                onDaysChange={setTrendDays}
-                loading={starTrend.isPending}
-              />
-            </Suspense>
-          )}
-        </CollapsiblePanel>
-      ) : null}
+              <RotateCcw size={13} aria-hidden="true" />
+              <span>恢复默认顺序</span>
+            </button>
+          </div>
+        ) : null}
 
-      <CollapsiblePanel
-        id="events"
-        title="最近事件"
-        count={eventTotal > eventsLimit ? `${eventsLimit}+` : eventItems.length}
-        open={openPanels.events}
-        onToggle={() => togglePanel("events")}
-      >
-        <QueryGate
-          query={events}
-          errorTitle="无法加载事件"
-          isEmpty={eventItems.length === 0}
-          emptyState={
-            <EmptyState
-              illustration="watchtower"
-              title="还没有事件"
-              description="配置 GitHub Webhook 后，Issue / PR / Actions / 安全告警会出现在这里。"
-            />
-          }
-        >
-          <ul className="feed-list">
-            {eventItems.map((ev) => {
-              const repoName = ev.repository_id
-                ? repoNameMap[ev.repository_id]
-                : typeof ev.payload_summary?.repository === "string"
-                  ? ev.payload_summary.repository
-                  : undefined;
-              const title = ev.title || "（无标题）";
-              return (
-                <li key={ev.id} className="feed-row">
-                  <div className="feed-row__main">
-                    <div className="feed-row__meta">
-                      <span className={`event-kind kind-${ev.kind}`}>{eventKindLabel(ev.kind)}</span>
-                      <span className="event-action">{eventActionLabel(ev.action, ev.kind)}</span>
-                      {repoName ? (
-                        <span className="event-repo" title={repoName}>
-                          {repoName}
-                        </span>
-                      ) : null}
-                      {ev.severity ? (
-                        <span className={`severity severity-${ev.severity}`}>
-                          {severityLabel(ev.severity)}
-                        </span>
-                      ) : null}
-                      {ev.occurred_at ? <RelativeTime date={ev.occurred_at} className="event-time" /> : null}
-                      {ev.actor ? <span className="muted">· {ev.actor}</span> : null}
-                    </div>
-                    <strong className="feed-row__title" title={title}>
-                      {title}
-                    </strong>
-                  </div>
-                  <div className="feed-row__actions">
-                    {ev.html_url ? (
-                      <a
-                        className="quiet-button quiet-button--compact"
-                        href={ev.html_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="在新窗口打开"
-                      >
-                        打开
-                      </a>
-                    ) : null}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-          {eventTotal > eventItems.length ? (
-            <div className="feed-load-more">
-              <button
-                type="button"
-                className="quiet-button quiet-button--compact"
-                onClick={() => setEventsLimit((prev) => prev + 15)}
-                disabled={events.isFetching}
-              >
-                {events.isFetching ? "加载中…" : "加载更多 (+15 条)"}
-              </button>
-            </div>
-          ) : null}
-          {eventItems.length > 0 ? (
-            <p className="panel-footnote">
-              {eventTotal > eventsLimit
-                ? `共 ${eventTotal} 条事件，仅显示最近 ${eventsLimit} 条。`
-                : `共 ${eventTotal} 条事件。`}
-              {kindQuickLinks.length > 0 ? (
-                <>
-                  {" "}
-                  分类查看：
-                  {kindQuickLinks.map((link, index) => (
-                    <span key={link.to}>
-                      {index > 0 ? " · " : null}
-                      <Link to={link.to}>{link.label}</Link>
-                    </span>
-                  ))}
-                </>
-              ) : null}
-            </p>
-          ) : null}
-        </QueryGate>
-      </CollapsiblePanel>
-
-      <CollapsiblePanel
-        id="outbox"
-        title="通知投递"
-        count={outboxTotal > outboxLimit ? `${outboxLimit}+` : outboxItems.length}
-        open={openPanels.outbox}
-        onToggle={() => togglePanel("outbox")}
-      >
-        <QueryGate
-          query={outbox}
-          errorTitle="无法加载投递记录"
-          isEmpty={outboxItems.length === 0}
-          emptyState={
-            <EmptyState
-              illustration="mailbox"
-              title="还没有投递记录"
-              description="配置 Telegram 或 HTTP Webhook 渠道后，实时通知会进入 Outbox。"
-            />
-          }
-        >
-          <ul className="feed-list">
-            {outboxItems.map((item) => (
-              <li key={item.id} className="feed-row">
-                <div className="feed-row__main">
-                  <div className="feed-row__meta">
-                    <span className={`event-kind status-${item.status}`}>
-                      {outboxStatusLabel(item.status)}
-                    </span>
-                    {item.channel_type ? (
-                      <span className="muted channel-tag">{channelLabel(item.channel_type)}</span>
-                    ) : null}
-                    {item.created_at ? (
-                      <RelativeTime date={item.created_at} className="event-time" />
-                    ) : null}
-                    <span className="muted">尝试 {item.attempt_count} 次</span>
-                    {item.last_error_code ? (
-                      <span
-                        className="error-code"
-                        title={outboxErrorHint(item.last_error_code) || undefined}
-                      >
-                        {item.last_error_code}
-                      </span>
-                    ) : null}
-                  </div>
-                  <strong className="feed-row__title" title={item.title || item.id}>
-                    {item.title || item.id}
-                  </strong>
-                </div>
-                <div className="feed-row__actions">
-                  {item.status === "dead" ? (
-                    <>
-                      <button
-                        className="quiet-button quiet-button--compact"
-                        type="button"
-                        onClick={() => retry.mutate(item.id)}
-                        disabled={retryBusyId === item.id}
-                      >
-                        {retryBusyId === item.id ? "重试中…" : "重试"}
-                      </button>
-                      {retryError?.id === item.id ? (
-                        <span className="feed-row__error" role="alert">
-                          <span>{retryError.message}</span>
-                          <button
-                            type="button"
-                            className="feed-row__error-dismiss"
-                            onClick={clearRetryError}
-                            title="关闭提示"
-                            aria-label="关闭错误提示"
+        <LayoutGroup id="dashboard-panels">
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragStart={handlePanelDragStart}
+            onDragEnd={handlePanelDragEnd}
+            onDragCancel={() => setActiveDragPanel(null)}
+          >
+            <SortableContext items={visiblePanelOrder} strategy={verticalListSortingStrategy}>
+              <div className="rs-dashboard-panels-list">
+                {visiblePanelOrder.map((panelKey) => {
+                  if (panelKey === "stars") {
+                    return (
+                      <SortableDashboardPanel key="stars" id="stars" title="Star 增长" reducedMotion={reducedMotion}>
+                        {(dragHandle) => (
+                          <CollapsiblePanel
+                            id="stars"
+                            title="Star 增长"
+                            open={openPanels.stars}
+                            onToggle={() => togglePanel("stars")}
+                            dragHandle={dragHandle}
                           >
-                            ×
-                          </button>
-                        </span>
-                      ) : null}
-                    </>
+                            {starTrend.isError ? (
+                              <ApiErrorAlert error={starTrend.error} title="无法加载 Star 趋势" />
+                            ) : (
+                              <Suspense
+                                fallback={
+                                  <div className="chart-wrapper p-4 text-center text-sm text-muted">
+                                    加载图表组件中…
+                                  </div>
+                                }
+                              >
+                                <StarTrendChart
+                                  points={starTrend.data ?? []}
+                                  days={trendDays}
+                                  onDaysChange={setTrendDays}
+                                  loading={starTrend.isPending}
+                                />
+                              </Suspense>
+                            )}
+                          </CollapsiblePanel>
+                        )}
+                      </SortableDashboardPanel>
+                    );
+                  }
+
+                  if (panelKey === "events") {
+                    return (
+                      <SortableDashboardPanel key="events" id="events" title="最近事件" reducedMotion={reducedMotion}>
+                        {(dragHandle) => (
+                          <CollapsiblePanel
+                            id="events"
+                            title="最近事件"
+                            count={eventTotal > eventsLimit ? `${eventsLimit}+` : eventItems.length}
+                            open={openPanels.events}
+                            onToggle={() => togglePanel("events")}
+                            dragHandle={dragHandle}
+                          >
+                            <QueryGate
+                              query={events}
+                              errorTitle="无法加载事件"
+                              isEmpty={eventItems.length === 0}
+                              emptyState={
+                                <EmptyState
+                                  illustration="watchtower"
+                                  title="还没有事件"
+                                  description="配置 GitHub Webhook 后，Issue / PR / Actions / 安全告警会出现在这里。"
+                                />
+                              }
+                            >
+                              <ul className="feed-list">
+                                {eventItems.map((ev) => {
+                                  const repoName = ev.repository_id
+                                    ? repoNameMap[ev.repository_id]
+                                    : typeof ev.payload_summary?.repository === "string"
+                                      ? ev.payload_summary.repository
+                                      : undefined;
+                                  const title = ev.title || "（无标题）";
+                                  return (
+                                    <li key={ev.id} className="feed-row">
+                                      <div className="feed-row__main">
+                                        <div className="feed-row__meta">
+                                          <span className={`event-kind kind-${ev.kind}`}>
+                                            {eventKindLabel(ev.kind)}
+                                          </span>
+                                          <span className="event-action">
+                                            {eventActionLabel(ev.action, ev.kind)}
+                                          </span>
+                                          {repoName ? (
+                                            <span className="event-repo" title={repoName}>
+                                              {repoName}
+                                            </span>
+                                          ) : null}
+                                          {ev.severity ? (
+                                            <span className={`severity severity-${ev.severity}`}>
+                                              {severityLabel(ev.severity)}
+                                            </span>
+                                          ) : null}
+                                          {ev.occurred_at ? (
+                                            <RelativeTime date={ev.occurred_at} className="event-time" />
+                                          ) : null}
+                                          {ev.actor ? <span className="muted">· {ev.actor}</span> : null}
+                                        </div>
+                                        <strong className="feed-row__title" title={title}>
+                                          {title}
+                                        </strong>
+                                      </div>
+                                      <div className="feed-row__actions">
+                                        {ev.html_url ? (
+                                          <a
+                                            className="quiet-button quiet-button--compact"
+                                            href={ev.html_url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            title="在新窗口打开"
+                                          >
+                                            打开
+                                          </a>
+                                        ) : null}
+                                      </div>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                              {eventTotal > eventItems.length ? (
+                                <div className="feed-load-more">
+                                  <button
+                                    type="button"
+                                    className="quiet-button quiet-button--compact"
+                                    onClick={() => setEventsLimit((prev) => prev + 15)}
+                                    disabled={events.isFetching}
+                                  >
+                                    {events.isFetching ? "加载中…" : "加载更多 (+15 条)"}
+                                  </button>
+                                </div>
+                              ) : null}
+                              {eventItems.length > 0 ? (
+                                <p className="panel-footnote">
+                                  {eventTotal > eventsLimit
+                                    ? `共 ${eventTotal} 条事件，仅显示最近 ${eventsLimit} 条。`
+                                    : `共 ${eventTotal} 条事件。`}
+                                  {kindQuickLinks.length > 0 ? (
+                                    <>
+                                      {" "}
+                                      分类查看：
+                                      {kindQuickLinks.map((link, index) => (
+                                        <span key={link.to}>
+                                          {index > 0 ? " · " : null}
+                                          <Link to={link.to}>{link.label}</Link>
+                                        </span>
+                                      ))}
+                                    </>
+                                  ) : null}
+                                </p>
+                              ) : null}
+                            </QueryGate>
+                          </CollapsiblePanel>
+                        )}
+                      </SortableDashboardPanel>
+                    );
+                  }
+
+                  return (
+                    <SortableDashboardPanel key="outbox" id="outbox" title="通知投递" reducedMotion={reducedMotion}>
+                      {(dragHandle) => (
+                        <CollapsiblePanel
+                          id="outbox"
+                          title="通知投递"
+                          count={outboxTotal > outboxLimit ? `${outboxLimit}+` : outboxItems.length}
+                          open={openPanels.outbox}
+                          onToggle={() => togglePanel("outbox")}
+                          dragHandle={dragHandle}
+                        >
+                          <QueryGate
+                            query={outbox}
+                            errorTitle="无法加载投递记录"
+                            isEmpty={outboxItems.length === 0}
+                            emptyState={
+                              <EmptyState
+                                illustration="mailbox"
+                                title="还没有投递记录"
+                                description="配置 Telegram 或 HTTP Webhook 渠道后，实时通知会进入 Outbox。"
+                              />
+                            }
+                          >
+                            <ul className="feed-list">
+                              {outboxItems.map((item) => (
+                                <li key={item.id} className="feed-row">
+                                  <div className="feed-row__main">
+                                    <div className="feed-row__meta">
+                                      <span className={`event-kind status-${item.status}`}>
+                                        {outboxStatusLabel(item.status)}
+                                      </span>
+                                      {item.channel_type ? (
+                                        <span className="muted channel-tag">
+                                          {channelLabel(item.channel_type)}
+                                        </span>
+                                      ) : null}
+                                      {item.created_at ? (
+                                        <RelativeTime date={item.created_at} className="event-time" />
+                                      ) : null}
+                                      <span className="muted">尝试 {item.attempt_count} 次</span>
+                                      {item.last_error_code ? (
+                                        <span
+                                          className="error-code"
+                                          title={outboxErrorHint(item.last_error_code) || undefined}
+                                        >
+                                          {item.last_error_code}
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                    <strong className="feed-row__title" title={item.title || item.id}>
+                                      {item.title || item.id}
+                                    </strong>
+                                  </div>
+                                  <div className="feed-row__actions">
+                                    {item.status === "dead" ? (
+                                      <>
+                                        <button
+                                          className="quiet-button quiet-button--compact"
+                                          type="button"
+                                          onClick={() => retry.mutate(item.id)}
+                                          disabled={retryBusyId === item.id}
+                                        >
+                                          {retryBusyId === item.id ? "重试中…" : "重试"}
+                                        </button>
+                                        {retryError?.id === item.id ? (
+                                          <span className="feed-row__error" role="alert">
+                                            <span>{retryError.message}</span>
+                                            <button
+                                              type="button"
+                                              className="feed-row__error-dismiss"
+                                              onClick={clearRetryError}
+                                              title="关闭提示"
+                                              aria-label="关闭错误提示"
+                                            >
+                                              ×
+                                            </button>
+                                          </span>
+                                        ) : null}
+                                      </>
+                                    ) : null}
+                                  </div>
+                                </li>
+                              ))}
+                            </ul>
+                            {outboxTotal > outboxItems.length ? (
+                              <div className="feed-load-more">
+                                <button
+                                  type="button"
+                                  className="quiet-button quiet-button--compact"
+                                  onClick={() => setOutboxLimit((prev) => prev + 15)}
+                                  disabled={outbox.isFetching}
+                                >
+                                  {outbox.isFetching ? "加载中…" : "加载更多 (+15 条)"}
+                                </button>
+                              </div>
+                            ) : null}
+                            {outboxTotal > outboxLimit ? (
+                              <p className="panel-footnote">
+                                共 {outboxTotal} 条投递记录，仅显示最近 {outboxLimit} 条。
+                                <Link to="/notifications/outbox">查看全部</Link>
+                              </p>
+                            ) : null}
+                          </QueryGate>
+                        </CollapsiblePanel>
+                      )}
+                    </SortableDashboardPanel>
+                  );
+                })}
+              </div>
+            </SortableContext>
+
+            <DragOverlay dropAnimation={reducedMotion ? null : { duration: 240, easing: BEZIER_CSS.enter }}>
+              {activeDragPanel ? (
+                <div className="onboarding-card rs-drag-overlay-card">
+                  <GripVertical size={15} aria-hidden="true" className="rs-muted" />
+                  <strong>{panelMeta[activeDragPanel].title}</strong>
+                  {panelMeta[activeDragPanel].count != null ? (
+                    <span className="collapsible-panel__count">
+                      {panelMeta[activeDragPanel].count}
+                    </span>
                   ) : null}
                 </div>
-              </li>
-            ))}
-          </ul>
-          {outboxTotal > outboxItems.length ? (
-            <div className="feed-load-more">
-              <button
-                type="button"
-                className="quiet-button quiet-button--compact"
-                onClick={() => setOutboxLimit((prev) => prev + 15)}
-                disabled={outbox.isFetching}
-              >
-                {outbox.isFetching ? "加载中…" : "加载更多 (+15 条)"}
-              </button>
-            </div>
-          ) : null}
-          {outboxTotal > outboxLimit ? (
-            <p className="panel-footnote">
-              共 {outboxTotal} 条投递记录，仅显示最近 {outboxLimit} 条。
-              <Link to="/notifications/outbox">查看全部</Link>
-            </p>
-          ) : null}
-        </QueryGate>
-      </CollapsiblePanel>
+              ) : null}
+            </DragOverlay>
+          </DndContext>
+        </LayoutGroup>
+      </div>
     </div>
   );
 }

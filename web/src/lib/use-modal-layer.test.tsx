@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -6,6 +6,7 @@ import {
   hasOpenModalLayer,
   resetModalLayerStateForTest,
   useModalLayer,
+  useModalLayerPresence,
 } from "./use-modal-layer";
 
 function StackedLayer({
@@ -96,5 +97,29 @@ describe("useModalLayer", () => {
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("useModalLayerPresence", () => {
+  it("退出动画完成前保持模态层激活，完成后再释放", () => {
+    const { result, rerender } = renderHook(
+      ({ open }: { open: boolean }) => useModalLayerPresence(open),
+      { initialProps: { open: false } },
+    );
+    expect(result.current.active).toBe(false);
+
+    rerender({ open: true });
+    expect(result.current.active).toBe(true);
+
+    rerender({ open: false });
+    expect(result.current.active).toBe(true);
+
+    act(() => {
+      result.current.onExitComplete();
+    });
+    expect(result.current.active).toBe(false);
+
+    rerender({ open: true });
+    expect(result.current.active).toBe(true);
   });
 });

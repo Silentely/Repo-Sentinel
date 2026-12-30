@@ -1,5 +1,8 @@
-import { PauseCircle, PlayCircle, Power } from "lucide-react";
+import { Loader2, PauseCircle, PlayCircle, Power } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
+
+import { TRANSITIONS } from "../../lib/motion";
 
 export interface SegmentedActionItem {
   key: string;
@@ -61,16 +64,44 @@ export function EnableDisableButton({
 }: EnableDisableButtonProps) {
   if (variant === "icon") {
     return (
-      <button
+      <motion.button
         type="button"
         className={`rs-power-btn ${disabledState ? "is-off" : "is-on"}${className ? ` ${className}` : ""}`}
         title={disabledState ? enableLabel : disableLabel}
         aria-label={ariaLabel ?? (disabledState ? enableLabel : disableLabel)}
         disabled={pending}
+        whileTap={pending ? undefined : { scale: 0.92 }}
+        transition={TRANSITIONS.snap}
         onClick={onToggle}
       >
-        <Power size={14} aria-hidden="true" />
-      </button>
+        <span className="rs-action-btn__icon" aria-hidden="true" style={{ width: 14, height: 14 }}>
+          <AnimatePresence initial={false}>
+            {pending ? (
+              <motion.span
+                key="pending"
+                className="rs-action-btn__glyph"
+                initial={{ opacity: 0, scale: 0.6 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.6 }}
+                transition={TRANSITIONS.snap}
+              >
+                <Loader2 size={14} className="rs-spin" />
+              </motion.span>
+            ) : (
+              <motion.span
+                key={disabledState ? "off" : "on"}
+                className="rs-action-btn__glyph"
+                initial={{ opacity: 0, scale: 0.7 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.7 }}
+                transition={TRANSITIONS.tactile}
+              >
+                <Power size={14} />
+              </motion.span>
+            )}
+          </AnimatePresence>
+        </span>
+      </motion.button>
     );
   }
 

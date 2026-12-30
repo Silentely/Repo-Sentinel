@@ -5,6 +5,11 @@ import (
 	"strings"
 )
 
+// numberFlowStyleCSPHash 仅放行 @number-flow/react 运行时向 Shadow DOM 注入的固定样式表，
+// 在保持禁止 'unsafe-inline' 的前提下确保生产 CSP 下滚动数字正常裁切与定位。
+// 若升级 @number-flow/react，web/src/components/motion/motion.test.tsx 会自动校验此哈希是否同步。
+const numberFlowStyleCSPHash = "'sha256-HR6/MuuYfB8aijiNP5MPm3YOR8WqVmL7UkE3Q8OslTs='"
+
 // securityHeadersMiddleware 下发基础安全响应头。
 // HSTS 仅在 HTTPS 部署（PublicBaseURL 为 https）时下发：明文部署下发会令浏览器
 // 拒绝后续访问，反而破坏可用性；upgrade-insecure-requests 同理按部署方式裁剪。
@@ -18,9 +23,9 @@ func (s *server) securityHeadersMiddleware(next http.Handler) http.Handler {
 
 		var csp string
 		if isTMAPath {
-			csp = "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self' https://web.telegram.org; img-src 'self' data: https://avatars.githubusercontent.com https://github.com; style-src 'self'; form-action 'self'"
+			csp = "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self' https://web.telegram.org; img-src 'self' data: https://avatars.githubusercontent.com https://github.com; style-src 'self' " + numberFlowStyleCSPHash + "; form-action 'self'"
 		} else {
-			csp = "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; img-src 'self' data: https://avatars.githubusercontent.com https://github.com; style-src 'self'; form-action 'self'"
+			csp = "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; img-src 'self' data: https://avatars.githubusercontent.com https://github.com; style-src 'self' " + numberFlowStyleCSPHash + "; form-action 'self'"
 		}
 		if secure {
 			csp += "; upgrade-insecure-requests"

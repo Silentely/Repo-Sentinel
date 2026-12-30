@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { RevealText } from "../motion";
+
 export interface ModulePageHeaderProps {
   icon: ReactNode;
   eyebrow?: string;
@@ -25,7 +27,7 @@ export function ModulePageHeader({
         </span>
         <div>
           {eyebrow ? <span className="rs-eyebrow">{eyebrow}</span> : null}
-          <h1>{title}</h1>
+          <RevealText as="h1" text={title} />
           {description ? <p>{description}</p> : null}
         </div>
       </div>

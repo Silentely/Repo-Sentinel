@@ -8,14 +8,17 @@ import {
   SunMoon,
   X,
 } from "lucide-react";
-import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { getVisibleNavGroups, type NavFeatureFlags } from "../app/navigation";
 import { reconcileAll, retryAllDeadOutbox } from "../features/monitor/api";
 import { ApiError, toApiError } from "../lib/api/errors";
-import { hasOpenModalLayer, useModalLayer } from "../lib/use-modal-layer";
+import { SPRINGS, TRANSITIONS } from "../lib/motion";
+import { hasOpenModalLayer, useModalLayer, useModalLayerPresence } from "../lib/use-modal-layer";
+import { LiquidGlassSurface } from "./motion";
 import { toggleLightDarkTheme } from "./theme-toggle";
 import { toast } from "./toast";
 
@@ -79,10 +82,16 @@ export function CommandPalette({
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const itemRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const openRef = useRef(open);
+  useLayoutEffect(() => {
+    openRef.current = open;
+  }, [open]);
 
+  const { active: layerActive, onExitComplete } = useModalLayerPresence(open);
   const containerRef = useModalLayer<HTMLDivElement>({
-    open,
+    open: layerActive,
     onClose: () => {
+      if (!openRef.current) return;
       if (pendingAction) {
         if (!actionLoading) {
           setPendingAction(null);
@@ -91,7 +100,7 @@ export function CommandPalette({
       }
       onClose();
     },
-    locked: actionLoading,
+    locked: actionLoading || !open,
     initialFocusSelector: ".command-palette-input",
   });
 
@@ -273,6 +282,7 @@ export function CommandPalette({
   }, [open, pendingAction, selectedIndex]);
 
   const handleSelect = (action: PaletteAction) => {
+    if (!openRef.current) return;
     if (action.destructive) {
       setPendingAction(action);
       setActionError(null);
@@ -289,7 +299,7 @@ export function CommandPalette({
   };
 
   const handleConfirmAction = async () => {
-    if (!pendingAction) return;
+    if (!openRef.current || !pendingAction) return;
     setActionLoading(true);
     setActionError(null);
     try {
@@ -311,6 +321,11 @@ export function CommandPalette({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (!openRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (pendingAction) {
       if (e.key === "Enter" && !actionLoading) {
         e.preventDefault();
@@ -338,7 +353,7 @@ export function CommandPalette({
     }
   };
 
-  if (!open || typeof document === "undefined") return null;
+  if (typeof document === "undefined") return null;
 
   const activeOptionId = filteredActions[selectedIndex]
     ? `${listId}-opt-${selectedIndex}`
@@ -346,7 +361,7 @@ export function CommandPalette({
 
   // 危险动作确认态下点遮罩等同「取消确认」，避免绕过二次确认直接丢弃待执行动作。
   const handleOverlayClick = () => {
-    if (actionLoading) return;
+    if (!openRef.current || actionLoading) return;
     if (pendingAction) {
       setPendingAction(null);
       return;
@@ -355,17 +370,48 @@ export function CommandPalette({
   };
 
   return createPortal(
-    <div className="dialog-overlay command-palette-overlay" onClick={handleOverlayClick}>
-      <div
-        ref={containerRef}
-        className="command-palette-dialog"
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label="全局指令面板"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={handleKeyDown}
-      >
+    <AnimatePresence onExitComplete={onExitComplete}>
+      {open ? (
+        <motion.div
+          key="command-palette-overlay"
+          className="command-palette-overlay"
+          onClick={handleOverlayClick}
+          onPointerDownCapture={(event) => {
+            if (!openRef.current) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          onKeyDownCapture={(event) => {
+            if (!openRef.current) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={TRANSITIONS.enter}
+        >
+          <div className="command-palette-scrim" aria-hidden="true" />
+          <motion.div
+            className="command-palette-shell"
+            initial={{ opacity: 0, scale: 0.96, y: -8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: -4, transition: TRANSITIONS.exit }}
+            transition={SPRINGS.panel}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <LiquidGlassSurface
+              ref={containerRef}
+              intensity="medium"
+              className="command-palette-dialog"
+              tabIndex={-1}
+              role="dialog"
+              aria-modal="true"
+              aria-label="全局指令面板"
+              onKeyDown={handleKeyDown}
+            >
         {pendingAction ? (
           <div className="command-palette-confirm">
             <div className="command-palette-confirm__header">
@@ -380,7 +426,9 @@ export function CommandPalette({
               <button
                 type="button"
                 className="quiet-button"
-                onClick={() => setPendingAction(null)}
+                onClick={() => {
+                  if (openRef.current) setPendingAction(null);
+                }}
                 disabled={actionLoading}
               >
                 取消
@@ -415,7 +463,9 @@ export function CommandPalette({
               <button
                 type="button"
                 className="command-palette-close"
-                onClick={onClose}
+                onClick={() => {
+                  if (openRef.current) onClose();
+                }}
                 aria-label="关闭指令面板"
               >
                 <X size={18} />
@@ -489,8 +539,11 @@ export function CommandPalette({
             </div>
           </>
         )}
-      </div>
-    </div>,
+            </LiquidGlassSurface>
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>,
     document.body,
   );
 }

@@ -1,9 +1,11 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "motion/react";
 import { X } from "lucide-react";
 
 import { ApiError, toApiError } from "../lib/api/errors";
-import { useModalLayer } from "../lib/use-modal-layer";
+import { SPRINGS, TRANSITIONS } from "../lib/motion";
+import { useModalLayer, useModalLayerPresence } from "../lib/use-modal-layer";
 import { ErrorAlert } from "./error-alert";
 
 export interface ConfirmDialogProps {
@@ -52,32 +54,34 @@ export function ConfirmDialog({
   const [internalError, setInternalError] = useState<string | null>(null);
   const [typedConfirm, setTypedConfirm] = useState("");
   const openRef = useRef(open);
-  useEffect(() => {
+  useLayoutEffect(() => {
     openRef.current = open;
   }, [open]);
 
+  const { active: layerActive, onExitComplete } = useModalLayerPresence(open);
+
   useEffect(() => {
-    if (!open) {
+    if (!layerActive) {
       setSubmitting(false);
       setInternalError(null);
       setTypedConfirm("");
     }
-  }, [open]);
+  }, [layerActive]);
 
   const isBusy = Boolean(busy || submitting);
 
   const panelRef = useModalLayer<HTMLDivElement>({
-    open,
+    open: layerActive,
     onClose: () => {
-      if (!isBusy) {
+      if (openRef.current && !isBusy) {
         onCancel();
       }
     },
-    locked: isBusy,
+    locked: isBusy || !open,
     initialFocusSelector: danger ? ".confirm-dialog__cancel" : undefined,
   });
 
-  if (!open || typeof document === "undefined") {
+  if (typeof document === "undefined") {
     return null;
   }
 
@@ -86,7 +90,7 @@ export function ConfirmDialog({
   const displayedError = error || internalError;
 
   function handleConfirmClick() {
-    if (isBusy || !confirmTextMatches) return;
+    if (!openRef.current || isBusy || !confirmTextMatches) return;
     setInternalError(null);
     try {
       const result = onConfirm();
@@ -124,85 +128,110 @@ export function ConfirmDialog({
   }
 
   return createPortal(
-    <div
-      className="dialog-overlay"
-      onClick={() => {
-        if (!isBusy) onCancel();
-      }}
-      role="presentation"
-    >
-      <div
-        ref={panelRef}
-        className="confirm-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        aria-labelledby={titleId}
-        aria-describedby={descId}
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="confirm-dialog__header">
-          <h2 id={titleId}>{title}</h2>
-          <button
-            className="quiet-button quiet-button--icon"
-            type="button"
-            onClick={() => {
-              if (!isBusy) onCancel();
-            }}
-            disabled={isBusy}
-            aria-label="关闭"
+    <AnimatePresence onExitComplete={onExitComplete}>
+      {open ? (
+        <motion.div
+          key="confirm-dialog-overlay"
+          className="dialog-overlay"
+          onClick={() => {
+            if (openRef.current && !isBusy) onCancel();
+          }}
+          onPointerDownCapture={(event) => {
+            if (!openRef.current) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          onKeyDownCapture={(event) => {
+            if (!openRef.current) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          role="presentation"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={TRANSITIONS.enter}
+        >
+          <motion.div
+            ref={panelRef}
+            className="confirm-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label={title}
+            aria-labelledby={titleId}
+            aria-describedby={descId}
+            tabIndex={-1}
+            onClick={(e) => e.stopPropagation()}
+            initial={{ opacity: 0, scale: 0.96, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 4, transition: TRANSITIONS.exit }}
+            transition={SPRINGS.panel}
           >
-            <X size={16} aria-hidden="true" />
-          </button>
-        </div>
-
-        <div id={descId} className="confirm-dialog__body">
-          {message}
-          {requireConfirmText ? (
-            <div className="confirm-dialog__confirm-input">
-              <label htmlFor={confirmInputId}>
-                {requireConfirmLabel || `请输入「${requireConfirmText}」以确认操作`}
-              </label>
-              <input
-                id={confirmInputId}
-                type="text"
-                value={typedConfirm}
-                disabled={isBusy}
-                autoComplete="off"
-                placeholder={requireConfirmText}
-                onChange={(e) => setTypedConfirm(e.target.value)}
-              />
+            <div className="confirm-dialog__header">
+              <h2 id={titleId}>{title}</h2>
+              <button
+                className="quiet-button quiet-button--icon"
+                type="button"
+                onClick={() => {
+                  if (openRef.current && !isBusy) onCancel();
+                }}
+                disabled={isBusy || !open}
+                aria-label="关闭"
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
             </div>
-          ) : null}
-        </div>
 
-        {displayedError ? (
-          <ErrorAlert title="操作失败" message={displayedError} />
-        ) : null}
+            <div id={descId} className="confirm-dialog__body">
+              {message}
+              {requireConfirmText ? (
+                <div className="confirm-dialog__confirm-input">
+                  <label htmlFor={confirmInputId}>
+                    {requireConfirmLabel || `请输入「${requireConfirmText}」以确认操作`}
+                  </label>
+                  <input
+                    id={confirmInputId}
+                    type="text"
+                    value={typedConfirm}
+                    disabled={isBusy || !open}
+                    autoComplete="off"
+                    placeholder={requireConfirmText}
+                    onChange={(e) => setTypedConfirm(e.target.value)}
+                  />
+                </div>
+              ) : null}
+            </div>
 
-        <div className="confirm-dialog__actions">
-          <button
-            className="secondary-button confirm-dialog__cancel"
-            type="button"
-            onClick={() => {
-              if (!isBusy) onCancel();
-            }}
-            disabled={isBusy}
-          >
-            {cancelLabel}
-          </button>
-          <button
-            className={danger ? "primary-button primary-button--danger" : "primary-button"}
-            type="button"
-            onClick={handleConfirmClick}
-            disabled={isBusy || !confirmTextMatches}
-          >
-            {isBusy && busyLabel ? busyLabel : confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>,
+            {displayedError ? (
+              <ErrorAlert title="操作失败" message={displayedError} />
+            ) : null}
+
+            <div className="confirm-dialog__actions">
+              <button
+                className="secondary-button confirm-dialog__cancel"
+                type="button"
+                onClick={() => {
+                  if (openRef.current && !isBusy) onCancel();
+                }}
+                disabled={isBusy || !open}
+              >
+                {cancelLabel}
+              </button>
+              <button
+                className={danger ? "primary-button primary-button--danger" : "primary-button"}
+                type="button"
+                onClick={handleConfirmClick}
+                disabled={isBusy || !open || !confirmTextMatches}
+              >
+                {isBusy && busyLabel ? busyLabel : confirmLabel}
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>,
     document.body,
   );
 }

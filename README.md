@@ -42,16 +42,31 @@ RepoSentinel 是面向个人与小团队的 **GitHub 仓库监控控制台**。�
 
 ## 界面预览
 
-#### 仪表盘
+#### 仪表盘（昼间浅色主题）
 
 <p align="center">
-  <img src="docs/public/images/dashboard-preview.png" alt="RepoSentinel 仪表盘预览" width="100%">
+  <img src="docs/public/images/dashboard-preview.png" alt="RepoSentinel 仪表盘浅色主题预览" width="100%">
 </p>
 
 <details>
-<summary><b>展开查看更多界面截图（AI 代码审查、多渠道通知、Webhook 检查、移动端等）</b></summary>
+<summary><b>展开查看更多界面截图（深色主题、全局指令面板、上游同步、AI 代码审查、多渠道通知、移动端等）</b></summary>
 
 <br>
+
+#### 仪表盘（夜间深色主题）
+<p align="center">
+  <img src="docs/public/images/dashboard-dark-preview.png" alt="RepoSentinel 仪表盘深色主题预览" width="100%">
+</p>
+
+#### 全局指令面板（⌘K 液态玻璃浮层）
+<p align="center">
+  <img src="docs/public/images/command-palette-preview.png" alt="全局指令面板预览" width="100%">
+</p>
+
+#### Fork Sync 上游同步与实时进度
+<p align="center">
+  <img src="docs/public/images/fork-sync-preview.png" alt="Fork Sync 上游同步预览" width="100%">
+</p>
 
 #### Pull Requests 智能代码审查与合规裁决
 <p align="center">
@@ -83,14 +98,19 @@ RepoSentinel 是面向个人与小团队的 **GitHub 仓库监控控制台**。�
   <img src="docs/public/images/starred-releases-preview.png" alt="Star Release 预览" width="100%">
 </p>
 
-#### 智能值守、系统偏好与 2FA 安全设置
+#### GitHub App 账户授权与作用域管理
+<p align="center">
+  <img src="docs/public/images/github-preview.png" alt="GitHub App 账户授权与作用域管理预览" width="100%">
+</p>
+
+#### 智能值守、弹簧开关与系统偏好设置
 <p align="center">
   <img src="docs/public/images/settings-preview.png" alt="系统设置预览" width="100%">
 </p>
 
-#### 移动端抽屉导航与响应式适配
+#### 移动端抽屉导航与响应式适配（深色主题）
 <p align="center">
-  <img src="docs/public/images/mobile-dashboard-preview.png" alt="移动端视图预览" width="45%">
+  <img src="docs/public/images/mobile-dashboard-preview.png" alt="移动端深色主题仪表盘预览" width="45%">
 </p>
 
 #### 管理员登录与安全认证

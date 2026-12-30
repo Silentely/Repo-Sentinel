@@ -1,0 +1,432 @@
+/* Repo-Sentinel Shared Motion Primitives (Watchtower Ledger) */
+
+/* ── AnimatedNumber (NumberFlow) ── */
+.rs-animated-number {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* ── ProgressRing & AnimatedProgressBar ── */
+.rs-progress-ring {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  --rs-progress-color: var(--accent);
+}
+
+.rs-progress-ring[data-tone="success"] {
+  --rs-progress-color: var(--success);
+}
+
+.rs-progress-ring[data-tone="warning"] {
+  --rs-progress-color: var(--warning);
+}
+
+.rs-progress-ring[data-tone="danger"] {
+  --rs-progress-color: var(--danger);
+}
+
+.rs-progress-ring__svg {
+  transform: rotate(-90deg);
+  display: block;
+}
+
+.rs-progress-ring__track {
+  stroke: var(--border-subtle);
+}
+
+.rs-progress-ring__arc {
+  stroke: var(--rs-progress-color);
+}
+
+.rs-progress-ring__label {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.rs-progress-ring__value {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  line-height: 1;
+  font-size: 0.625rem;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+
+.rs-progress-bar {
+  position: relative;
+  flex: 1 1 8rem;
+  min-inline-size: 5rem;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--bg-muted);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+  --rs-progress-color: var(--accent);
+}
+
+.rs-progress-bar[data-tone="success"] {
+  --rs-progress-color: var(--success);
+}
+
+.rs-progress-bar[data-tone="warning"] {
+  --rs-progress-color: var(--warning);
+}
+
+.rs-progress-bar[data-tone="danger"] {
+  --rs-progress-color: var(--danger);
+}
+
+.rs-progress-bar__fill {
+  position: relative;
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--rs-progress-color);
+  overflow: hidden;
+}
+
+.rs-progress-bar[data-active="true"] .rs-progress-bar__fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.34) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: rs-progress-shimmer 1.8s var(--ease-enter) infinite;
+}
+
+@keyframes rs-progress-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* ── CopyButton ── */
+.rs-copy-btn__icon {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+
+.rs-copy-btn__glyph {
+  grid-area: 1 / 1;
+  display: inline-grid;
+  place-items: center;
+}
+
+.rs-copy-btn[data-copy-state="copied"] {
+  color: var(--success-fg);
+  border-color: color-mix(in oklch, var(--success) 42%, var(--border-subtle));
+  background: var(--success-bg);
+}
+
+.rs-copy-btn[data-copy-state="failed"] {
+  color: var(--danger-fg);
+  border-color: color-mix(in oklch, var(--danger) 42%, var(--border-subtle));
+  background: var(--danger-bg);
+}
+
+/* ── MotionSwitch (Animate UI) ── */
+.rs-motion-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+  user-select: none;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+}
+
+.rs-motion-switch.is-disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+.rs-motion-switch__input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  z-index: 2;
+  cursor: pointer;
+}
+
+.rs-motion-switch__input:disabled {
+  cursor: not-allowed;
+}
+
+.rs-motion-switch__track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 36px;
+  height: 20px;
+  padding: 2px;
+  flex: 0 0 auto;
+  border-radius: 9999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-muted);
+  pointer-events: none;
+  transition:
+    background-color var(--duration-fast) var(--ease-snap),
+    border-color var(--duration-fast) var(--ease-snap),
+    box-shadow var(--duration-fast) var(--ease-snap);
+}
+
+.rs-motion-switch.is-checked .rs-motion-switch__track {
+  justify-content: flex-end;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.rs-motion-switch__input:focus-visible + .rs-motion-switch__track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.rs-motion-switch__thumb {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--bg-surface);
+  box-shadow: 0 1px 2px rgba(15, 23, 20, 0.22);
+}
+
+.dark .rs-motion-switch.is-checked .rs-motion-switch__thumb {
+  background: #042422;
+}
+
+.rs-motion-switch__dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--border-strong);
+  transition: background-color var(--duration-fast) var(--ease-snap);
+}
+
+.rs-motion-switch.is-checked .rs-motion-switch__dot {
+  background: var(--accent);
+}
+
+.dark .rs-motion-switch.is-checked .rs-motion-switch__dot {
+  background: #5eead4;
+}
+
+.rs-motion-switch__content {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.rs-motion-switch__label {
+  line-height: 1.35;
+}
+
+.rs-motion-switch__desc {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+/* ── ActionFeedbackButton (Animate UI) ── */
+.rs-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.rs-action-btn__icon {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+
+.rs-action-btn__glyph {
+  grid-area: 1 / 1;
+  display: inline-grid;
+  place-items: center;
+}
+
+.rs-action-btn[data-status="success"]:not(.primary-button) {
+  color: var(--success-fg);
+  border-color: color-mix(in oklch, var(--success) 40%, var(--border-subtle));
+  background: var(--success-bg);
+}
+
+.rs-action-btn[data-status="error"]:not(.primary-button) {
+  color: var(--danger-fg);
+  border-color: color-mix(in oklch, var(--danger) 40%, var(--border-subtle));
+  background: var(--danger-bg);
+}
+
+.rs-spin {
+  animation: spin 0.9s linear infinite;
+}
+
+/* ── RevealText (React Bits) ── */
+.rs-reveal-char {
+  display: inline-block;
+  white-space: pre;
+}
+
+/* ── WatchtowerAmbientGrid (React Bits) ── */
+.rs-ambient-grid {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.rs-ambient-grid__mesh {
+  position: absolute;
+  inset: 0;
+  opacity: 0.58;
+  background-image:
+    linear-gradient(var(--border-subtle) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border-subtle) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: radial-gradient(ellipse 72% 62% at 50% 44%, black 22%, transparent 82%);
+  -webkit-mask-image: radial-gradient(ellipse 72% 62% at 50% 44%, black 22%, transparent 82%);
+}
+
+.rs-ambient-grid__orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(72px);
+  will-change: transform;
+}
+
+.rs-ambient-grid__orb--primary {
+  top: 12%;
+  left: 18%;
+  width: min(44vw, 520px);
+  height: min(44vw, 520px);
+  background: radial-gradient(circle, rgba(15, 118, 110, 0.085) 0%, transparent 70%);
+  animation: rs-ambient-drift-a 24s ease-in-out infinite alternate;
+}
+
+.rs-ambient-grid__orb--secondary {
+  right: 14%;
+  bottom: 10%;
+  width: min(38vw, 460px);
+  height: min(38vw, 460px);
+  background: radial-gradient(circle, rgba(3, 105, 161, 0.065) 0%, transparent 70%);
+  animation: rs-ambient-drift-b 30s ease-in-out infinite alternate;
+}
+
+.dark .rs-ambient-grid__orb--primary {
+  background: radial-gradient(circle, rgba(45, 212, 191, 0.115) 0%, transparent 70%);
+}
+
+.dark .rs-ambient-grid__orb--secondary {
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.085) 0%, transparent 70%);
+}
+
+@keyframes rs-ambient-drift-a {
+  from {
+    transform: translate3d(-4%, -3%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(6%, 5%, 0) scale(1.06);
+  }
+}
+
+@keyframes rs-ambient-drift-b {
+  from {
+    transform: translate3d(4%, 4%, 0) scale(1.02);
+  }
+  to {
+    transform: translate3d(-5%, -6%, 0) scale(0.96);
+  }
+}
+
+/* ── LiquidGlassSurface (仅用于吸顶顶栏与 Cmd+K 浮层) ── */
+.rs-liquid-glass {
+  position: relative;
+}
+
+.rs-liquid-glass__svg {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.rs-liquid-glass--subtle {
+  background: color-mix(in oklch, var(--bg-surface) 82%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklch, #ffffff 65%, transparent),
+    0 1px 0 var(--border-subtle);
+}
+
+.dark .rs-liquid-glass--subtle {
+  background: color-mix(in oklch, var(--bg-surface) 78%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklch, #ffffff 9%, transparent),
+    0 1px 0 var(--border-subtle);
+}
+
+.rs-liquid-glass--medium {
+  background: color-mix(in oklch, var(--bg-elevated) 91%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklch, #ffffff 78%, transparent),
+    var(--shadow-md);
+}
+
+.dark .rs-liquid-glass--medium {
+  background: color-mix(in oklch, var(--bg-elevated) 89%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklch, #ffffff 14%, transparent),
+    var(--shadow-md);
+}
+
+.rs-liquid-glass--fallback {
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+}
+
+/* ── 减弱动态效果全面降级 ── */
+@media (prefers-reduced-motion: reduce) {
+  .rs-progress-bar[data-active="true"] .rs-progress-bar__fill::after,
+  .rs-ambient-grid__orb,
+  .rs-spin {
+    animation: none;
+  }
+
+  .rs-liquid-glass--refract,
+  .rs-liquid-glass--fallback {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}

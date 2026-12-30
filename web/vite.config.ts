@@ -26,6 +26,19 @@ export default defineConfig({
             ) {
               return "vendor-charts";
             }
+            if (id.includes("@dnd-kit/")) {
+              return "vendor-dnd";
+            }
+            if (
+              id.includes("/motion/") ||
+              id.includes("/framer-motion/") ||
+              id.includes("/motion-dom/") ||
+              id.includes("/motion-utils/") ||
+              id.includes("@number-flow/") ||
+              id.includes("/bezier-easing/")
+            ) {
+              return "vendor-motion";
+            }
             if (/[\\/](react|react-dom|scheduler)[\\/]/.test(id)) {
               return "vendor-react";
             }

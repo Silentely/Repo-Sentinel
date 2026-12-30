@@ -1,5 +1,21 @@
 import "@testing-library/jest-dom/vitest";
 import { configure } from "@testing-library/dom";
+import { MotionGlobalConfig } from "motion/react";
+
+// 测试环境跳过所有 Motion 动画，避免 AnimatePresence 退出动画阻塞 jsdom 断言与假定时器
+MotionGlobalConfig.skipAnimations = true;
+
+if (typeof globalThis.ResizeObserver === "undefined") {
+  class ResizeObserverStub implements ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  Object.defineProperty(globalThis, "ResizeObserver", {
+    configurable: true,
+    value: ResizeObserverStub,
+  });
+}
 
 // Configure React 19 act environment for Vitest fake timer testing
 // @ts-expect-error React 18/19 act test flag

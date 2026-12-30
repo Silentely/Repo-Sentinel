@@ -1,4 +1,6 @@
+import { motion } from "motion/react";
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { TRANSITIONS } from "../lib/motion";
 import "./status-tooltip.css";
 
 export interface StatusTooltipRow {
@@ -198,7 +200,8 @@ export function StatusTooltip({
       {children}
 
       {(isOpen || isPinned) && (
-        <div
+        <motion.div
+          key="status-tooltip-panel"
           ref={panelRef}
           id={tooltipId}
           className={`status-tooltip-panel ${alignClass}`}
@@ -209,6 +212,9 @@ export function StatusTooltip({
           }
           role="tooltip"
           data-testid="status-tooltip-panel"
+          initial={{ opacity: 0, y: -4, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={TRANSITIONS.snap}
           onClick={(e) => e.stopPropagation()}
         >
           <div className="status-tooltip-header">
@@ -240,7 +246,7 @@ export function StatusTooltip({
 
             {hint && <div className="status-tooltip-footer">{hint}</div>}
           </div>
-        </div>
+        </motion.div>
       )}
     </div>
   );

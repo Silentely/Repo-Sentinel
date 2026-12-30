@@ -243,4 +243,50 @@ describe("DashboardPage (新模块)", () => {
 
     expect(await screen.findByText(/当前账号无权查看值守概览统计/)).toBeInTheDocument();
   });
+
+  it("支持从 localStorage 恢复拖拽面板顺序并可一键恢复默认顺序", async () => {
+    window.localStorage.setItem(
+      "reposentinel-dashboard-panel-order",
+      JSON.stringify(["outbox", "events", "stars"]),
+    );
+    renderPage();
+
+    expect(await screen.findByRole("button", { name: "拖拽调整「最近事件」顺序" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "拖拽调整「通知投递」顺序" })).toBeInTheDocument();
+
+    await waitFor(() => {
+      const orderedKeys = Array.from(document.querySelectorAll(".rs-sortable-panel")).map((el) =>
+        el.getAttribute("data-panel-key"),
+      );
+      expect(orderedKeys).toEqual(["outbox", "events"]);
+    });
+
+    const resetBtn = screen.getByRole("button", { name: "恢复默认顺序" });
+    fireEvent.click(resetBtn);
+
+    await waitFor(() => {
+      const nextKeys = Array.from(document.querySelectorAll(".rs-sortable-panel")).map((el) =>
+        el.getAttribute("data-panel-key"),
+      );
+      expect(nextKeys).toEqual(["events", "outbox"]);
+    });
+    expect(screen.queryByRole("button", { name: "恢复默认顺序" })).toBeNull();
+  });
+
+  it("刷新全部时若有接口返回 500，按钮展示失败态而非已刷新", async () => {
+    renderPage();
+    expect(await screen.findByTestId("dashboard-refresh-btn")).toBeInTheDocument();
+
+    fixtures.dashboardError = new ApiError({ status: 500, errorCode: "internal_error", message: "boom" });
+    fireEvent.click(screen.getByTestId("dashboard-refresh-btn"));
+
+    await waitFor(
+      () => {
+        const btn = screen.getByTestId("dashboard-refresh-btn");
+        expect(btn).toHaveAttribute("data-status", "error");
+        expect(btn).toHaveTextContent("刷新失败");
+      },
+      { timeout: 4000 },
+    );
+  });
 });

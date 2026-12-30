@@ -2,6 +2,7 @@ import { Info } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { ErrorAlert } from "../error-alert";
+import { AnimatedProgressBar, ProgressRing } from "../motion";
 import { toApiError } from "../../lib/api/errors";
 import { DataTable } from "./data-table";
 
@@ -26,12 +27,26 @@ export function ExecutionProgress({
   actions,
   className,
 }: ExecutionProgressProps) {
+  const safeMax = Math.max(total, 1);
   return (
     <section className={className ? `rs-live-progress ${className}` : "rs-live-progress"} aria-label={ariaLabel}>
+      <ProgressRing
+        value={processed}
+        max={safeMax}
+        size={44}
+        strokeWidth={3.5}
+        showPercent
+        decorative
+      />
       <strong>
         {title} {status}
       </strong>
-      <progress value={processed} max={Math.max(total, 1)} aria-label={progressAriaLabel} />
+      <AnimatedProgressBar
+        value={processed}
+        max={safeMax}
+        active={processed < safeMax}
+        ariaLabel={progressAriaLabel}
+      />
       <span className="rs-mono">
         {processed} / {total}
       </span>

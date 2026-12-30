@@ -236,4 +236,32 @@ describe("系统设置页 (features/settings)", () => {
 
     expect(await screen.findByText("无法加载系统设置")).toBeInTheDocument();
   });
+
+  it("保存成功后 1.8s 内重试失败会清除旧的成功态并展示错误", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const prefsSection = screen.getByRole("region", { name: "运行偏好" });
+    const timezoneInput = await within(prefsSection).findByLabelText("管理员时区");
+    await waitFor(() => expect(timezoneInput).toHaveValue("Asia/Shanghai"));
+
+    const saveBtn = within(prefsSection).getByRole("button", { name: "保存偏好" });
+    await user.click(saveBtn);
+    await waitFor(() => {
+      expect(within(prefsSection).getByRole("button", { name: "已保存" })).toHaveAttribute(
+        "data-status",
+        "success",
+      );
+    });
+
+    saveSystemSettingsMock.mockRejectedValueOnce(
+      new ApiError({ status: 500, errorCode: "internal_error", message: "保存冲突" }),
+    );
+    await user.click(within(prefsSection).getByRole("button", { name: "已保存" }));
+
+    expect(await within(prefsSection).findByRole("alert")).toHaveTextContent("保存冲突");
+    const retriedBtn = within(prefsSection).getByRole("button", { name: "保存偏好" });
+    expect(retriedBtn).toHaveAttribute("data-status", "idle");
+    expect(within(prefsSection).queryByRole("button", { name: "已保存" })).toBeNull();
+  });
 });

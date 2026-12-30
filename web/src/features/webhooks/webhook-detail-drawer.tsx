@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { Check, Copy, Play } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Play } from "lucide-react";
+import { useMemo } from "react";
+
+import { CopyButton } from "../../components/motion";
 
 import {
   ApiErrorAlert,
@@ -43,8 +45,6 @@ export function WebhookDetailDrawer({
   onClose,
   onReplay,
 }: WebhookDetailDrawerProps) {
-  const [copied, setCopied] = useState(false);
-
   const detailQuery = useQuery(webhookDeliveryDetailQueryOptions(deliveryId ?? ""));
   const detail = detailQuery.data;
 
@@ -52,17 +52,6 @@ export function WebhookDetailDrawer({
     () => (detail ? formatPayloadPreview(detail.payload_json, detail.payload_raw) : ""),
     [detail],
   );
-
-  const handleCopy = async () => {
-    if (!formattedPayload) return;
-    try {
-      await navigator.clipboard.writeText(formattedPayload);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // 忽略无剪贴板权限时的错误
-    }
-  };
 
   const delivery = detail?.delivery;
   const sigStatus = delivery ? resolveSignatureStatus(delivery) : null;
@@ -151,14 +140,13 @@ export function WebhookDetailDrawer({
               <strong>请求载荷（已敏感字段脱敏）</strong>
             </div>
             <div className="webhooks-drawer-payload-actions">
-              <button
-                type="button"
-                className="quiet-button quiet-button--compact"
-                onClick={() => void handleCopy()}
-              >
-                {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-                {copied ? "已复制" : "复制载荷"}
-              </button>
+              <CopyButton
+                compact
+                iconSize={13}
+                text={formattedPayload}
+                idleLabel="复制载荷"
+                disabled={!formattedPayload}
+              />
               <button
                 type="button"
                 className="primary-button primary-button--inline"

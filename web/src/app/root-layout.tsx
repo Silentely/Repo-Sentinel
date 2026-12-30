@@ -1,9 +1,11 @@
 import { LogOut, Menu, Search, X } from "lucide-react";
+import { LayoutGroup, motion } from "motion/react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 
 import { GithubIcon } from "../components/github-icon";
+import { AnimatedNumber, LiquidGlassSurface } from "../components/motion";
 import { ShortcutsDialog } from "../components/shortcuts-dialog";
 import { StatusTooltip } from "../components/status-tooltip";
 import { ThemeToggle } from "../components/theme-toggle";
@@ -13,6 +15,7 @@ import {
   type AuthenticationResponse,
 } from "../features/auth/api";
 import { dashboardQueryOptions, settingsQueryOptions } from "../features/monitor/api";
+import { SPRINGS } from "../lib/motion";
 import { reconnectSSE, useLiveEventStream, useSSEConnectionState } from "../lib/sse-client";
 import { useModalLayer } from "../lib/use-modal-layer";
 import { CommandPalette, useGlobalHotkeys } from "../components/command-palette";
@@ -21,7 +24,16 @@ import {
   resolveBreadcrumbFor,
   type NavBadgeKey,
   type NavFeatureFlags,
+  type NavItemConfig,
 } from "./navigation";
+
+export function isNavItemActive(item: NavItemConfig, pathname: string): boolean {
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  if (item.exact || item.to === "/") {
+    return normalized === item.to;
+  }
+  return normalized === item.to || normalized.startsWith(`${item.to}/`);
+}
 
 export interface RootLayoutProps {
   session: AuthenticationResponse;
@@ -226,38 +238,51 @@ export function RootLayout({ session }: RootLayoutProps) {
           )}
         </div>
         <nav className="app-nav" aria-label="主要页面">
-          {visibleNavGroups.map((group) => (
-            <Fragment key={group.id}>
-              <span className="app-nav__label" data-nav-group={group.id}>
-                {group.label}
-              </span>
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const badgeValue = item.badgeKey ? badgeCounts[item.badgeKey] : 0;
-                return (
-                  <Link
-                    key={item.id}
-                    to={item.to}
-                    activeProps={{ "aria-current": "page" }}
-                    activeOptions={item.exact ? { exact: true } : undefined}
-                  >
-                    <Icon aria-hidden="true" size={17} />
-                    <span>{item.label}</span>
-                    {badgeValue > 0 && item.badgeTone ? (
-                      <span className={`nav-badge nav-badge--${item.badgeTone}`}>{badgeValue}</span>
-                    ) : null}
-                  </Link>
-                );
-              })}
-            </Fragment>
-          ))}
+          <LayoutGroup id="app-sidebar-nav">
+            {visibleNavGroups.map((group) => (
+              <Fragment key={group.id}>
+                <span className="app-nav__label" data-nav-group={group.id}>
+                  {group.label}
+                </span>
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const badgeValue = item.badgeKey ? badgeCounts[item.badgeKey] : 0;
+                  const active = isNavItemActive(item, pathname);
+                  return (
+                    <Link
+                      key={item.id}
+                      to={item.to}
+                      activeProps={{ "aria-current": "page" }}
+                      activeOptions={{ exact: Boolean(item.exact), includeSearch: false }}
+                    >
+                      {active ? (
+                        <motion.span
+                          layoutId="rs-sidebar-active-rail"
+                          className="app-nav__active-rail"
+                          aria-hidden="true"
+                          transition={SPRINGS.snappy}
+                        />
+                      ) : null}
+                      <Icon aria-hidden="true" size={17} />
+                      <span>{item.label}</span>
+                      {badgeValue > 0 && item.badgeTone ? (
+                        <span className={`nav-badge nav-badge--${item.badgeTone}`}>
+                          <AnimatedNumber value={badgeValue} />
+                        </span>
+                      ) : null}
+                    </Link>
+                  );
+                })}
+              </Fragment>
+            ))}
+          </LayoutGroup>
         </nav>
       </aside>
 
       {navOpen && <div className="app-scrim" aria-hidden="true" onClick={closeNav} />}
 
       <div className="app-main" ref={mainRef}>
-        <header className="app-topbar">
+        <LiquidGlassSurface as="header" intensity="subtle" className="app-topbar">
           <div className="app-topbar__lead">
             <button
               ref={menuButtonRef}
@@ -367,7 +392,7 @@ export function RootLayout({ session }: RootLayoutProps) {
               <span className="quiet-button__label">{loggingOut ? "退出中…" : "退出"}</span>
             </button>
           </div>
-        </header>
+        </LiquidGlassSurface>
         <main className="app-content">
           <Outlet />
           <footer className="app-footer" aria-label="页脚信息">

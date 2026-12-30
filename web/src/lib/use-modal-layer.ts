@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 /** 模态层内可聚焦元素选择器：焦点循环共用单一来源，新增模态层不再复制。 */
 export const MODAL_FOCUSABLE_SELECTOR =
@@ -207,4 +207,32 @@ export function useModalLayer<T extends HTMLElement>({
   }, [open, initialFocusSelector, restoreRef]);
 
   return containerRef;
+}
+
+
+/**
+ * AnimatePresence 退出期间保持模态层激活（焦点循环、滚动锁、Escape 抑制），
+ * 直到退出动画完成后再释放，避免视觉上仍停留的浮层提前失去模态语义。
+ * 将 active 传给 useModalLayer，并把 onExitComplete 传给 AnimatePresence。
+ */
+export function useModalLayerPresence(open: boolean): {
+  active: boolean;
+  onExitComplete: () => void;
+} {
+  const [held, setHeld] = useState(open);
+  const active = open || held;
+
+  useEffect(() => {
+    if (open) {
+      setHeld(true);
+    }
+  }, [open]);
+
+  const onExitComplete = useCallback(() => {
+    if (!open) {
+      setHeld(false);
+    }
+  }, [open]);
+
+  return { active, onExitComplete };
 }

@@ -6,6 +6,7 @@ import { registerWebMCPTools } from "./lib/webmcp";
 import "./styles/tokens.css";
 import "./styles/globals.css";
 import "./styles/design-system.css";
+import "./components/motion/motion.css";
 import "./components/toast.css";
 
 // 页面加载即尝试注册 WebMCP 工具；不支持的环境静默跳过。

@@ -1,7 +1,9 @@
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { motion } from "motion/react";
 import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { SPRINGS, TRANSITIONS } from "../../lib/motion";
 import { useModalLayer } from "../../lib/use-modal-layer";
 import { ConfirmDialog } from "../confirm-dialog";
 
@@ -75,7 +77,7 @@ function SlideOverDrawer({
     locked: busy,
   });
 
-  if (!open || typeof document === "undefined") {
+  if (typeof document === "undefined") {
     return null;
   }
 
@@ -105,71 +107,84 @@ function SlideOverDrawer({
 
   return createPortal(
     <>
-      <div className="rs-drawer-overlay" onClick={requestClose} role="presentation">
-        <div
-          ref={panelRef}
-          className={drawerClass}
-          role="dialog"
-          aria-modal="true"
-          aria-label={ariaLabel}
-          tabIndex={-1}
-          onClick={(event) => event.stopPropagation()}
-          onKeyDown={handleKeyDown}
+      {open ? (
+        <motion.div
+          key="rs-drawer-overlay"
+          className="rs-drawer-overlay"
+          onClick={requestClose}
+          role="presentation"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={TRANSITIONS.enter}
         >
-          <div className="rs-drawer__header">
-            <div className="rs-drawer__header-title">
-              {eyebrow ? <span className="rs-eyebrow">{eyebrow}</span> : null}
-              <h2>{title}</h2>
-              {subtitle ? <p className="rs-mono rs-muted">{subtitle}</p> : null}
+          <motion.div
+            ref={panelRef}
+            className={drawerClass}
+            role="dialog"
+            aria-modal="true"
+            aria-label={ariaLabel}
+            tabIndex={-1}
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={handleKeyDown}
+            initial={{ x: 28, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            transition={SPRINGS.panel}
+          >
+            <div className="rs-drawer__header">
+              <div className="rs-drawer__header-title">
+                {eyebrow ? <span className="rs-eyebrow">{eyebrow}</span> : null}
+                <h2>{title}</h2>
+                {subtitle ? <p className="rs-mono rs-muted">{subtitle}</p> : null}
+              </div>
+              <div className="rs-drawer__header-actions">
+                {navigation ? (
+                  <div className="rs-drawer__nav" role="group" aria-label="抽屉项切换">
+                    <button
+                      type="button"
+                      className="quiet-button quiet-button--icon"
+                      aria-label="上一条"
+                      title="上一条 (Alt+↑)"
+                      disabled={!navigation.hasPrev}
+                      onClick={navigation.onPrev}
+                    >
+                      <ChevronLeft size={16} aria-hidden="true" />
+                    </button>
+                    {navigation.positionLabel ? (
+                      <span className="rs-drawer__nav-pos">{navigation.positionLabel}</span>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="quiet-button quiet-button--icon"
+                      aria-label="下一条"
+                      title="下一条 (Alt+↓)"
+                      disabled={!navigation.hasNext}
+                      onClick={navigation.onNext}
+                    >
+                      <ChevronRight size={16} aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : null}
+                {headerActions}
+                <button
+                  type="button"
+                  className="quiet-button quiet-button--icon"
+                  aria-label={closeLabel}
+                  disabled={busy}
+                  onClick={requestClose}
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
             </div>
-            <div className="rs-drawer__header-actions">
-              {navigation ? (
-                <div className="rs-drawer__nav" role="group" aria-label="抽屉项切换">
-                  <button
-                    type="button"
-                    className="quiet-button quiet-button--icon"
-                    aria-label="上一条"
-                    title="上一条 (Alt+↑)"
-                    disabled={!navigation.hasPrev}
-                    onClick={navigation.onPrev}
-                  >
-                    <ChevronLeft size={16} aria-hidden="true" />
-                  </button>
-                  {navigation.positionLabel ? (
-                    <span className="rs-drawer__nav-pos">{navigation.positionLabel}</span>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="quiet-button quiet-button--icon"
-                    aria-label="下一条"
-                    title="下一条 (Alt+↓)"
-                    disabled={!navigation.hasNext}
-                    onClick={navigation.onNext}
-                  >
-                    <ChevronRight size={16} aria-hidden="true" />
-                  </button>
-                </div>
-              ) : null}
-              {headerActions}
-              <button
-                type="button"
-                className="quiet-button quiet-button--icon"
-                aria-label={closeLabel}
-                disabled={busy}
-                onClick={requestClose}
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
+
+            <div className="rs-drawer__body rs-stack" key={bodyKey}>
+              {children}
             </div>
-          </div>
 
-          <div className="rs-drawer__body rs-stack" key={bodyKey}>
-            {children}
-          </div>
-
-          {footer ? <div className="rs-drawer__footer">{footer}</div> : null}
-        </div>
-      </div>
+            {footer ? <div className="rs-drawer__footer">{footer}</div> : null}
+          </motion.div>
+        </motion.div>
+      ) : null}
 
       <ConfirmDialog
         open={confirmDiscardOpen}

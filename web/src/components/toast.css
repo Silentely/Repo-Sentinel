@@ -25,7 +25,6 @@
   color: var(--text-primary);
   box-shadow: var(--shadow-md);
   pointer-events: auto;
-  animation: rs-toast-in var(--duration-normal, 180ms) var(--ease-out-expo, ease);
 }
 
 .rs-toast[data-tone="success"] {

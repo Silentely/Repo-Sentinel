@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowRight,
   Bell,
@@ -17,6 +18,11 @@ import {
 } from "lucide-react";
 
 import {
+  ActionFeedbackButton,
+  MotionSwitch,
+  type ActionButtonStatus,
+} from "../../components/motion";
+import {
   ApiErrorAlert,
   ErrorAlert,
   ModulePageHeader,
@@ -24,6 +30,7 @@ import {
   SettingsSection,
 } from "../../components/module";
 import { toApiError } from "../../lib/api/errors";
+import { BEZIER_TUPLES } from "../../lib/motion";
 import { useAutoDismiss } from "../../lib/use-auto-dismiss";
 import { NumberField } from "../monitor/number-field";
 import {
@@ -216,6 +223,22 @@ export function SettingsPage() {
   const [featuresError, setFeaturesError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string>();
   const [savingSection, setSavingSection] = useState<"prefs" | "retention" | "features" | null>(null);
+  const [savedSection, setSavedSection] = useState<"prefs" | "retention" | "features" | null>(null);
+  const savedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
+
+  const buttonStatusFor = (section: "prefs" | "retention" | "features"): ActionButtonStatus => {
+    if (savingSection === section && saveSettings.isPending) return "pending";
+    if (savedSection === section) return "success";
+    return "idle";
+  };
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -255,11 +278,31 @@ export function SettingsPage() {
 
     config.setMsg("");
     config.setErr(null);
+    if (savedSection === section) {
+      setSavedSection(null);
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+        savedTimerRef.current = null;
+      }
+    }
     setSavingSection(section);
 
     saveSettings.mutate(config.body, {
-      onSuccess: () => config.setMsg(config.successText),
-      onError: (err) => config.setErr(toApiError(err).message || "保存失败"),
+      onSuccess: () => {
+        config.setMsg(config.successText);
+        setSavedSection(section);
+        if (savedTimerRef.current !== null) {
+          window.clearTimeout(savedTimerRef.current);
+        }
+        savedTimerRef.current = window.setTimeout(() => {
+          setSavedSection((prev) => (prev === section ? null : prev));
+          savedTimerRef.current = null;
+        }, 1800);
+      },
+      onError: (err) => {
+        setSavedSection((prev) => (prev === section ? null : prev));
+        config.setErr(toApiError(err).message || "保存失败");
+      },
     });
   }
 
@@ -436,78 +479,90 @@ export function SettingsPage() {
           </p>
 
           <div className="rs-stack">
-            <label className="check-row rs-settings-switch">
-              <input
-                type="checkbox"
-                checked={form.digestEmpty}
-                disabled={settings.isLoading}
-                onChange={(e) => set("digestEmpty", e.target.checked)}
-              />
-              <span>无事件时仍发送空摘要</span>
-            </label>
-            <label className="check-row rs-settings-switch">
-              <input
-                type="checkbox"
-                checked={form.aiAutoLabel}
-                disabled={settings.isLoading}
-                onChange={(e) => set("aiAutoLabel", e.target.checked)}
-              />
-              <span>Issue AI 智能白名单打标（分诊有效时自动同步 GitHub 标签）</span>
-            </label>
+            <MotionSwitch
+              className="rs-settings-switch"
+              checked={form.digestEmpty}
+              disabled={settings.isLoading}
+              onChange={(checked) => set("digestEmpty", checked)}
+              label="无事件时仍发送空摘要"
+            />
+            <MotionSwitch
+              className="rs-settings-switch"
+              checked={form.aiAutoLabel}
+              disabled={settings.isLoading}
+              onChange={(checked) => set("aiAutoLabel", checked)}
+              label="Issue AI 智能白名单打标（分诊有效时自动同步 GitHub 标签）"
+            />
 
             <div className="report-schedule">
-              <label className="check-row rs-settings-switch">
-                <input
-                  type="checkbox"
-                  checked={form.reportWeekly}
-                  disabled={settings.isLoading}
-                  onChange={(e) => set("reportWeekly", e.target.checked)}
-                />
-                <span>启用每周报告</span>
-              </label>
-              {form.reportWeekly ? (
-                <div className="sub-field-group rs-settings-subfields">
-                  <label className="field--plain rs-settings-field" style={{ margin: 0 }}>
-                    <span>每周发送日</span>
-                    <select
-                      value={form.reportWeeklyDay}
-                      disabled={settings.isLoading}
-                      onChange={(e) => set("reportWeeklyDay", e.target.value)}
-                    >
-                      {WEEKLY_DAYS.map((d) => (
-                        <option key={d.value} value={d.value}>
-                          {d.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              ) : null}
+              <MotionSwitch
+                className="rs-settings-switch"
+                checked={form.reportWeekly}
+                disabled={settings.isLoading}
+                onChange={(checked) => set("reportWeekly", checked)}
+                label="启用每周报告"
+              />
+              <AnimatePresence initial={false}>
+                {form.reportWeekly ? (
+                  <motion.div
+                    key="weekly-subfields"
+                    className="sub-field-group rs-settings-subfields"
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: "auto", opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.2, ease: BEZIER_TUPLES.enter }}
+                    style={{ overflow: "hidden" }}
+                  >
+                    <label className="field--plain rs-settings-field" style={{ margin: 0 }}>
+                      <span>每周发送日</span>
+                      <select
+                        value={form.reportWeeklyDay}
+                        disabled={settings.isLoading}
+                        onChange={(e) => set("reportWeeklyDay", e.target.value)}
+                      >
+                        {WEEKLY_DAYS.map((d) => (
+                          <option key={d.value} value={d.value}>
+                            {d.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
 
-              <label className="check-row rs-settings-switch">
-                <input
-                  type="checkbox"
-                  checked={form.reportMonthly}
-                  disabled={settings.isLoading}
-                  onChange={(e) => set("reportMonthly", e.target.checked)}
-                />
-                <span>启用每月报告</span>
-              </label>
-              {form.reportMonthly ? (
-                <div className="sub-field-group rs-settings-subfields">
-                  <label className="field--plain rs-settings-field" style={{ margin: 0 }}>
-                    <span>每月发送日</span>
-                    <NumberField
-                      min={1}
-                      max={28}
-                      integer
-                      disabled={settings.isLoading}
-                      value={form.reportMonthlyDay}
-                      onChange={(v) => set("reportMonthlyDay", v)}
-                    />
-                  </label>
-                </div>
-              ) : null}
+              <MotionSwitch
+                className="rs-settings-switch"
+                checked={form.reportMonthly}
+                disabled={settings.isLoading}
+                onChange={(checked) => set("reportMonthly", checked)}
+                label="启用每月报告"
+              />
+              <AnimatePresence initial={false}>
+                {form.reportMonthly ? (
+                  <motion.div
+                    key="monthly-subfields"
+                    className="sub-field-group rs-settings-subfields"
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: "auto", opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.2, ease: BEZIER_TUPLES.enter }}
+                    style={{ overflow: "hidden" }}
+                  >
+                    <label className="field--plain rs-settings-field" style={{ margin: 0 }}>
+                      <span>每月发送日</span>
+                      <NumberField
+                        min={1}
+                        max={28}
+                        integer
+                        disabled={settings.isLoading}
+                        value={form.reportMonthlyDay}
+                        onChange={(v) => set("reportMonthlyDay", v)}
+                      />
+                    </label>
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
               <p className="field-hint">
                 定期汇总沿用每日简报时间推送；启用 AI 引擎后由模型提炼重点动态，未开启时采用结构化模板。
               </p>
@@ -515,14 +570,15 @@ export function SettingsPage() {
           </div>
 
           <div className="rs-settings-actions">
-            <button
+            <ActionFeedbackButton
               className="primary-button primary-button--inline"
-              type="button"
+              status={buttonStatusFor("prefs")}
+              idleLabel="保存偏好"
+              pendingLabel="保存中…"
+              successLabel="已保存"
               disabled={saveSettings.isPending || settings.isLoading}
               onClick={() => submitSection("prefs")}
-            >
-              {savingSection === "prefs" && saveSettings.isPending ? "保存中…" : "保存偏好"}
-            </button>
+            />
           </div>
           {prefsMsg ? (
             <p className="success-banner" role="status">
@@ -579,14 +635,15 @@ export function SettingsPage() {
           </div>
 
           <div className="rs-settings-actions">
-            <button
+            <ActionFeedbackButton
               className="primary-button primary-button--inline"
-              type="button"
+              status={buttonStatusFor("retention")}
+              idleLabel="保存保留策略"
+              pendingLabel="保存中…"
+              successLabel="已保存"
               disabled={saveSettings.isPending || settings.isLoading}
               onClick={() => submitSection("retention")}
-            >
-              {savingSection === "retention" && saveSettings.isPending ? "保存中…" : "保存保留策略"}
-            </button>
+            />
           </div>
           {retentionMsg ? (
             <p className="success-banner" role="status">
@@ -607,71 +664,60 @@ export function SettingsPage() {
           </p>
 
           <div className="rs-settings-switch-grid">
-            <label className="check-row rs-settings-switch">
-              <input
-                type="checkbox"
-                checked={form.featureIssues}
-                disabled={settings.isLoading}
-                onChange={(e) => set("featureIssues", e.target.checked)}
-              />
-              <span>Issues</span>
-            </label>
-            <label className="check-row rs-settings-switch">
-              <input
-                type="checkbox"
-                checked={form.featurePRs}
-                disabled={settings.isLoading}
-                onChange={(e) => set("featurePRs", e.target.checked)}
-              />
-              <span>Pull Requests</span>
-            </label>
-            <label className="check-row rs-settings-switch">
-              <input
-                type="checkbox"
-                checked={form.featureActions}
-                disabled={settings.isLoading}
-                onChange={(e) => set("featureActions", e.target.checked)}
-              />
-              <span>Actions</span>
-            </label>
-            <label className="check-row rs-settings-switch">
-              <input
-                type="checkbox"
-                checked={form.featureAlerts}
-                disabled={settings.isLoading}
-                onChange={(e) => set("featureAlerts", e.target.checked)}
-              />
-              <span>安全告警</span>
-            </label>
-            <label className="check-row rs-settings-switch">
-              <input
-                type="checkbox"
-                checked={form.featureStars}
-                disabled={settings.isLoading}
-                onChange={(e) => set("featureStars", e.target.checked)}
-              />
-              <span>Star 事件</span>
-            </label>
-            <label className="check-row rs-settings-switch">
-              <input
-                type="checkbox"
-                checked={form.featureWatches}
-                disabled={settings.isLoading}
-                onChange={(e) => set("featureWatches", e.target.checked)}
-              />
-              <span>Watch 事件</span>
-            </label>
+            <MotionSwitch
+              className="rs-settings-switch"
+              checked={form.featureIssues}
+              disabled={settings.isLoading}
+              onChange={(checked) => set("featureIssues", checked)}
+              label="Issues"
+            />
+            <MotionSwitch
+              className="rs-settings-switch"
+              checked={form.featurePRs}
+              disabled={settings.isLoading}
+              onChange={(checked) => set("featurePRs", checked)}
+              label="Pull Requests"
+            />
+            <MotionSwitch
+              className="rs-settings-switch"
+              checked={form.featureActions}
+              disabled={settings.isLoading}
+              onChange={(checked) => set("featureActions", checked)}
+              label="Actions"
+            />
+            <MotionSwitch
+              className="rs-settings-switch"
+              checked={form.featureAlerts}
+              disabled={settings.isLoading}
+              onChange={(checked) => set("featureAlerts", checked)}
+              label="安全告警"
+            />
+            <MotionSwitch
+              className="rs-settings-switch"
+              checked={form.featureStars}
+              disabled={settings.isLoading}
+              onChange={(checked) => set("featureStars", checked)}
+              label="Star 事件"
+            />
+            <MotionSwitch
+              className="rs-settings-switch"
+              checked={form.featureWatches}
+              disabled={settings.isLoading}
+              onChange={(checked) => set("featureWatches", checked)}
+              label="Watch 事件"
+            />
           </div>
 
           <div className="rs-settings-actions">
-            <button
+            <ActionFeedbackButton
               className="primary-button primary-button--inline"
-              type="button"
+              status={buttonStatusFor("features")}
+              idleLabel="保存开关"
+              pendingLabel="保存中…"
+              successLabel="已保存"
               disabled={saveSettings.isPending || settings.isLoading}
               onClick={() => submitSection("features")}
-            >
-              {savingSection === "features" && saveSettings.isPending ? "保存中…" : "保存开关"}
-            </button>
+            />
           </div>
           {featuresMsg ? (
             <p className="success-banner" role="status">

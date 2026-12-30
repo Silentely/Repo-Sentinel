@@ -1,6 +1,12 @@
 import type { ReactNode } from "react";
 
+import { AnimatedNumber } from "../motion";
+
 export type MetricRailTone = "accent" | "success" | "warning" | "danger" | "info";
+
+function renderMetricValue(value: ReactNode): ReactNode {
+  return typeof value === "number" ? <AnimatedNumber value={value} /> : value;
+}
 
 export interface MetricGridProps {
   children: ReactNode;
@@ -23,7 +29,7 @@ export function MetricCard({ label, value, caption, rail, className }: MetricCar
   return (
     <div className={className ? `rs-metric-card ${className}` : "rs-metric-card"} data-rail={rail}>
       <dt>{label}</dt>
-      <dd>{value}</dd>
+      <dd>{renderMetricValue(value)}</dd>
       {caption ? <dd className="rs-metric-card__caption">{caption}</dd> : null}
     </div>
   );
@@ -56,7 +62,7 @@ export function MetricFilterLink({ label, value, caption, rail, active, classNam
       }}
     >
       <dt>{label}</dt>
-      <dd>{value}</dd>
+      <dd>{renderMetricValue(value)}</dd>
       {caption ? <dd className="rs-metric-card__caption">{caption}</dd> : null}
     </div>
   );
