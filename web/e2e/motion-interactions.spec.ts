@@ -35,6 +35,20 @@ test.describe("动效原语与生产 CSP 端到端验证", () => {
     await expect(page.getByRole("heading", { name: "现在是否健康，今天发生了什么。" })).toBeVisible({ timeout: 15_000 });
     await page.waitForLoadState("networkidle");
 
+    // networkidle 仅等待 500ms，可能早于 NumberFlow 480ms 滚动动画结束；
+    // 轮询等到所有数字进入静止态，再断言 inert 数字位被 Shadow DOM 样式隐藏。
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const nodes = Array.from(document.querySelectorAll("number-flow-react"));
+            if (nodes.length === 0) return false;
+            return nodes.every((node) => !node.shadowRoot?.querySelector(".digit.is-spinning"));
+          }),
+        { timeout: 10_000 },
+      )
+      .toBe(true);
+
     // 校验 NumberFlow Shadow DOM 样式表已成功加载，未被 CSP 拦截
     const numberFlowCheck = await page.evaluate(() => {
       const nodes = Array.from(document.querySelectorAll("number-flow-react"));
